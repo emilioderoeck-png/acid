@@ -31,6 +31,8 @@ jobs:
           SRC="${{ steps.loc.outputs.src }}"
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_engine.cpp" -o /tmp/test_engine
           /tmp/test_engine
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_filters.cpp" -o /tmp/test_filters
+          /tmp/test_filters
 
       - name: Configure
         run: cmake -S "${{ steps.loc.outputs.src }}" -B build -DCMAKE_BUILD_TYPE=Release
