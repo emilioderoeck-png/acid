@@ -1,0 +1,58 @@
+name: Build AcidSynth (macOS)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Finds the project wherever it was uploaded (repository root or a subfolder)
+      - name: Locate project
+        id: loc
+        run: |
+          CML=$(find . -name CMakeLists.txt -not -path "./build/*" -not -path "*/_deps/*" | head -1)
+          if [ -z "$CML" ]; then
+            echo "No CMakeLists.txt found in the repository. Files present:"
+            find . -maxdepth 3 -not -path "./.git/*" | head -60
+            exit 1
+          fi
+          SRC=$(dirname "$CML")
+          echo "Project directory: $SRC"
+          echo "src=$SRC" >> "$GITHUB_OUTPUT"
+
+      - name: DSP self-test
+        continue-on-error: true
+        run: |
+          SRC="${{ steps.loc.outputs.src }}"
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_engine.cpp" -o /tmp/test_engine
+          /tmp/test_engine
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_filters.cpp" -o /tmp/test_filters
+          /tmp/test_filters
+
+      - name: Configure
+        run: cmake -S "${{ steps.loc.outputs.src }}" -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release -j 4
+
+      - name: Sign (ad-hoc) and package
+        run: |
+          mkdir -p dist
+          find build \( -name "AcidSynth.component" -o -name "AcidSynth.vst3" -o -name "AcidSynth.app" \) -type d | while read -r p; do
+            echo "Packaging $p"
+            codesign --force --deep --sign - "$p"
+            cp -R "$p" dist/
+          done
+          ls -la dist
+          cd dist && zip -r -y ../AcidSynth-macOS.zip .
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: AcidSynth-macOS
+          path: AcidSynth-macOS.zip
