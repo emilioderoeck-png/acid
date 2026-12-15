@@ -1,0 +1,674 @@
+// Offline tests for the DSP core (no JUCE needed):
+//   g++ -std=c++17 -O2 -Wall -Wextra -I../Source/DSP test_engine.cpp -o test_engine && ./test_engine [out_dir]
+#include <cmath>
+#include <numeric>
+#include <cstdio>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "EngineGlue.h"
+#include "Presets.h"
+#include "Randomizer.h"
+
+static int failures = 0;
+#define CHECK(cond, msg) do { if (! (cond)) { std::printf ("FAIL: %s\n", msg); ++failures; } else std::printf ("ok:   %s\n", msg); } while (0)
+
+static const int SR = 48000;
+
+struct Audio { std::vector<float> l, r; };
+
+static void writeWav (const std::string& path, const Audio& a)
+{
+    FILE* f = std::fopen (path.c_str(), "wb");
+    if (! f) return;
+    const uint32_t n = (uint32_t) a.l.size(), dataBytes = n * 4, rate = (uint32_t) SR, byteRate = rate * 4;
+    const uint16_t fmt = 1, ch = 2, align = 4, bits = 16;
+    const uint32_t fmtSize = 16, riffSize = 36 + dataBytes;
+    std::fwrite ("RIFF", 1, 4, f); std::fwrite (&riffSize, 4, 1, f); std::fwrite ("WAVEfmt ", 1, 8, f);
+    std::fwrite (&fmtSize, 4, 1, f); std::fwrite (&fmt, 2, 1, f); std::fwrite (&ch, 2, 1, f);
+    std::fwrite (&rate, 4, 1, f); std::fwrite (&byteRate, 4, 1, f); std::fwrite (&align, 2, 1, f);
+    std::fwrite (&bits, 2, 1, f); std::fwrite ("data", 1, 4, f); std::fwrite (&dataBytes, 4, 1, f);
+    for (uint32_t i = 0; i < n; ++i)
+        for (float x : { a.l[i], a.r[i] })
+        { const int16_t v = (int16_t) (std::max (-1.0f, std::min (1.0f, x)) * 32767.0f); std::fwrite (&v, 2, 1, f); }
+    std::fclose (f);
+}
+
+// A clean test patch: one osc, wide-open filter, no envelope movement, no effects.
+static void cleanValues (float* v)
+{
+    defaultValues (v);
+    v[O1_WAVE] = 2; v[O1_LEVEL] = 1.0f;
+    v[F_TYPE] = 1; v[CUTOFF] = 12000.0f; v[RESO] = 0.0f; v[ENV_AMT] = 0.0f; v[KEY_TRACK] = 0.0f;
+    v[AE_A] = 0.0005f; v[AE_S] = 1.0f; v[AE_R] = 0.05f;
+    v[D_TYPE] = 0; v[DLY_MIX] = 0.0f; v[VOLUME] = 0.7f; v[UNISON] = 1;
+}
+
+struct Rig
+{
+    AtomicPattern pattern;
+    AtomicDrumPattern drumPattern;
+    AcidEngine engine;
+    float values[P_COUNT];
+    AcidEngine::Transport tr;
+    Rig() { pattern.assign (defaultPattern()); engine.prepare (SR, &pattern, &drumPattern); cleanValues (values); }
+
+    void block()
+    {
+        const auto sp = buildSynthParams (values, values, 0.0f, values);   // same chain as the plugin: morph, macros, matrix
+        engine.beginBlock (sp, makeSeqParams (values), makeGenSettings (values), tr);
+    }
+
+    Audio render (double seconds, int block_ = 128)
+    {
+        const int n = (int) (seconds * SR);
+        Audio a; a.l.resize ((size_t) n); a.r.resize ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            if (i % block_ == 0) block();
+            engine.renderSample (a.l[(size_t) i], a.r[(size_t) i]);
+        }
+        engine.endBlock();
+        return a;
+    }
+};
+
+// load a factory preset the way the plugin does; returns the MIDI note to play, or -1 for a pure drum kit
+static int setupPreset (Rig& r, const Preset& p)
+{
+    presetToValues (p, r.values);
+    if (p.pattern >= 0) r.pattern.assign (factoryPattern (p.pattern));
+    if (p.hasDrums)
+    {
+        for (int i = 0; i < kNumPads; ++i)
+            if (p.lane[i].empty()) r.drumPattern.clearLane (i); else r.drumPattern.setLane (i, p.lane[i]);
+        r.tr.playing = true;
+    }
+    const bool seq = r.values[SEQ_ON] > 0.5f;
+    if (p.hasDrums && ! seq) return -1;
+    return seq ? 36 : 45;
+}
+
+static double goertzel (const std::vector<float>& x, size_t from, size_t count, double freq)
+{
+    double re = 0, im = 0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (6.283185307 * (double) i / (double) count);   // hann
+        const double ph = 6.283185307 * freq * (double) (from + i) / SR;
+        re += x[from + i] * w * std::cos (ph);
+        im += x[from + i] * w * std::sin (ph);
+    }
+    return 2.0 * std::sqrt (re * re + im * im) / (double) count * 2.0;
+}
+
+static float peakOf (const Audio& a, size_t from = 0)
+{
+    float p = 0; for (size_t i = from; i < a.l.size(); ++i) p = std::max ({ p, std::fabs (a.l[i]), std::fabs (a.r[i]) });
+    return p;
+}
+static float rmsOf (const Audio& a, size_t from = 0)
+{
+    double s = 0; size_t n = 0;
+    for (size_t i = from; i < a.l.size(); ++i) { s += a.l[i] * a.l[i] + a.r[i] * a.r[i]; n += 2; }
+    return n ? (float) std::sqrt (s / (double) n) : 0.0f;
+}
+static bool finite (const Audio& a)
+{
+    for (size_t i = 0; i < a.l.size(); ++i) if (! std::isfinite (a.l[i]) || ! std::isfinite (a.r[i])) return false;
+    return true;
+}
+static double centroid (const std::vector<float>& x, size_t from, size_t count)
+{
+    double num = 0, den = 0;
+    for (double f = 100; f < 12000; f *= 1.12) { const double m = goertzel (x, from, count, f); num += m * f; den += m; }
+    return den > 0 ? num / den : 0;
+}
+
+int main (int argc, char** argv)
+{
+    const std::string outDir = argc > 1 ? argv[1] : "";
+
+    // "levels" mode: print the loudness of every preset (loudest 100 ms) so volumes can be balanced
+    if (argc > 2 && std::string (argv[2]) == "levels")
+    {
+        for (const auto& p : factoryPresets())
+        {
+            Rig r; const int note = setupPreset (r, p);
+            r.block(); if (note >= 0) r.engine.noteOn (note, 100);
+            auto a = r.render (3.0);
+            double best = 0; const size_t win = (size_t) (SR * 0.1);
+            for (size_t i = 0; i + win < a.l.size(); i += win / 2)
+            {
+                double e = 0; for (size_t k = 0; k < win; ++k) e += 0.5 * (a.l[i + k] * a.l[i + k] + a.r[i + k] * a.r[i + k]);
+                best = std::max (best, std::sqrt (e / (double) win));
+            }
+            std::printf ("%s/%s\t%.4f\t%.4f\t%.4f\n", p.category.c_str(), p.name.c_str(), best, peakOf (a), (double) r.values[VOLUME]);
+        }
+        return 0;
+    }
+
+    // ------------------------------------------------------------ parameter table
+    {
+        bool order = true;
+        for (int i = 0; i < P_COUNT; ++i) if (kSpecs[i].index != i) order = false;
+        CHECK (order, "parameter table matches the enum order");
+        bool counts = countChoices (kSpecs[MX1_DST].choices) == kMappableCount + 1
+                   && countChoices (kSpecs[MX1_SRC].choices) == kMappableCount + 1 + kNumMacros;
+        CHECK (counts, "matrix menu lengths match the mappable knob list");
+        bool floats = true;
+        for (int i = 0; i < kMappableCount; ++i) if (kSpecs[kMappable[i]].type != PType::Float) floats = false;
+        CHECK (floats, "every mappable knob is continuous");
+        bool ids = true;
+        for (int i = 0; i < P_COUNT; ++i) for (int j = i + 1; j < P_COUNT; ++j) if (! std::strcmp (kSpecs[i].id, kSpecs[j].id)) ids = false;
+        CHECK (ids, "parameter ids are unique");
+    }
+
+    // ------------------------------------------------------------ oscillators
+    {
+        const double f0 = 440.0 * std::pow (2.0, (45 - 69) / 12.0);   // MIDI 45
+        auto harmonics = [&] (int wave)
+        {
+            Rig r; r.values[O1_WAVE] = (float) wave; r.block(); r.engine.noteOn (45, 90);
+            auto a = r.render (1.0);
+            std::vector<double> h;
+            for (int k = 1; k <= 4; ++k) h.push_back (goertzel (a.l, SR / 2, 24000, f0 * k));
+            return h;
+        };
+        const auto sine = harmonics (0), saw = harmonics (2), sqr = harmonics (3), tri = harmonics (1);
+        std::printf ("harmonics sine %.3f %.3f | saw %.3f %.3f %.3f | sqr %.3f %.3f %.3f | tri %.3f %.3f %.3f\n",
+                     sine[0], sine[1], saw[0], saw[1], saw[2], sqr[0], sqr[1], sqr[2], tri[0], tri[1], tri[2]);
+        CHECK (sine[0] > 0.1 && sine[1] < sine[0] * 0.03 && sine[2] < sine[0] * 0.03, "SINE is a pure tone");
+        CHECK (saw[1] > saw[0] * 0.35 && saw[2] > saw[0] * 0.2, "SAW has all harmonics");
+        CHECK (sqr[1] < sqr[0] * 0.08 && sqr[2] > sqr[0] * 0.2, "SQR has odd harmonics only");
+        CHECK (tri[2] > tri[0] * 0.02 && tri[2] < tri[0] * 0.2 && tri[1] < tri[0] * 0.05, "TRI is odd-only and soft");
+    }
+
+    // ------------------------------------------------------------ FM
+    {
+        const double f1 = 440.0 * std::pow (2.0, (45 - 69) / 12.0);
+        const double f2 = f1 * std::pow (2.0, 7.0 / 12.0);
+        auto sideband = [&] (float fm)
+        {
+            Rig r; r.values[O1_WAVE] = 0; r.values[O2_WAVE] = 0; r.values[O2_LEVEL] = 0.0f;
+            r.values[O2_SEMI] = 7; r.values[FM21] = fm; r.block(); r.engine.noteOn (45, 90);
+            auto a = r.render (1.0);
+            return goertzel (a.l, SR / 2, 24000, f1 + f2);
+        };
+        const double off = sideband (0.0f), on = sideband (0.6f);
+        std::printf ("FM sideband at f1+f2: off %.5f on %.5f\n", off, on);
+        CHECK (on > off * 20.0 + 0.01, "FM 2>1 creates sidebands even with oscillator 2 muted");
+    }
+
+    // ------------------------------------------------------------ detune + unison
+    {
+        const double f0 = 440.0 * std::pow (2.0, (45 - 69) / 12.0);
+        const double detuned = f0 * std::pow (2.0, 50.0 / 1200.0);
+        auto mag = [&] (float fine)
+        {
+            Rig r; r.values[O2_WAVE] = 2; r.values[O2_LEVEL] = 1.0f; r.values[O2_FINE] = fine; r.block(); r.engine.noteOn (45, 90);
+            auto a = r.render (1.5);
+            return goertzel (a.l, SR / 2, 48000, detuned);
+        };
+        CHECK (mag (50.0f) > mag (0.0f) * 3.0, "oscillator fine tune shifts oscillator 2 by cents");
+
+        Rig mono; mono.values[UNISON] = 1; mono.block(); mono.engine.noteOn (45, 90);
+        auto m = mono.render (0.5);
+        float maxDiff = 0; for (size_t i = 0; i < m.l.size(); ++i) maxDiff = std::max (maxDiff, std::fabs (m.l[i] - m.r[i]));
+        CHECK (maxDiff < 1.0e-5f, "unison 1 is centred (L equals R)");
+
+        Rig uni; uni.values[UNISON] = 5; uni.values[UNI_DETUNE] = 0.5f; uni.values[UNI_SPREAD] = 1.0f; uni.block(); uni.engine.noteOn (45, 90);
+        auto u = uni.render (1.0);
+        double ll = 0, rr = 0, lr = 0;
+        for (size_t i = SR / 4; i < u.l.size(); ++i) { ll += u.l[i] * u.l[i]; rr += u.r[i] * u.r[i]; lr += u.l[i] * u.r[i]; }
+        const double corr = lr / std::sqrt (ll * rr);
+        std::printf ("unison 5 stereo correlation %.3f, rms %.3f vs mono %.3f\n", corr, rmsOf (u, SR / 4), rmsOf (m, SR / 8));
+        CHECK (corr < 0.97 && corr > -0.5, "unison spreads and decorrelates the stereo image");
+        CHECK (rmsOf (u, SR / 4) < rmsOf (m, SR / 8) * 1.8 && rmsOf (u, SR / 4) > rmsOf (m, SR / 8) * 0.4, "unison level stays comparable to a single voice");
+    }
+
+    // ------------------------------------------------------------ filter types on noise
+    {
+        auto band = [&] (int type, float cutoff)
+        {
+            Rig r; r.values[O1_LEVEL] = 0.0f; r.values[NOISE] = 1.0f; r.values[F_TYPE] = (float) type;
+            r.values[CUTOFF] = cutoff; r.values[RESO] = 0.2f; r.block(); r.engine.noteOn (45, 90);
+            auto a = r.render (2.0);
+            auto g = [&] (double f) { double s = 0; for (int k = 0; k < 8; ++k) s += goertzel (a.l, SR / 2 + (size_t) k * 6000, 6000, f * (1 + 0.013 * k)); return s / 8; };
+            return std::vector<double> { g (150), g (cutoff), g (cutoff * 6) };
+        };
+        const auto lp = band (1, 1000), lp18 = band (0, 1000), bp = band (2, 1000), hp = band (3, 1000);
+        std::printf ("noise bands low/mid/high  LP24 %.4f %.4f %.4f | LP18 %.4f %.4f %.4f | BP %.4f %.4f %.4f | HP %.4f %.4f %.4f\n",
+                     lp[0], lp[1], lp[2], lp18[0], lp18[1], lp18[2], bp[0], bp[1], bp[2], hp[0], hp[1], hp[2]);
+        CHECK (lp[0] > lp[2] * 8.0, "LP24 passes lows and removes highs");
+        CHECK (lp18[0] > lp18[2] * 4.0 && lp18[2] > lp[2], "LP18 is gentler than LP24");
+        CHECK (bp[1] > bp[0] * 1.5 && bp[1] > bp[2] * 1.5, "BP passes the middle");
+        CHECK (hp[2] > hp[0] * 8.0, "HP passes highs and removes lows");
+    }
+
+    // ------------------------------------------------------------ envelopes
+    {
+        VoiceParams vp = makeSynthParams (Rig().values).voice;
+        vp.aenv = { 0.1f, 0.3f, 0.5f, 0.2f };
+        AcidVoice v; v.prepare (SR); v.setParams (vp); v.noteOn (48, false, false);
+        VoiceMods m; float vl, vr;
+        float at20 = 0, at100 = 0, atSus = 0, relStart = 0, relEnd = 0;
+        for (int i = 0; i < SR * 2; ++i)
+        {
+            v.getNextSample (m, vl, vr);
+            if (i == (int) (0.02 * SR)) at20 = v.getAmpLevel();
+            if (i == (int) (0.1 * SR)) at100 = v.getAmpLevel();
+            if (i == (int) (1.5 * SR)) { atSus = v.getAmpLevel(); v.noteOff(); }
+            if (i == (int) (1.5 * SR) + 1) relStart = v.getAmpLevel();
+            if (i == (int) (1.5 * SR) + (int) (0.2 * SR)) relEnd = v.getAmpLevel();
+        }
+        std::printf ("amp env: 20ms %.3f  100ms %.3f  sustain %.3f  release %.3f -> %.3f\n", at20, at100, atSus, relStart, relEnd);
+        CHECK (at20 < 0.5f && at100 > 0.9f, "attack time is respected (about 100 ms)");
+        CHECK (std::fabs (atSus - 0.5f) < 0.03f, "sustain level holds");
+        CHECK (relEnd < relStart * 0.05f, "release time is respected (about 200 ms)");
+
+        // filter envelope sweeps the brightness
+        Rig r; r.values[CUTOFF] = 300; r.values[ENV_AMT] = 1.0f; r.values[FE_D] = 0.3f; r.values[FE_S] = 0.0f; r.values[F_TYPE] = 1;
+        r.block(); r.engine.noteOn (45, 90);
+        auto a = r.render (1.0);
+        const double early = centroid (a.l, 200, 4800), late = centroid (a.l, SR / 2, 4800);
+        std::printf ("filter env centroid early %.0f Hz late %.0f Hz\n", early, late);
+        CHECK (early > late * 1.5, "filter envelope closes the filter over time");
+    }
+
+    // ------------------------------------------------------------ pitch envelope
+    {
+        Rig r; r.values[O1_WAVE] = 0; r.values[PENV_AMT] = 12; r.values[PENV_TIME] = 0.2f; r.block(); r.engine.noteOn (45, 90);
+        auto a = r.render (1.5);
+        auto zc = [&] (size_t from, size_t n) { int c = 0; for (size_t i = from + 1; i < from + n; ++i) if ((a.l[i] > 0) != (a.l[i - 1] > 0)) ++c; return c; };
+        const int early = zc (480, 2400), late = zc (SR, 2400);
+        std::printf ("pitch env zero crossings early %d late %d\n", early, late);
+        CHECK (early > late * 1.2, "pitch envelope starts high and settles to pitch");
+    }
+
+    // ------------------------------------------------------------ LFOs
+    {
+        auto ampCycles = [&] (bool sync, float rate, int div, double bpm)
+        {
+            Rig r; r.values[O1_WAVE] = 0; r.values[L1_SHAPE] = 0; r.values[L1_RATE] = rate; r.values[L1_SYNC] = sync ? 1.0f : 0.0f;
+            r.values[L1_DIV] = (float) div; r.values[L1_DEPTH] = 1.0f; r.values[L1_DEST] = 4;     // AMP
+            r.tr.bpm = bpm; r.block(); r.engine.noteOn (57, 90);
+            auto a = r.render (4.0);
+            // smooth envelope follower, then count full cycles with hysteresis
+            std::vector<float> env (a.l.size()); float e = 0;
+            for (size_t i = 0; i < a.l.size(); ++i) { e += (std::fabs (a.l[i]) - e) * 0.003f; env[i] = e; }
+            float lo = 1e9f, hi = -1e9f; double mean = 0; size_t cnt = 0;
+            for (size_t i = SR / 2; i < env.size(); ++i) { lo = std::min (lo, env[i]); hi = std::max (hi, env[i]); mean += env[i]; ++cnt; }
+            mean /= (double) cnt; const float h = 0.15f * (hi - lo);
+            int cyc = 0; bool above = env[SR / 2] > mean;
+            for (size_t i = SR / 2; i < env.size(); ++i)
+            {
+                if (! above && env[i] > mean + h) { above = true; ++cyc; }
+                else if (above && env[i] < mean - h) above = false;
+            }
+            return cyc;
+        };
+        const int free = ampCycles (false, 2.0f, 3, 120);         // 2 Hz for 3.5 s -> ~7 cycles
+        const int synced = ampCycles (true, 5.0f, 3, 120);        // 1/4 at 120 bpm = 2 Hz -> ~7 cycles
+        const int synced2 = ampCycles (true, 5.0f, 3, 60);        // 1/4 at 60 bpm = 1 Hz -> ~3-4 cycles
+        std::printf ("LFO cycles: free %d  synced@120 %d  synced@60 %d\n", free, synced, synced2);
+        CHECK (free >= 6 && free <= 8, "LFO free rate (2 Hz) modulates amplitude");
+        CHECK (synced >= 6 && synced <= 8, "LFO tempo sync (1/4 @ 120 bpm = 2 Hz)");
+        CHECK (synced2 >= 3 && synced2 <= 4, "LFO sync follows tempo changes");
+    }
+
+    // ------------------------------------------------------------ distortion
+    {
+        const char* names[] = { "OFF", "SOFT", "HARD", "FOLD", "TUBE", "CRUSH" };
+        float refRms = 0;
+        for (int t = 0; t < 6; ++t)
+        {
+            Rig r; r.values[D_TYPE] = (float) t; r.values[D_DRIVE] = 0.8f; r.values[D_MIX] = 1.0f; r.block(); r.engine.noteOn (45, 100);
+            auto a = r.render (1.0);
+            const float rms = rmsOf (a, SR / 4), pk = peakOf (a);
+            if (t == 0) refRms = rms;
+            std::printf ("dist %-5s rms %.3f peak %.3f\n", names[t], rms, pk);
+            CHECK (finite (a) && pk <= 1.0001f, (std::string ("distortion ") + names[t] + " is finite and bounded").c_str());
+            if (t > 0) CHECK (rms > refRms * 0.3f && rms < refRms * 3.5f, (std::string ("distortion ") + names[t] + " keeps a usable level").c_str());
+        }
+        // each type must really change the sound
+        auto spectrumAt3 = [&] (int t)
+        {
+            Rig r; r.values[O1_WAVE] = 0; r.values[D_TYPE] = (float) t; r.values[D_DRIVE] = 0.8f; r.block(); r.engine.noteOn (45, 100);
+            auto a = r.render (1.0);
+            const double f0 = 440.0 * std::pow (2.0, (45 - 69) / 12.0);
+            return goertzel (a.l, SR / 2, 24000, f0 * 3);
+        };
+        CHECK (spectrumAt3 (2) > spectrumAt3 (0) * 5 + 0.01 && spectrumAt3 (3) > spectrumAt3 (0) * 5 + 0.01, "HARD and FOLD add harmonics to a sine");
+    }
+
+    // ------------------------------------------------------------ delay
+    {
+        dsp::PingPongDelay d; d.prepare (SR, 2.0);
+        const float time = 12000.0f;
+        d.setParams (time, 0.5f, 18000.0f, 1.0f);
+        float l = 0, r = 0;
+        for (int i = 0; i < SR; ++i) { l = r = 0; d.process (l, r); }     // let the time glide settle
+        std::vector<float> L, R;
+        for (int i = 0; i < 60000; ++i) { l = r = (i == 0 ? 1.0f : 0.0f); d.process (l, r); L.push_back (l); R.push_back (r); }
+        auto peakAround = [&] (const std::vector<float>& x, int c) { float p = 0; for (int i = std::max (0, c - 60); i < std::min ((int) x.size(), c + 60); ++i) p = std::max (p, std::fabs (x[(size_t) i])); return p; };
+        const float l1 = peakAround (L, 12000), r1 = peakAround (R, 12000), r2 = peakAround (R, 24000), l2 = peakAround (L, 24000), l3 = peakAround (L, 36000);
+        std::printf ("delay taps: L@d %.3f R@d %.3f L@2d %.3f R@2d %.3f L@3d %.3f\n", l1, r1, l2, r2, l3);
+        CHECK (l1 > 0.1f && r1 < l1 * 0.3f, "first echo is on the left");
+        CHECK (r2 > 0.05f && l2 < r2 * 0.3f, "second echo ping-pongs to the right");
+        CHECK (l3 > 0.01f && l3 < r2, "echoes decay with feedback");
+    }
+
+    // ------------------------------------------------------------ matrix + macros
+    {
+        float v[P_COUNT]; defaultValues (v);
+        float o[P_COUNT];
+
+        applyMatrix (v, o);
+        bool same = true; for (int i = 0; i < P_COUNT; ++i) if (o[i] != v[i]) same = false;
+        CHECK (same, "empty matrix changes nothing");
+
+        v[MX1_SRC] = 1; v[MX1_DST] = 1; v[MX1_AMT] = 1.0f;       // MACRO 1 -> CUTOFF
+        v[MACRO1] = 0.0f; applyMatrix (v, o);
+        CHECK (std::fabs (o[CUTOFF] - v[CUTOFF]) < 0.5f, "macro at zero leaves the target where the knob is");
+        v[MACRO1] = 0.5f; applyMatrix (v, o);
+        const float c1 = o[CUTOFF];
+        v[MACRO1] = 1.0f; applyMatrix (v, o);
+        std::printf ("macro->cutoff: 0 -> %.0f, 0.5 -> %.0f, 1 -> %.0f Hz\n", v[CUTOFF], c1, o[CUTOFF]);
+        CHECK (c1 > v[CUTOFF] && o[CUTOFF] > c1 && o[CUTOFF] <= kSpecs[CUTOFF].max + 0.01f, "macro opens the cutoff and stays in range");
+
+        v[MX1_AMT] = -1.0f; applyMatrix (v, o);
+        CHECK (std::fabs (o[CUTOFF] - kSpecs[CUTOFF].min) < 0.5f, "negative amount closes the cutoff, clamped to range");
+
+        // two slots on the same target add up
+        v[MX1_AMT] = 0.2f; v[MX2_SRC] = 1; v[MX2_DST] = 1; v[MX2_AMT] = 0.2f; v[MACRO1] = 1.0f; applyMatrix (v, o);
+        float single[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) single[i] = v[i]; single[MX2_AMT] = 0.0f; float os[P_COUNT]; applyMatrix (single, os);
+        CHECK (o[CUTOFF] > os[CUTOFF], "two slots on one target add together");
+
+        // knob to knob: RESO -> DRIVE (positions looked up in the target list)
+        auto posOf = [] (int param) { for (int q = 0; q < kMappableCount; ++q) if (kMappable[q] == param) return q; return -1; };
+        float k[P_COUNT]; defaultValues (k);
+        k[MX1_SRC] = (float) (kNumMacros + 1 + posOf (RESO)); k[MX1_DST] = (float) (1 + posOf (D_DRIVE)); k[MX1_AMT] = 1.0f;
+        k[RESO] = 0.8f; k[D_DRIVE] = 0.1f; applyMatrix (k, o);
+        std::printf ("knob->knob: reso %.2f drives distortion %.2f -> %.2f\n", k[RESO], k[D_DRIVE], o[D_DRIVE]);
+        CHECK (posOf (RESO) >= 0 && posOf (D_DRIVE) >= 0, "matrix menu positions line up with the knobs");
+        CHECK (o[D_DRIVE] > k[D_DRIVE] + 0.5f && o[RESO] == k[RESO], "a knob can drive another knob");
+
+        // loops: A->B and B->A must stay finite and stable
+        float lp[P_COUNT]; defaultValues (lp);
+        lp[MX1_SRC] = 5 + 0; lp[MX1_DST] = 2; lp[MX1_AMT] = 1.0f;        // CUTOFF -> RESO
+        lp[MX2_SRC] = 5 + 1; lp[MX2_DST] = 1; lp[MX2_AMT] = 1.0f;        // RESO -> CUTOFF
+        applyMatrix (lp, o);
+        bool ok = true; for (int i = 0; i < P_COUNT; ++i) if (! std::isfinite (o[i])) ok = false;
+        applyMatrix (o, o);
+        CHECK (ok && o[CUTOFF] <= kSpecs[CUTOFF].max && o[RESO] <= 1.0f, "mutual mappings cannot run away");
+
+        // audible: macro opens the filter
+        Rig r; r.values[O1_WAVE] = 2; r.values[CUTOFF] = 300; r.values[F_TYPE] = 1; r.values[ENV_AMT] = 0;
+        float A[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) A[i] = r.values[i];
+        A[MX1_SRC] = 1; A[MX1_DST] = 1; A[MX1_AMT] = 1.0f;
+        auto brightness = [&] (float macro)
+        {
+            Rig q; float live[P_COUNT]; defaultValues (live); live[MACRO1] = macro;
+            q.engine.noteOn (45, 90);
+            Audio a; a.l.resize (SR); a.r.resize (SR);
+            for (int i = 0; i < SR; ++i)
+            {
+                if (i % 128 == 0) q.engine.beginBlock (buildSynthParams (A, A, 0.0f, live), makeSeqParams (A), makeGenSettings (A), q.tr);
+                q.engine.renderSample (a.l[(size_t) i], a.r[(size_t) i]);
+            }
+            return centroid (a.l, SR / 2, 4800);
+        };
+        const double b0 = brightness (0.0f), b1 = brightness (1.0f);
+        std::printf ("macro 1 brightness: %.0f Hz -> %.0f Hz\n", b0, b1);
+        CHECK (b1 > b0 * 1.8, "turning the macro audibly opens the filter");
+    }
+
+    // ------------------------------------------------------------ morph
+    {
+        float a[P_COUNT], b[P_COUNT], o[P_COUNT];
+        defaultValues (a); defaultValues (b);
+        a[CUTOFF] = 100; b[CUTOFF] = 6400; a[O1_WAVE] = 0; b[O1_WAVE] = 3; a[RESO] = 0.2f; b[RESO] = 0.8f; a[SEQ_LENGTH] = 8; b[SEQ_LENGTH] = 16;
+        morphValues (a, b, 0.0f, o); CHECK (o[CUTOFF] == a[CUTOFF] && o[O1_WAVE] == 0, "morph 0 = scene A");
+        morphValues (a, b, 1.0f, o); CHECK (std::fabs (o[CUTOFF] - 6400) < 1 && o[O1_WAVE] == 3, "morph 1 = scene B");
+        morphValues (a, b, 0.5f, o);
+        std::printf ("morph 0.5: cutoff %.0f (geometric mean 800), reso %.2f, wave %.0f\n", o[CUTOFF], o[RESO], o[O1_WAVE]);
+        CHECK (std::fabs (o[CUTOFF] - 800) < 20 && std::fabs (o[RESO] - 0.5f) < 1e-4f, "morph blends cutoff evenly by ear and linear knobs linearly");
+        CHECK (o[SEQ_LENGTH] == 8, "morph never touches the sequencer settings");
+    }
+
+    // ------------------------------------------------------------ patterns
+    {
+        const auto p = parsePattern ("0 . 3a 7s . 12 5t .");
+        CHECK (p[0].gate && p[0].offset == 0 && ! p[1].gate && p[2].offset == 3 && p[2].accent && p[3].slide && p[5].offset == 12 && p[6].tie, "pattern notation parses");
+
+        int cnt = 0; for (int i = 0; i < 16; ++i) cnt += euclidGate (i, 5, 16, 0) ? 1 : 0;
+        int cnt8 = 0; for (int i = 0; i < 8; ++i) cnt8 += euclidGate (i, 3, 8, 0) ? 1 : 0;
+        CHECK (cnt == 5 && cnt8 == 3, "euclidean rhythm has exactly the requested hits");
+
+        std::mt19937 rng (99);
+        GenSettings g; g.lockProb = 0.0f; auto none = generatePattern (rng, g);
+        int locks0 = 0; for (auto& s : none) if (s.cut != 0) ++locks0;
+        g.lockProb = 0.9f; int locks1 = 0; for (int n = 0; n < 20; ++n) for (auto& s : generatePattern (rng, g)) if (s.cut != 0) ++locks1;
+        CHECK (locks0 == 0 && locks1 > 20, "cutoff locks follow the lock amount");
+
+        g = GenSettings(); g.euclid = true; g.hits = 6;
+        int gates = 0; for (auto& s : generatePattern (rng, g)) gates += s.gate ? 1 : 0;
+        CHECK (gates == 6, "euclid generator mode produces the right number of notes");
+
+        int slideBad = 0; double total = 0; g = GenSettings();
+        for (int n = 0; n < 200; ++n) { auto q = generatePattern (rng, g); for (int i = 0; i < 16; ++i) { total += q[(size_t) i].gate; if (q[(size_t) i].slide && ! q[(size_t) ((i + 1) % 16)].gate) ++slideBad; } mutatePattern (rng, q, g); }
+        CHECK (slideBad == 0 && total / 200 > 8 && total / 200 < 14.5, "generator: no slide into a rest, sane density");
+    }
+
+    // ------------------------------------------------------------ sequencer
+    {
+        Rig r; r.values[SEQ_ON] = 1; r.values[CUTOFF] = 500; r.values[RESO] = 0.7f; r.values[ENV_AMT] = 0.7f; r.values[FE_D] = 0.3f; r.values[D_TYPE] = 1;
+        r.values[VOLUME] = 0.7f; r.values[AE_R] = 0.02f; r.values[AE_S] = 1.0f;
+        r.block(); r.engine.noteOn (36, 100);
+        const int total = SR * 4; Audio a; a.l.resize ((size_t) total); a.r.resize ((size_t) total);
+        std::vector<int> seen; int last = -2;
+        for (int i = 0; i < total; ++i)
+        {
+            if (i % 256 == 0) r.block();
+            r.engine.renderSample (a.l[(size_t) i], a.r[(size_t) i]);
+            const int s = r.engine.getUiStep(); if (s != last) { seen.push_back (s); last = s; }
+        }
+        bool order = seen.size() >= 30; for (size_t i = 1; i < seen.size() && order; ++i) if (seen[i] != (seen[i - 1] + 1) % 16) order = false;
+        std::printf ("sequencer: peak %.3f rms %.3f steps %zu\n", peakOf (a), rmsOf (a), seen.size());
+        CHECK (finite (a) && peakOf (a) > 0.05f && peakOf (a) <= 1.0f, "sequencer is audible, finite, not clipping");
+        CHECK (order, "steps advance 0..15 in order and loop");
+        CHECK (seen.size() >= 31 && seen.size() <= 34, "step count matches tempo (1/16 @ 120 bpm)");
+        if (! outDir.empty()) writeWav (outDir + "/sequencer.wav", a);
+
+        r.engine.noteOff (36);
+        for (int i = 0; i < SR / 2; ++i) { if (i % 256 == 0) r.block(); float l, rr; r.engine.renderSample (l, rr); }
+        float tail = 0; for (int i = 0; i < SR / 4; ++i) { if (i % 256 == 0) r.block(); float l, rr; r.engine.renderSample (l, rr); tail = std::max ({ tail, std::fabs (l), std::fabs (rr) }); }
+        CHECK (tail < 1e-3f && r.engine.getUiStep() == -1, "releasing the key stops the sequencer (gated mode)");
+
+        auto crossings = [&] (int root)
+        {
+            Rig q; q.values[SEQ_ON] = 1; q.values[CUTOFF] = 6000; q.values[RESO] = 0; q.values[ENV_AMT] = 0; q.values[D_TYPE] = 0;
+            q.block(); q.engine.noteOn (root, 100);
+            auto x = q.render (2.0); int c = 0; for (size_t i = 1; i < x.l.size(); ++i) if ((x.l[i] > 0) != (x.l[i - 1] > 0)) ++c; return c;
+        };
+        const int zl = crossings (36), zh = crossings (48);
+        CHECK (zh > zl * 1.5, "holding a higher key transposes the pattern up");
+
+        // evolve: pattern changes over cycles only when evolve > 0
+        auto changed = [&] (float evolve)
+        {
+            Rig q; q.values[SEQ_ON] = 1; q.values[SEQ_EVOLVE] = evolve; const auto before = q.pattern.snapshot();
+            q.block(); q.engine.noteOn (36, 100); q.render (20.0);
+            const auto after = q.pattern.snapshot(); int diff = 0;
+            for (int i = 0; i < 16; ++i) diff += (before[(size_t) i].offset != after[(size_t) i].offset || before[(size_t) i].gate != after[(size_t) i].gate || before[(size_t) i].accent != after[(size_t) i].accent || before[(size_t) i].slide != after[(size_t) i].slide || before[(size_t) i].cut != after[(size_t) i].cut) ? 1 : 0;
+            return diff;
+        };
+        const int d0 = changed (0.0f), d1 = changed (1.0f);
+        std::printf ("evolve: steps changed after 10 cycles: off %d, full %d\n", d0, d1);
+        CHECK (d0 == 0 && d1 >= 3, "EVOLVE mutates the pattern over time and is inert at zero");
+
+        // direct MIDI mode
+        Rig m; m.values[SEQ_ON] = 0; m.block(); m.engine.noteOn (45, 90);
+        auto am = m.render (0.25); m.engine.noteOff (45); m.render (0.5); auto t = m.render (0.25);
+        CHECK (peakOf (am) > 0.05f && peakOf (t) < 1e-3f, "direct MIDI mode plays and releases to silence");
+    }
+
+    // ------------------------------------------------------------ presets
+    {
+        const auto& presets = factoryPresets();
+        std::printf ("%zu factory presets\n", presets.size());
+        bool allGood = true;
+        for (const auto& p : presets)
+        {
+            Rig r; const int note = setupPreset (r, p);
+            r.block(); if (note >= 0) r.engine.noteOn (note, 100);
+            auto a = r.render (2.0);
+            if (note >= 0) r.engine.noteOff (note);
+            const float pk = peakOf (a);
+            float rm = 0; { const size_t win = (size_t) (SR * 0.1); for (size_t i = 0; i + win < a.l.size(); i += win / 2) { double e = 0; for (size_t k = 0; k < win; ++k) e += 0.5 * (a.l[i + k] * a.l[i + k] + a.r[i + k] * a.r[i + k]); rm = std::max (rm, (float) std::sqrt (e / (double) win)); } }
+            const bool good = finite (a) && pk > 0.05f && pk <= 1.0001f && rm > 0.04f && (rm < 0.30f || p.name == "INIT");
+            std::printf ("  %-6s %-16s peak %.3f rms %.3f %s\n", p.category.c_str(), p.name.c_str(), pk, rm, good ? "" : "  <-- check");
+            if (! good) allGood = false;
+            if (! outDir.empty()) { std::string n = p.category + "_" + p.name; for (auto& c : n) if (c == ' ') c = '_'; writeWav (outDir + "/preset_" + n + ".wav", a); }
+        }
+        CHECK (allGood, "every factory preset is finite, audible and not clipping");
+        for (const auto& e : presetdata::errors()) std::printf("  preset error: %s\n", e.c_str());
+        CHECK (presetdata::errors().empty(), "every preset line parses: known ids, valid choice names, values in range");
+        CHECK (presets.size() >= 100, "at least 100 factory presets");
+        CHECK (presetCategories().size() >= 7, "presets are spread over at least 7 categories");
+        bool patOk = true; for (const auto& p : presets) if (p.pattern >= kNumFactoryPatterns) patOk = false;
+        CHECK (patOk, "every preset points at a real factory pattern");
+    }
+
+    // ------------------------------------------------------------ presets sound different from each other
+    {
+        const auto& presets = factoryPresets();
+        std::vector<std::vector<float>> fp;
+        for (const auto& p : presets)
+        {
+            Rig r; const int note = setupPreset (r, p);
+            r.block(); if (note >= 0) r.engine.noteOn (note, 100);
+            auto a = r.render (2.5);
+            // analyse the loudest 8192 samples
+            size_t at = 0; double bestE = -1;
+            for (size_t i = 0; i + 8192 < a.l.size(); i += 2048) { double e = 0; for (size_t k = 0; k < 8192; ++k) e += a.l[i + k] * a.l[i + k]; if (e > bestE) { bestE = e; at = i; } }
+            // 12 log-spaced band energies (dB) over 60 Hz..12 kHz, from a Goertzel scan
+            std::vector<float> f;
+            for (int b = 0; b < 12; ++b)
+            {
+                double e = 0; const double lo = 60.0 * std::pow (200.0, b / 12.0), hi = 60.0 * std::pow (200.0, (b + 1) / 12.0);
+                for (int k = 0; k < 6; ++k) { const double fr = lo * std::pow (hi / lo, (k + 0.5) / 6.0); const double g = goertzel (a.l, at, 8192, fr); e += g * g; }
+                f.push_back (10.0f * std::log10 ((float) e + 1e-9f));
+            }
+            const float mean = std::accumulate (f.begin(), f.end(), 0.0f) / 12.0f;
+            for (auto& v : f) v -= mean;                       // level-independent shape
+            fp.push_back (f);
+        }
+        int close = 0; float minD = 1e9f; std::string pair;
+        for (size_t i = 0; i < fp.size(); ++i)
+            for (size_t j = i + 1; j < fp.size(); ++j)
+            {
+                float d = 0; for (int k = 0; k < 12; ++k) d += (fp[i][(size_t) k] - fp[j][(size_t) k]) * (fp[i][(size_t) k] - fp[j][(size_t) k]);
+                d = std::sqrt (d / 12.0f);
+                if (d < 0.5f) { ++close; std::printf ("  nearly identical spectrum: %s vs %s (%.2f dB)\n", presets[i].name.c_str(), presets[j].name.c_str(), d); }
+                if (d < minD) { minD = d; pair = presets[i].name + " / " + presets[j].name; }
+            }
+        std::printf ("closest preset pair: %s (%.2f dB rms spectrum difference)\n", pair.c_str(), minD);
+        CHECK (close <= 3, "factory presets are not near-duplicates of each other");
+    }
+
+    // ------------------------------------------------------------ loading a preset must not leak the old sound
+    {
+        Rig r; r.values[DLY_MIX] = 0.6f; r.values[DLY_FB] = 0.9f; r.values[DLY_TIME] = 3; r.values[D_TYPE] = 1;
+        r.block(); r.engine.noteOn (45, 100);
+        r.render (0.5); r.engine.noteOff (45); r.render (0.2);
+        auto tail = r.render (0.3);
+        r.engine.flush();
+        r.values[DLY_TIME] = 0; r.block();
+        auto after = r.render (0.5);
+        std::printf ("echo tail before flush rms %.4f, after flush peak %.6f\n", rmsOf (tail, 0), peakOf (after));
+        CHECK (rmsOf (tail, 0) > 0.001f && peakOf (after) < 1e-6f, "flush silences the previous sound's echo tail");
+
+        // a held key keeps sounding through the sequencer after a flush
+        Rig q; q.values[SEQ_ON] = 1; q.block(); q.engine.noteOn (36, 100); q.render (0.3);
+        q.engine.flush();
+        auto s = q.render (1.0);
+        CHECK (peakOf (s) > 0.05f, "the sequencer keeps playing a held key after a flush");
+    }
+
+    // ------------------------------------------------------------ randomiser
+    {
+        std::mt19937 rng (2024);
+        int silent = 0, bad = 0, loud = 0; double rmsSum = 0;
+        const int N = 300;
+        for (int n = 0; n < N; ++n)
+        {
+            Rig r; randomizePatch (rng, r.values, 1.0f);
+            r.values[SEQ_ON] = 0; r.block(); r.engine.noteOn (45, 100);
+            auto a = r.render (1.0);
+            const float pk = peakOf (a), rm = rmsOf (a, SR / 8);
+            if (! finite (a) || pk > 1.0001f) ++bad;
+            if (pk < 0.02f) ++silent;
+            if (rm > 0.45f) ++loud;
+            rmsSum += rm;
+        }
+        std::printf ("randomiser: %d patches, silent %d, loud %d, bad %d, mean rms %.3f\n", N, silent, loud, bad, rmsSum / N);
+        CHECK (bad == 0, "randomised patches are finite and never clip");
+        CHECK (silent <= N / 25, "randomised patches are almost always audible");
+        CHECK (loud <= N / 20, "randomised patches stay at a sane level");
+
+        float a[P_COUNT], b[P_COUNT]; defaultValues (a); for (int i = 0; i < P_COUNT; ++i) b[i] = a[i];
+        randomizePatch (rng, b, 0.0f);
+        bool same = true; for (int i = 0; i < P_COUNT; ++i) if (std::fabs (a[i] - b[i]) > 1e-5f) same = false;
+        CHECK (same, "randomise amount 0 changes nothing");
+        randomizePatch (rng, b, 1.0f);
+        CHECK (b[VOLUME] == a[VOLUME] && b[TUNING] == a[TUNING] && b[SEQ_LENGTH] == a[SEQ_LENGTH] && b[MX1_SRC] == a[MX1_SRC], "randomiser leaves volume, tuning, sequencer and matrix alone");
+    }
+
+    // ------------------------------------------------------------ preset macros: named, connected, and they change the sound
+    {
+        int unnamed = 0, unconnected = 0, flat = 0, tested = 0;
+        for (const auto& p : factoryPresets())
+        {
+            if (p.category == "INIT") continue;
+            float v[P_COUNT]; presetToValues (p, v);
+            for (int m = 0; m < 4; ++m)
+            {
+                if (p.macroName[m].empty()) { ++unnamed; std::printf ("  macro %d of %s/%s has no name\n", m + 1, p.category.c_str(), p.name.c_str()); }
+                bool used = false;
+                for (int sl = 0; sl < 8; ++sl) if ((int) v[MX1_SRC + sl * 3] == m + 1 && v[MX1_DST + sl * 3] > 0.5f) used = true;
+                if (! used) { ++unconnected; std::printf ("  macro %d of %s/%s is not connected\n", m + 1, p.category.c_str(), p.name.c_str()); continue; }
+
+                auto run = [&] (float amount)
+                {
+                    Rig r; const int note = setupPreset (r, p);
+                    r.values[MACRO1 + m] = amount;
+                    r.block(); if (note >= 0) r.engine.noteOn (note, 100);
+                    Audio a = r.render (note >= 0 && r.values[SEQ_ON] < 0.5f ? 0.5 : 1.2);
+                    if (note >= 0 && r.values[SEQ_ON] < 0.5f)       // a second, overlapping note so glide macros have something to act on
+                    {
+                        r.engine.noteOn (note + 7, 100);
+                        Audio b = r.render (0.8);
+                        a.l.insert (a.l.end(), b.l.begin(), b.l.end()); a.r.insert (a.r.end(), b.r.begin(), b.r.end());
+                    }
+                    return a;
+                };
+                const Audio lo = run (0.0f), hi = run (1.0f);
+                double d = 0, e = 0;
+                for (size_t i = 0; i < lo.l.size(); ++i) { const double x = hi.l[i] - lo.l[i]; d += x * x; e += (double) lo.l[i] * lo.l[i]; }
+                const double rel = std::sqrt (d / std::max (e, 1e-12));
+                ++tested;
+                if (rel < 0.03) { ++flat; std::printf ("  macro %d (%s) of %s/%s barely changes the sound (%.3f)\n", m + 1, p.macroName[m].c_str(), p.category.c_str(), p.name.c_str(), rel); }
+            }
+        }
+        std::printf ("macros tested: %d\n", tested);
+        CHECK (unnamed == 0, "every macro in every preset has a name");
+        CHECK (unconnected == 0, "every macro in every preset is connected to something");
+        CHECK (flat == 0, "every preset macro audibly changes the sound");
+    }
+
+    std::printf ("%s\n", failures == 0 ? "ALL PASSED" : "SOME FAILED");
+    return failures == 0 ? 0 : 1;
+}
