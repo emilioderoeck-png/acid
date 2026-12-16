@@ -1,0 +1,99 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(AcidLabPlugins VERSION 0.5.0)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Universal binary (Apple Silicon + Intel) so it loads in Logic on either kind of Mac
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
+
+# JUCE is downloaded automatically at configure time, nothing to install by hand
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        8.0.4
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(JUCE)
+
+# Two plugins from one code base:
+#   ACIDsquared  the acid synth (3 oscillators + a sampler, step sequencer)
+#   HEARTBREAK   the drum machine (8 pads, per-lane sequencer)
+# They share the DSP, the effects, the presets engine and the interface kit. -DACID_HEARTBREAK=1 picks the drum machine.
+set(ACID_SOURCES
+    Source/PluginProcessor.cpp
+    Source/PluginProcessor.h
+    Source/PluginEditor.cpp
+    Source/PluginEditor.h
+    Source/Parameters.h
+    Source/UI/TELookAndFeel.h
+    Source/UI/Widgets.h
+    Source/UI/Views.h
+    Source/UI/Pages.h
+    Source/UI/DrumsPage.h
+    Source/UI/ThemePanel.h
+    Source/DSP/ParamSpec.h
+    Source/DSP/SpecCommon.h
+    Source/DSP/SynthSpec.h
+    Source/DSP/HbSpec.h
+    Source/DSP/CommonParams.h
+    Source/DSP/Filters.h
+    Source/DSP/DspUtil.h
+    Source/DSP/SynthParams.h
+    Source/DSP/AcidVoice.h
+    Source/DSP/AcidEngine.h
+    Source/DSP/HbEngine.h
+    Source/DSP/HostClock.h
+    Source/DSP/SampleData.h
+    Source/DSP/Pattern.h
+    Source/DSP/Morph.h
+    Source/DSP/MacroMatrix.h
+    Source/DSP/Presets.h
+    Source/DSP/SynthPresetData.h
+    Source/DSP/HbPresetData.h
+    Source/DSP/Randomizer.h
+    Source/DSP/HbRandomizer.h
+    Source/DSP/EngineGlue.h
+    Source/DSP/Fx.h
+    Source/DSP/Drums.h
+    Source/DSP/DrumLibrary.h)
+
+function(add_acid_plugin target productName bundleId pluginCode heartbreak)
+    juce_add_plugin(${target}
+        COMPANY_NAME            "AcidLab"
+        BUNDLE_ID               ${bundleId}
+        PLUGIN_MANUFACTURER_CODE Acdl
+        PLUGIN_CODE             ${pluginCode}
+        PRODUCT_NAME            "${productName}"
+        FORMATS                 AU VST3 Standalone
+        IS_SYNTH                TRUE
+        NEEDS_MIDI_INPUT        TRUE
+        NEEDS_MIDI_OUTPUT       FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE
+        AU_MAIN_TYPE            kAudioUnitType_MusicDevice
+        VST3_CATEGORIES         Instrument Synth)
+
+    target_sources(${target} PRIVATE ${ACID_SOURCES})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+
+    target_compile_definitions(${target} PUBLIC
+        ACID_HEARTBREAK=${heartbreak}
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+    target_link_libraries(${target}
+        PRIVATE
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+endfunction()
+
+add_acid_plugin(ACIDsquared "ACIDsquared" com.acidlab.acidsquared Acs2 0)
+add_acid_plugin(HEARTBREAK  "HEARTBREAK"  com.acidlab.heartbreak   Hbk1 1)

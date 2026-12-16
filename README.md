@@ -1,0 +1,84 @@
+# ACIDsquared + HEARTBREAK (v6)
+
+Two Audio Unit / VST3 / standalone plugins built from one code base, with the same look.
+
+* **ACIDsquared** is the acid synth: 3 oscillators **plus a sampler** (a built-in sound or your own file, in the same row of controls),
+  FM and unison, two filters with 30 types each, drawable envelopes, 2 LFOs, 5 distortions, a tempo-synced delay, a 4-slot effects rack
+  (now with **EROSION**), a 16-step sequencer with generator, 128 factory presets with named macros, scenes A/B and MORPH, a mapping matrix.
+* **HEARTBREAK** is the drum machine: 8 pads, **280+ built-in sounds** (synthesised house, techno, UK garage and jungle kicks, snares, claps, hats,
+  toms, congas, bongos, djembe, tabla, shakers, latin and house percussion, **metal, bells and experimental hits**), your own samples,
+  a 16-step lane per pad with its own length, and everything the synth has that makes sense on drums: two bus filters (30 types), 2 LFOs,
+  distortion, delay, the 4-slot effects rack, macros, the mapping matrix, scenes A/B + MORPH, randomise kit, **88 factory kits** with four named macros each.
+
+Both: colour wheels (THEME), remembered, shared by the two plugins. The effects rack can be **reordered by dragging the grip** on the left of each slot.
+
+## Install (GitHub, as before)
+
+1. In your repository **delete the old `Source`, `tests` folders and the old `CMakeLists.txt`** (keep only ONE copy of the project in the repo).
+2. Upload the contents of this folder (`Source`, `tests`, `CMakeLists.txt`, `README.md`, `.github`). Commit.
+3. **Actions** tab: the build starts by itself (about 15-20 minutes, it now builds two plugins). Download the **AcidLab-macOS** artifact and unzip it (it is zipped twice). You get `ACIDsquared.component` and `HEARTBREAK.component` (plus VST3 and standalone apps).
+4. In Terminal, with your own folder path instead of `<folder>`:
+
+   ```bash
+   xattr -cr <folder>/ACIDsquared.component <folder>/HEARTBREAK.component
+   rm -rf ~/Library/Audio/Plug-Ins/Components/AcidSynth.component
+   cp -R <folder>/ACIDsquared.component <folder>/HEARTBREAK.component ~/Library/Audio/Plug-Ins/Components/
+   killall -9 AudioComponentRegistrar
+   defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
+   defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
+   ```
+   Both should print `0.5.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+
+**Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
+If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
+
+## ACIDsquared: the sampler
+
+It sits under the three oscillators. Pick a built-in sound from the menu (grouped by family) or `LOAD` your own file (or drop one on the page; WAV, AIFF, FLAC, MP3, M4A, up to 20 s).
+The sample plays at pitch from the keyboard or the sequencer: `ROOT` is the note at which it plays unchanged, `SEMI` and `FINE` retune it, `START` moves where it begins,
+`LOOP` keeps it going while a key is held. It goes through the same filters, envelopes, LFOs and effects as the oscillators, and pitch envelope and glide apply to it.
+
+## HEARTBREAK: the pads
+
+* Each pad: sound, `LVL`, `PIT`, `DEC`, `PAN`, `TONE`, `DRV` (drive), choke group, mute, and its own lane and lane length (5 against 7 against 16).
+* Click a step: hit, then accent, then off. Right-click clears. Drag paints. Click a pad number to see its waveform at the top.
+* MIDI keys C1-G1 play pads 1-8 live. `FREE RUN` plays without the host transport. `RATE` and `SWING` set the grid.
+* The sound menu is grouped: KICK > HOUSE / TECHNO / UKG / JUNGLE, PERC > CONGA / BONGO / WORLD / LATIN / SHAKER / HOUSE, METAL > CLANG / BELL / EXPERIMENT.
+* Presets (kits) bring their own sounds, lanes and four connected, named macros. Categories: HOUSE, TECHNO, UKG, JUNGLE, ELECTRO, BREAKS, DUB, HIPHOP, WORLD, PERC, METAL, WEIRD, ACID DRUMS.
+
+## The doubled first beat (fixed in v6)
+
+The sequencers used to re-read the host's playhead every block and treated any small backwards wobble as a new step, which could fire a step twice.
+Both plugins now run their own continuous clock that only follows the host on Play, on a locate or loop, or when it drifts by more than about 4 ms, and the drum sequencer ignores tiny backwards moves.
+`tests/test_drums.cpp` replays jittery host positions and checks that every hit lands once, on its step.
+
+## Effects rack
+
+Four slots in series (1 > 2 > 3 > 4): CHORUS, FLANGER, PHASER, TREMOLO, AUTOPAN, REVERB, BITCRUSH, COMPRESS, EQ, DJ FILTER, RINGMOD, FREQ SHIFT, WIDENER, STUTTER, TRANCE GATE, TAPE, DUB ECHO, PITCH, WAVESHAPE, LO-FI, TRANSIENT, COMB, PUMP, **EROSION**.
+EROSION (after Ableton's): a very short delay modulated by band-passed noise or a sine, read without interpolation for digital grit. `AMOUNT`, `FREQ`, `WIDTH` (0 = sine, higher = broader noise).
+Drag the grip left of a slot up or down to move the effect. (Macros and matrix links follow the slot position, not the effect.)
+
+## Honest status
+
+Tested offline (no JUCE needed): the DSP of both plugins, all 30 filters, all effects, all presets of both plugins (parse, level, macros named and connected), the sampler, the library (281 sounds: finite, level, distinct, kick pitches), 300 random kits, and the host-wobble regression.
+The JUCE shell and the interface (`Source/*.cpp`, `Source/UI`) have never been compiled or looked at in a real host, and nobody has listened to the sound. Expect a round of build errors and "this looks or sounds off" notes.
+
+## Layout
+
+```
+Source/DSP/SpecCommon.h, SynthSpec.h, HbSpec.h, ParamSpec.h   parameter tables (ParamSpec picks one: -DACID_HEARTBREAK=1 = HEARTBREAK)
+Source/DSP/AcidEngine.h, AcidVoice.h        ACIDsquared engine and voice (with the sampler source)
+Source/DSP/HbEngine.h, Drums.h              HEARTBREAK engine and the drum machine
+Source/DSP/DrumLibrary.h                    the 281 synthesised sounds
+Source/DSP/HostClock.h                      the steady clock behind both sequencers
+Source/DSP/Fx.h, Filters.h, DspUtil.h       effects rack, 30 filters, helpers
+Source/DSP/Presets.h + SynthPresetData.h / HbPresetData.h   the presets, as readable text lines
+Source/DSP/Randomizer.h, HbRandomizer.h     randomisers
+Source/UI, Source/Plugin*.{h,cpp}            interface and plugin shell (shared; #if ACID_HEARTBREAK switches the differences)
+tests/                                       offline tests: test_engine (synth), test_drums (HEARTBREAK, build with -DACID_HEARTBREAK=1), test_filters, test_fx, render_demos
+```
+
+## Writing your own presets
+
+`Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
+HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.

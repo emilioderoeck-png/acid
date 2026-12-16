@@ -1,4 +1,4 @@
-name: Build AcidSynth (macOS)
+name: Build ACIDsquared and HEARTBREAK (macOS)
 
 on:
   push:
@@ -29,10 +29,16 @@ jobs:
         continue-on-error: true
         run: |
           SRC="${{ steps.loc.outputs.src }}"
+          # ACIDsquared (the synth)
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_engine.cpp" -o /tmp/test_engine
           /tmp/test_engine
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_filters.cpp" -o /tmp/test_filters
           /tmp/test_filters
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_fx.cpp" -o /tmp/test_fx
+          /tmp/test_fx
+          # HEARTBREAK (the drum machine)
+          c++ -std=c++17 -O2 -DACID_HEARTBREAK=1 -I"$SRC/Source/DSP" "$SRC/tests/test_drums.cpp" -o /tmp/test_drums
+          /tmp/test_drums
 
       - name: Configure
         run: cmake -S "${{ steps.loc.outputs.src }}" -B build -DCMAKE_BUILD_TYPE=Release
@@ -43,16 +49,16 @@ jobs:
       - name: Sign (ad-hoc) and package
         run: |
           mkdir -p dist
-          find build \( -name "AcidSynth.component" -o -name "AcidSynth.vst3" -o -name "AcidSynth.app" \) -type d | while read -r p; do
+          find build \( -name "ACIDsquared.component" -o -name "ACIDsquared.vst3" -o -name "ACIDsquared.app" -o -name "HEARTBREAK.component" -o -name "HEARTBREAK.vst3" -o -name "HEARTBREAK.app" \) -type d | while read -r p; do
             echo "Packaging $p"
             codesign --force --deep --sign - "$p"
             cp -R "$p" dist/
           done
           ls -la dist
-          cd dist && zip -r -y ../AcidSynth-macOS.zip .
+          cd dist && zip -r -y ../AcidLab-macOS.zip .
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: AcidSynth-macOS
-          path: AcidSynth-macOS.zip
+          name: AcidLab-macOS
+          path: AcidLab-macOS.zip
