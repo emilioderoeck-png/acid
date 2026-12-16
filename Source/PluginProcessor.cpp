@@ -8,10 +8,6 @@ AcidSynthAudioProcessor::AcidSynthAudioProcessor()
     for (int i = 0; i < P_COUNT; ++i)
         raw[(size_t) i] = apvts.getRawParameterValue (kSpecs[i].id);
 
-    for (int s = 0; s < 2; ++s)
-        for (int i = 0; i < kSoundEnd; ++i)
-            scenes[(size_t) s][(size_t) i].store (kSpecs[i].def);
-
 #if ACID_HEARTBREAK
     drumPattern.assign (DrumPatternData{});
     for (int p = 0; p < kNumPads; ++p) drumPattern.setLength (p, 16);
@@ -19,6 +15,9 @@ AcidSynthAudioProcessor::AcidSynthAudioProcessor()
     pattern.assignAll (defaultPattern());
 #endif
     formats.registerBasicFormats();
+#if ! ACID_HEARTBREAK
+    wt::prepare();                       // build the wavetable library now, not on the audio thread
+#endif
 
     for (int i = 0; i < P_COUNT; ++i)
         if (auto* prm = apvts.getParameter (kSpecs[i].id)) prm->addListener (this);
@@ -53,23 +52,14 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     float live[P_COUNT];
     for (int i = 0; i < P_COUNT; ++i) live[i] = raw[(size_t) i]->load();
 
-    // ---- scenes: the knobs hold the scene being edited, the other scene is stored
-    float sceneA[P_COUNT], sceneB[P_COUNT];
-    for (int i = 0; i < P_COUNT; ++i) { sceneA[i] = live[i]; sceneB[i] = live[i]; }
-
-    const int edit = editScene.load();
-    for (int i = 0; i < kSoundEnd; ++i)
-    {
-        if (edit == 0) sceneB[i] = scenes[1][(size_t) i].load();
-        else           sceneA[i] = scenes[0][(size_t) i].load();
-    }
-
-    // scenes -> morph -> macros and matrix -> engine settings
+    // ---- macros and matrix -> engine settings
+    const float* sceneA = live;      // (the A/B scene morph is gone: both sides are simply the knobs)
+    const float* sceneB = live;
 #if ACID_HEARTBREAK
-    const HbParams hbParams = buildHbParams (sceneA, sceneB, live[MORPH], live);
+    const HbParams hbParams = buildHbParams (sceneA, sceneB, 0.0f, live);
     HbEngine::Transport tr;
 #else
-    const SynthParams synth = buildSynthParams (sceneA, sceneB, live[MORPH], live);
+    const SynthParams synth = buildSynthParams (sceneA, sceneB, 0.0f, live);
     const AcidEngine::SeqParams seq = makeSeqParams (live);
     const GenSettings gen = makeGenSettings (live);
     AcidEngine::Transport tr;
@@ -240,16 +230,8 @@ void AcidSynthAudioProcessor::loadPreset (int index)
     float vals[P_COUNT];
     presetToValues (ps[(size_t) index], vals);
 
-    editScene.store (0);
-    for (int i = 0; i < kSoundEnd; ++i)
-    {
-        scenes[0][(size_t) i].store (vals[i]);
-        scenes[1][(size_t) i].store (vals[i]);
-    }
-
     for (int i = 0; i < kSeqEnd; ++i)
         setParam (i, vals[i]);
-    setParam (MORPH, 0.0f);
 
 #if ! ACID_HEARTBREAK
     if (ps[(size_t) index].pattern >= 0)
@@ -284,25 +266,6 @@ void AcidSynthAudioProcessor::loadPreset (int index)
 void AcidSynthAudioProcessor::stepPreset (int delta)
 {
     loadPreset (currentProgram + delta);
-}
-
-void AcidSynthAudioProcessor::setEditScene (int scene)
-{
-    scene = juce::jlimit (0, 1, scene);
-    const int current = editScene.load();
-
-    if (scene != current)
-    {
-        for (int i = 0; i < kSoundEnd; ++i)
-            scenes[(size_t) current][(size_t) i].store (raw[(size_t) i]->load());
-
-        editScene.store (scene);
-
-        for (int i = 0; i < kSoundEnd; ++i)
-            setParam (i, scenes[(size_t) scene][(size_t) i].load());
-    }
-
-    setParam (MORPH, (float) scene);     // so you hear the scene you are editing
 }
 
 // ---------------------------------------------------------------- macros
@@ -579,21 +542,9 @@ juce::AudioProcessorEditor* AcidSynthAudioProcessor::createEditor()
     return new AcidSynthAudioProcessorEditor (*this);
 }
 
-static juce::String joinFloats (const std::array<std::atomic<float>, kSoundEnd>& a)
-{
-    juce::String s;
-    for (int i = 0; i < kSoundEnd; ++i)
-        s << juce::String (a[(size_t) i].load(), 6) << ",";
-    return s;
-}
 
 void AcidSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    // keep the stored copy of the scene being edited in step with the knobs
-    const int edit = editScene.load();
-    for (int i = 0; i < kSoundEnd; ++i)
-        scenes[(size_t) edit][(size_t) i].store (raw[(size_t) i]->load());
-
     auto state = apvts.copyState();
 
 #if ! ACID_HEARTBREAK
@@ -617,10 +568,7 @@ void AcidSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.appendChild (smp, nullptr);
 #endif
 
-    juce::ValueTree sc ("SCENES");
-    sc.setProperty ("edit", edit, nullptr);
-    sc.setProperty ("A", joinFloats (scenes[0]), nullptr);
-    sc.setProperty ("B", joinFloats (scenes[1]), nullptr);
+    juce::ValueTree sc ("SCENES");                      // (the name is kept from older versions; it now only holds the preset number)
     sc.setProperty ("preset", currentProgram, nullptr);
     state.appendChild (sc, nullptr);
 
@@ -745,28 +693,8 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
             setMacroName (m, n);
         }
 
-    // scenes: default to "both scenes equal the knobs", then restore what was saved
-    for (int s = 0; s < 2; ++s)
-        for (int i = 0; i < kSoundEnd; ++i)
-            scenes[(size_t) s][(size_t) i].store (raw[(size_t) i]->load());
-    editScene.store (0);
-
     if (sc.isValid())
     {
-        const int edit = juce::jlimit (0, 1, (int) sc.getProperty ("edit", 0));
-        const auto a = juce::StringArray::fromTokens (sc.getProperty ("A").toString(), ",", "");
-        const auto b = juce::StringArray::fromTokens (sc.getProperty ("B").toString(), ",", "");
-
-        if (a.size() >= kSoundEnd && b.size() >= kSoundEnd)
-        {
-            for (int i = 0; i < kSoundEnd; ++i)
-            {
-                scenes[0][(size_t) i].store (a[i].getFloatValue());
-                scenes[1][(size_t) i].store (b[i].getFloatValue());
-            }
-        }
-        editScene.store (edit);
-
         const int preset = (int) sc.getProperty ("preset", 0);
         currentProgram = juce::jlimit (0, juce::jmax (0, getNumPrograms() - 1), preset);
     }

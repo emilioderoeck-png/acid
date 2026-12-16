@@ -35,18 +35,20 @@ enum P : int
     // ---- modulation matrix: 8 slots, each "source knob -> destination knob" (part of the sound)
     MX1_SRC, MX1_DST, MX1_AMT, MX2_SRC, MX2_DST, MX2_AMT, MX3_SRC, MX3_DST, MX3_AMT, MX4_SRC, MX4_DST, MX4_AMT,
     MX5_SRC, MX5_DST, MX5_AMT, MX6_SRC, MX6_DST, MX6_AMT, MX7_SRC, MX7_DST, MX7_AMT, MX8_SRC, MX8_DST, MX8_AMT,
+    MX9_SRC, MX9_DST, MX9_AMT, MX10_SRC, MX10_DST, MX10_AMT, MX11_SRC, MX11_DST, MX11_AMT, MX12_SRC, MX12_DST, MX12_AMT,
+    MX13_SRC, MX13_DST, MX13_AMT, MX14_SRC, MX14_DST, MX14_AMT, MX15_SRC, MX15_DST, MX15_AMT, MX16_SRC, MX16_DST, MX16_AMT,
     // ---- sequencer (everything from SEQ_ON up to GEN_MODE is stored in presets)
     SEQ_ON, SEQ_LATCH, SEQ_RETRIG, SEQ_LENGTH, SEQ_BARS, SEQ_RATE, SEQ_SWING, SEQ_GATE, SEQ_EVOLVE,
     // ---- generator
     GEN_MODE, GEN_HITS, GEN_ROT, GEN_DENSITY, GEN_ACCENT, GEN_SLIDE, GEN_LOCKS, GEN_SCALE, GEN_RANGE,
     // ---- globals
-    RAND_AMT, MORPH,
-    MACRO1, MACRO2, MACRO3, MACRO4,    // global performance knobs: not part of a scene or a preset
+    RAND_AMT,
+    MACRO1, MACRO2,    // global performance knobs: not part of a scene or a preset
     P_COUNT
 };
 
-constexpr int kNumMatrixSlots = 8;
-constexpr int kNumMacros = 4;
+constexpr int kNumMatrixSlots = 16;
+constexpr int kNumMacros = 2;
 constexpr int kFxStride = FX2_TYPE - FX1_TYPE;      // 5 parameters per slot
 constexpr int kSoundEnd = SEQ_ON;    // params [0, kSoundEnd) are "the sound": morph + randomiser act on these
 constexpr int kSeqEnd   = GEN_MODE;  // params [0, kSeqEnd) are stored in factory presets
@@ -81,7 +83,7 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC",
     "L1 RATE|L1 DEPTH|L2 RATE|L2 DEPTH|" \
     "DRIVE|DIST MIX|DLY MIX|DLY FB|DLY TONE|" \
     "FX1 MIX|FX1 P1|FX1 P2|FX1 P3|FX2 MIX|FX2 P1|FX2 P2|FX2 P3|FX3 MIX|FX3 P1|FX3 P2|FX3 P3|FX4 MIX|FX4 P1|FX4 P2|FX4 P3"
-#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
+#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|" ACID_MAP_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
 inline const ParamSpec kSpecs[P_COUNT] = {
@@ -220,6 +222,30 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     ch (MX8_SRC, "mx8src", "Mod 8 Source", ACID_MX_SRC, 0),
     ch (MX8_DST, "mx8dst", "Mod 8 Dest", ACID_MX_DST, 0),
     fl (MX8_AMT, "mx8amt", "Mod 8 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX9_SRC, "mx9src", "Mod 9 Source", ACID_MX_SRC, 0),
+    ch (MX9_DST, "mx9dst", "Mod 9 Dest", ACID_MX_DST, 0),
+    fl (MX9_AMT, "mx9amt", "Mod 9 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX10_SRC, "mx10src", "Mod 10 Source", ACID_MX_SRC, 0),
+    ch (MX10_DST, "mx10dst", "Mod 10 Dest", ACID_MX_DST, 0),
+    fl (MX10_AMT, "mx10amt", "Mod 10 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX11_SRC, "mx11src", "Mod 11 Source", ACID_MX_SRC, 0),
+    ch (MX11_DST, "mx11dst", "Mod 11 Dest", ACID_MX_DST, 0),
+    fl (MX11_AMT, "mx11amt", "Mod 11 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX12_SRC, "mx12src", "Mod 12 Source", ACID_MX_SRC, 0),
+    ch (MX12_DST, "mx12dst", "Mod 12 Dest", ACID_MX_DST, 0),
+    fl (MX12_AMT, "mx12amt", "Mod 12 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX13_SRC, "mx13src", "Mod 13 Source", ACID_MX_SRC, 0),
+    ch (MX13_DST, "mx13dst", "Mod 13 Dest", ACID_MX_DST, 0),
+    fl (MX13_AMT, "mx13amt", "Mod 13 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX14_SRC, "mx14src", "Mod 14 Source", ACID_MX_SRC, 0),
+    ch (MX14_DST, "mx14dst", "Mod 14 Dest", ACID_MX_DST, 0),
+    fl (MX14_AMT, "mx14amt", "Mod 14 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX15_SRC, "mx15src", "Mod 15 Source", ACID_MX_SRC, 0),
+    ch (MX15_DST, "mx15dst", "Mod 15 Dest", ACID_MX_DST, 0),
+    fl (MX15_AMT, "mx15amt", "Mod 15 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX16_SRC, "mx16src", "Mod 16 Source", ACID_MX_SRC, 0),
+    ch (MX16_DST, "mx16dst", "Mod 16 Dest", ACID_MX_DST, 0),
+    fl (MX16_AMT, "mx16amt", "Mod 16 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
     // ---- sequencer
     bl (SEQ_ON,     "seqon",     "Sequencer On",  false),
     bl (SEQ_LATCH,  "seqlatch",  "Seq Latch",     false),
@@ -242,11 +268,8 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     ch (GEN_RANGE,   "genrange",   "Gen Range", "1 OCT|2 OCT|3 OCT", 1),
     // ---- globals
     fl (RAND_AMT, "randamt", "Randomise Amount", 0.0f, 1.0f, 1.0f, 1.0f, "pct"),
-    fl (MORPH,    "morph",   "Morph",             0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO1,   "macro1",  "Macro 1",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO2,   "macro2",  "Macro 2",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
-    fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
-    fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
 };
 
 #undef ACID_LFO_DESTS

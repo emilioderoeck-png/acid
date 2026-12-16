@@ -45,9 +45,7 @@ private:
     juce::TextButton presetBtn;      // the title: click to pick a preset from the category menu
     std::unique_ptr<BarWidget> randAmount;
 
-    // performance strip: scenes, morph, macros
-    juce::ToggleButton sceneA { "A" }, sceneB { "B" };
-    std::unique_ptr<BarWidget> morphBar;
+    // macro strip
     std::array<std::unique_ptr<KnobWidget>, kNumMacros> macros;
 
     // pages
@@ -65,7 +63,7 @@ private:
     bool themeDirty = false;
     int themeTicks = 0;
 
-    juce::Rectangle<int> headerArea, stripArea, tabArea, pageArea, morphCaption, randCaption;
+    juce::Rectangle<int> headerArea, stripArea, tabArea, pageArea, macroHint, randCaption;
     std::vector<juce::Rectangle<int>> lines;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AcidSynthAudioProcessorEditor)

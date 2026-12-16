@@ -220,7 +220,7 @@ int main()
         for (int i = 0; i < kNumDrumSamples; ++i) { bongo += drumSampleGroup (i) == "BONGO"; conga += drumSampleGroup (i) == "CONGA"; metal += drumSampleCategory (i) == "METAL"; }
         CHECK (bongo >= 5 && conga >= 5 && metal >= 15, "percussion families: %d bongos, %d congas, %d metal sounds", bongo, conga, metal);
     }
-    // --- every factory kit parses, plays, and has four named, connected macros
+    // --- every factory kit parses, plays, and has two named, connected macros
     {
         const auto& kits = factoryPresets();
         CHECK (presetdata::errors().empty(), "all %d kits parse without errors", (int) kits.size());
@@ -229,11 +229,11 @@ int main()
         {
             if (k.name == "INIT") continue;
             if (! k.hasDrums) ++noDrums;
-            int connected[4] = {}; for (int i = 0; i < 8; ++i) { const float src = 0; (void) src; }
-            for (const auto& v : k.values) if (v.idx >= MX1_SRC && v.idx < MX1_SRC + 24 && (v.idx - MX1_SRC) % 3 == 0) { const int s2 = (int) v.value; if (s2 >= 1 && s2 <= 4) connected[s2 - 1]++; }
-            for (int i = 0; i < 4; ++i) if (k.macroName[i].empty() || connected[i] == 0) { ++noMacros; break; }
+            int connected[kNumMacros] = {};
+            for (const auto& v : k.values) if (v.idx >= MX1_SRC && v.idx < MX1_SRC + 3 * kNumMatrixSlots && (v.idx - MX1_SRC) % 3 == 0) { const int s2 = (int) v.value; if (s2 >= 1 && s2 <= kNumMacros) connected[s2 - 1]++; }
+            for (int i = 0; i < kNumMacros; ++i) if (k.macroName[i].empty() || connected[i] == 0) { ++noMacros; break; }
         }
-        CHECK (noMacros == 0 && noDrums == 0, "every kit has a drum pattern and four named, connected macros (%d without)", noMacros);
+        CHECK (noMacros == 0 && noDrums == 0, "every kit has a drum pattern and two named, connected macros (%d without)", noMacros);
         bool loud = true; int tried = 0;
         for (size_t idx = 1; idx < kits.size(); idx += 3)
         {
@@ -260,7 +260,7 @@ int main()
         for (size_t idx = 1; idx < kits.size(); ++idx)
         {
             const auto& k = kits[idx];
-            for (int m = 0; m < 4; ++m)
+            for (int m = 0; m < kNumMacros; ++m)
             {
                 std::vector<float> out[2];
                 for (int hi = 0; hi < 2; ++hi)
@@ -269,7 +269,7 @@ int main()
                     HbEngine e; e.prepare (SR, &dp);
                     float vals[P_COUNT]; presetToValues (k, vals);
                     float live[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) live[i] = vals[i];
-                    for (int q = 0; q < 4; ++q) live[MACRO1 + q] = 0.0f;
+                    for (int q = 0; q < kNumMacros; ++q) live[MACRO1 + q] = 0.0f;
                     live[MACRO1 + m] = hi ? 1.0f : 0.0f;
                     const HbParams hp = buildHbParams (vals, vals, 0.0f, live);
                     HbEngine::Transport tr; tr.playing = true; tr.havePpq = true; tr.bpm = 120.0;

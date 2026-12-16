@@ -156,6 +156,7 @@ public:
         clearBtn.onClick  = [this] { proc.clearDrums(); };
         addAndMakeVisible (randomBtn);
         addAndMakeVisible (clearBtn);
+        addAndMakeVisible (midiBtn);
 
         grid = add<DrumGrid> (p);
 
@@ -242,6 +243,8 @@ public:
             randomBtn.setBounds (h.removeFromLeft (84).withHeight (28).translated (0, 16));
             h.removeFromLeft (6);
             clearBtn.setBounds  (h.removeFromLeft (70).withHeight (28).translated (0, 16));
+            h.removeFromLeft (8);
+            midiBtn.setBounds (h.removeFromLeft (100).withHeight (28).translated (0, 16));
             h.removeFromLeft (16);
             waveView->setBounds (h.withTrimmedBottom (2));                          // the selected pad's waveform fills the rest
         }
@@ -465,6 +468,7 @@ private:
     int selected = 0;
     MiniKnob *swing = nullptr, *level = nullptr;
     juce::TextButton randomBtn { "RANDOM" }, clearBtn { "CLEAR" };
+    MidiDragButton midiBtn { proc };
     DrumGrid* grid = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> swingLabel, levelLabel, capRow;

@@ -176,7 +176,11 @@ public:
     ChoiceWidget (juce::AudioProcessorValueTreeState& state, int paramIndex, const juce::String& text)
         : hasCaption (text.isNotEmpty())
     {
-        box.addItemList (state.getParameter (kSpecs[paramIndex].id)->getAllValueStrings(), 1);
+        const auto names = state.getParameter (kSpecs[paramIndex].id)->getAllValueStrings();
+        box.addItemList (names, 1);
+#if ! ACID_HEARTBREAK
+        if (paramIndex == O1_WAVE || paramIndex == O2_WAVE || paramIndex == O3_WAVE) buildWaveMenu (box, names);
+#endif
         box.setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (box);
 
@@ -195,6 +199,42 @@ public:
         if (hasCaption) caption.setBounds (r.removeFromTop (14));
         box.setBounds (r.removeFromTop (26).reduced (2, 0));
     }
+
+#if ! ACID_HEARTBREAK
+    // The oscillator's wave list is long: the four classic waves on top, then one submenu per group of the wavetable library
+    // (and, inside a group with several families, one submenu per family). Items are added in list order, so item ids and indices stay in step.
+    static void buildWaveMenu (juce::ComboBox& cb, const juce::StringArray& names)
+    {
+        auto* root = cb.getRootMenu();
+        root->clear();
+        for (int i = 0; i < wt::kFirstTable; ++i) root->addItem (i + 1, names[i]);
+        root->addSeparator();
+
+        const auto& fams = wt::families();
+        int i = 0;
+        while (i < wt::kNumFamilies)
+        {
+            const juce::String group (fams[(size_t) i].group);
+            int j = i;
+            while (j < wt::kNumFamilies && group == fams[(size_t) j].group) ++j;
+
+            juce::PopupMenu gm;
+            for (int f = i; f < j; ++f)
+            {
+                const auto& fam = fams[(size_t) f];
+                juce::PopupMenu fm;
+                for (int k = 0; k < fam.count; ++k)
+                {
+                    const int idx = wt::kFirstTable + fam.first + k;
+                    (j - i > 1 ? fm : gm).addItem (idx + 1, names[idx]);
+                }
+                if (j - i > 1) gm.addSubMenu (juce::String (fam.prefix) + "  (" + juce::String (fam.count) + ")", fm);
+            }
+            root->addSubMenu (group, gm);
+            i = j;
+        }
+    }
+#endif
 
 private:
     bool hasCaption;

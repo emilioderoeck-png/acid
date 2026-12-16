@@ -130,7 +130,7 @@ namespace presetdata
             const std::string val = eq == std::string::npos ? std::string() : tok.substr (eq + 1);
 
             // ---- macro name / macro targets / drum lane / pad sound
-            if (key.size() >= 2 && key[0] == 'm' && key[1] >= '1' && key[1] <= '4' && (key.size() == 2 || key.substr (2) == "name"))
+            if (key.size() >= 2 && key[0] == 'm' && key[1] >= '1' && key[1] < (char) ('1' + kNumMacros) && (key.size() == 2 || key.substr (2) == "name"))
             {
                 const int m = key[1] - '1';
                 if (key.size() > 2) { p.macroName[m] = normalise (val); continue; }
@@ -146,7 +146,7 @@ namespace presetdata
                     const int pos = colon == std::string::npos ? -1 : mapPosition (t.substr (0, colon));
                     char* end = nullptr;
                     const double amt = colon == std::string::npos ? 0.0 : std::strtod (t.c_str() + colon + 1, &end);
-                    if (pos < 0 || end == nullptr || *end != 0 || slot >= 8 || amt < -1.0 || amt > 1.0)
+                    if (pos < 0 || end == nullptr || *end != 0 || slot >= kNumMatrixSlots || amt < -1.0 || amt > 1.0)
                     {
                         errors().push_back (p.category + "/" + p.name + ": cannot connect macro to '" + t + "'");
                         ok = false;

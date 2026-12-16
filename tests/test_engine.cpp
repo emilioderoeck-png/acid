@@ -178,6 +178,25 @@ int main (int argc, char** argv)
         CHECK (tri[2] > tri[0] * 0.02 && tri[2] < tri[0] * 0.2 && tri[1] < tri[0] * 0.05, "TRI is odd-only and soft");
     }
 
+    // ------------------------------------------------------------ the wavetable library, played through the whole engine
+    {
+        int silent = 0, nonFinite = 0, hot = 0, played = 0;
+        for (int w = wt::kFirstTable; w < wt::kFirstTable + wt::kNumTables; w += 13)
+            for (int note : { 28, 60, 96 })
+            {
+                Rig r; r.values[O1_WAVE] = (float) w; r.values[O1_PW] = (w % 2) ? 0.5f : 0.2f; r.block(); r.engine.noteOn (note, 100);
+                const auto a = r.render (0.2);
+                ++played;
+                if (! finite (a)) ++nonFinite;
+                if (rmsOf (a, SR / 20) < 0.01f && note < 90) { ++silent; std::printf ("  silent: %s at note %d\n", wt::name (w - wt::kFirstTable).c_str(), note); }
+                if (peakOf (a) > 3.0f) ++hot;
+            }
+        std::printf ("library through the engine: %d notes, %d silent, %d non-finite, %d hot\n", played, silent, nonFinite, hot);
+        CHECK (nonFinite == 0, "every library wave renders finite audio at low, middle and high notes");
+        CHECK (silent == 0, "no library wave is silent at low and middle notes (a wave made of very high partials may fade away on the highest notes: band-limiting)");
+        CHECK (hot == 0, "no library wave is wildly loud");
+    }
+
     // ------------------------------------------------------------ FM
     {
         const double f1 = 440.0 * std::pow (2.0, (45 - 69) / 12.0);
@@ -390,8 +409,8 @@ int main (int argc, char** argv)
 
         // loops: A->B and B->A must stay finite and stable
         float lp[P_COUNT]; defaultValues (lp);
-        lp[MX1_SRC] = 5 + 0; lp[MX1_DST] = 2; lp[MX1_AMT] = 1.0f;        // CUTOFF -> RESO
-        lp[MX2_SRC] = 5 + 1; lp[MX2_DST] = 1; lp[MX2_AMT] = 1.0f;        // RESO -> CUTOFF
+        lp[MX1_SRC] = 1 + kNumMacros + 0; lp[MX1_DST] = 2; lp[MX1_AMT] = 1.0f;        // CUTOFF -> RESO
+        lp[MX2_SRC] = 1 + kNumMacros + 1; lp[MX2_DST] = 1; lp[MX2_AMT] = 1.0f;        // RESO -> CUTOFF
         applyMatrix (lp, o);
         bool ok = true; for (int i = 0; i < P_COUNT; ++i) if (! std::isfinite (o[i])) ok = false;
         applyMatrix (o, o);
@@ -673,11 +692,11 @@ int main (int argc, char** argv)
         {
             if (p.category == "INIT") continue;
             float v[P_COUNT]; presetToValues (p, v);
-            for (int m = 0; m < 4; ++m)
+            for (int m = 0; m < kNumMacros; ++m)
             {
                 if (p.macroName[m].empty()) { ++unnamed; std::printf ("  macro %d of %s/%s has no name\n", m + 1, p.category.c_str(), p.name.c_str()); }
                 bool used = false;
-                for (int sl = 0; sl < 8; ++sl) if ((int) v[MX1_SRC + sl * 3] == m + 1 && v[MX1_DST + sl * 3] > 0.5f) used = true;
+                for (int sl = 0; sl < kNumMatrixSlots; ++sl) if ((int) v[MX1_SRC + sl * 3] == m + 1 && v[MX1_DST + sl * 3] > 0.5f) used = true;
                 if (! used) { ++unconnected; std::printf ("  macro %d of %s/%s is not connected\n", m + 1, p.category.c_str(), p.name.c_str()); continue; }
 
                 auto run = [&] (float amount)

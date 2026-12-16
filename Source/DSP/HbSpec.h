@@ -35,18 +35,20 @@ enum P : int
     // ---- modulation matrix
     MX1_SRC, MX1_DST, MX1_AMT, MX2_SRC, MX2_DST, MX2_AMT, MX3_SRC, MX3_DST, MX3_AMT, MX4_SRC, MX4_DST, MX4_AMT,
     MX5_SRC, MX5_DST, MX5_AMT, MX6_SRC, MX6_DST, MX6_AMT, MX7_SRC, MX7_DST, MX7_AMT, MX8_SRC, MX8_DST, MX8_AMT,
+    MX9_SRC, MX9_DST, MX9_AMT, MX10_SRC, MX10_DST, MX10_AMT, MX11_SRC, MX11_DST, MX11_AMT, MX12_SRC, MX12_DST, MX12_AMT,
+    MX13_SRC, MX13_DST, MX13_AMT, MX14_SRC, MX14_DST, MX14_AMT, MX15_SRC, MX15_DST, MX15_AMT, MX16_SRC, MX16_DST, MX16_AMT,
     // ---- sequencer settings stored in presets
     DR_RATE, DR_SWING,
     // ---- transport behaviour (not stored in presets)
     DR_ON, DR_FREE,
     // ---- globals
-    RAND_AMT, MORPH,
-    MACRO1, MACRO2, MACRO3, MACRO4,
+    RAND_AMT,
+    MACRO1, MACRO2,
     P_COUNT
 };
 
-constexpr int kNumMatrixSlots = 8;
-constexpr int kNumMacros = 4;
+constexpr int kNumMatrixSlots = 16;
+constexpr int kNumMacros = 2;
 constexpr int kFxStride = FX2_TYPE - FX1_TYPE;      // 5 parameters per slot
 constexpr int kPadStride = PAD2_SMP - PAD1_SMP;     // 9 parameters per pad
 constexpr int kSoundEnd = DR_RATE;   // params [0, kSoundEnd) are "the kit": morph + randomiser act on these
@@ -91,7 +93,7 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 6 }, { "LFO", 4 }, { "FX", 22 },
     "PAD6 LVL|PAD6 PIT|PAD6 DEC|PAD6 TONE|PAD6 DRV|PAD6 PAN|" \
     "PAD7 LVL|PAD7 PIT|PAD7 DEC|PAD7 TONE|PAD7 DRV|PAD7 PAN|" \
     "PAD8 LVL|PAD8 PIT|PAD8 DEC|PAD8 TONE|PAD8 DRV|PAD8 PAN"
-#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
+#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|" ACID_MAP_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
 // the sound each pad starts with (looked up by name; the offline test checks they exist)
@@ -175,7 +177,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     bl (PAD8_MUTE, "pad8mute", "Pad 8 Mute",  false),
     // ---- bus filter 1
     ch (F_TYPE,   "ftype",   "Filter Type", ACID_FILTER_TYPES, 0),
-    fl (CUTOFF,   "cutoff",  "Cutoff",     40.0f, 16000.0f, 1800.0f, 0.3f, "hz"),
+    fl (CUTOFF,   "cutoff",  "Cutoff",     20.0f, 16000.0f, 1800.0f, 0.3f, "hz"),
     fl (RESO,     "resonance","Resonance", 0.0f, 1.0f, 0.3f, 1.0f, "pct"),
     fl (F_MIX,    "fmix",    "Filter Mix", 0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     // ---- bus filter 2
@@ -255,6 +257,30 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     ch (MX8_SRC, "mx8src", "Mod 8 Source", ACID_MX_SRC, 0),
     ch (MX8_DST, "mx8dst", "Mod 8 Dest", ACID_MX_DST, 0),
     fl (MX8_AMT, "mx8amt", "Mod 8 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX9_SRC, "mx9src", "Mod 9 Source", ACID_MX_SRC, 0),
+    ch (MX9_DST, "mx9dst", "Mod 9 Dest", ACID_MX_DST, 0),
+    fl (MX9_AMT, "mx9amt", "Mod 9 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX10_SRC, "mx10src", "Mod 10 Source", ACID_MX_SRC, 0),
+    ch (MX10_DST, "mx10dst", "Mod 10 Dest", ACID_MX_DST, 0),
+    fl (MX10_AMT, "mx10amt", "Mod 10 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX11_SRC, "mx11src", "Mod 11 Source", ACID_MX_SRC, 0),
+    ch (MX11_DST, "mx11dst", "Mod 11 Dest", ACID_MX_DST, 0),
+    fl (MX11_AMT, "mx11amt", "Mod 11 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX12_SRC, "mx12src", "Mod 12 Source", ACID_MX_SRC, 0),
+    ch (MX12_DST, "mx12dst", "Mod 12 Dest", ACID_MX_DST, 0),
+    fl (MX12_AMT, "mx12amt", "Mod 12 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX13_SRC, "mx13src", "Mod 13 Source", ACID_MX_SRC, 0),
+    ch (MX13_DST, "mx13dst", "Mod 13 Dest", ACID_MX_DST, 0),
+    fl (MX13_AMT, "mx13amt", "Mod 13 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX14_SRC, "mx14src", "Mod 14 Source", ACID_MX_SRC, 0),
+    ch (MX14_DST, "mx14dst", "Mod 14 Dest", ACID_MX_DST, 0),
+    fl (MX14_AMT, "mx14amt", "Mod 14 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX15_SRC, "mx15src", "Mod 15 Source", ACID_MX_SRC, 0),
+    ch (MX15_DST, "mx15dst", "Mod 15 Dest", ACID_MX_DST, 0),
+    fl (MX15_AMT, "mx15amt", "Mod 15 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
+    ch (MX16_SRC, "mx16src", "Mod 16 Source", ACID_MX_SRC, 0),
+    ch (MX16_DST, "mx16dst", "Mod 16 Dest", ACID_MX_DST, 0),
+    fl (MX16_AMT, "mx16amt", "Mod 16 Amount", -1.0f, 1.0f, 0.5f, 1.0f, "pct"),
     // ---- sequencer
     ch (DR_RATE,  "drrate",  "Seq Rate", ACID_SEQ_RATES, 0),
     fl (DR_SWING, "drswing", "Seq Swing", 0.0f, 1.0f, 0.0f, 1.0f, "pct"),
@@ -262,11 +288,8 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     bl (DR_FREE,  "drfree",  "Free Run (no transport)", false),
     // ---- globals
     fl (RAND_AMT, "randamt", "Randomise Amount", 0.0f, 1.0f, 1.0f, 1.0f, "pct"),
-    fl (MORPH,    "morph",   "Morph",             0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO1,   "macro1",  "Macro 1",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO2,   "macro2",  "Macro 2",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
-    fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
-    fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
 };
 
 #undef ACID_LFO_DESTS

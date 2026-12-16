@@ -35,7 +35,7 @@ constexpr ParamSpec bl (int i, const char* id, const char* nm, bool df)
 
 struct MapGroup { const char* name; int count; };
 
-#define ACID_WAVES "SINE|TRI|SAW|SQR"
+#include "WaveNames.h"          // ACID_WAVES: SINE|TRI|SAW|SQR, then the wavetable library (generated)
 #define ACID_LFO_SHAPES "SINE|TRI|SAW|SQR|S&H"
 #define ACID_LFO_DIVS "2 BAR|1/1|1/2|1/4|1/8|1/16|1/8T|1/16T"
 #define ACID_FILTER_TYPES "LP18 303|LP24|BP|HP|LP12|LP36|LP MS20|LP6|HP12|HP24|BP12|BP24|NOTCH|NOTCH 2|PEAK|LSHELF|HSHELF|DJ|PHASER 4|PHASER 8|COMB +|COMB -|FLANGE +|FLANGE -|STRING|VOWEL|RINGMOD|SCREAM|SHIFT +|SHIFT -"

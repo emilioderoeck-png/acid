@@ -1,4 +1,5 @@
 #pragma once
+#include "Wavetables.h"
 // Sound randomiser: new, musically sensible patch values. No JUCE dependency.
 
 #include <algorithm>
@@ -35,12 +36,14 @@ inline void randomizePatch (std::mt19937& rng, float* values, float amount)
 
     // ---- oscillators: osc 1 is always audible, 2 and 3 join in some of the time
     n[O1_WAVE] = (float) pick ({ 12, 12, 45, 31 });
+    if (chance (0.25f)) n[O1_WAVE] = (float) (wt::kFirstTable + std::min (wt::kNumTables - 1, (int) uni (0.0f, (float) wt::kNumTables)));   // sometimes a wave from the library
     n[O1_LEVEL] = uni (0.65f, 1.0f);
     n[O1_OCT] = (float) (pick ({ 1, 6, 1 }) - 1);
     n[O1_SEMI] = 0.0f; n[O1_FINE] = 0.0f; n[O1_PW] = uni (0.25f, 0.75f);
 
     const bool o2 = chance (0.6f);
     n[O2_WAVE] = (float) pick ({ 12, 12, 45, 31 });
+    if (chance (0.4f)) n[O2_WAVE] = (float) (wt::kFirstTable + std::min (wt::kNumTables - 1, (int) uni (0.0f, (float) wt::kNumTables)));   // sometimes a wave from the library
     n[O2_LEVEL] = o2 ? uni (0.3f, 0.9f) : 0.0f;
     n[O2_OCT] = (float) (pick ({ 2, 4, 2 }) - 1);
     n[O2_SEMI] = chance (0.3f) ? interval() : 0.0f;
@@ -49,6 +52,7 @@ inline void randomizePatch (std::mt19937& rng, float* values, float amount)
 
     const bool o3 = chance (0.35f);
     n[O3_WAVE] = (float) pick ({ 12, 12, 45, 31 });
+    if (chance (0.4f)) n[O3_WAVE] = (float) (wt::kFirstTable + std::min (wt::kNumTables - 1, (int) uni (0.0f, (float) wt::kNumTables)));   // sometimes a wave from the library
     n[O3_LEVEL] = o3 ? uni (0.25f, 0.8f) : 0.0f;
     n[O3_OCT] = (float) (pick ({ 2, 3, 2 }) - 2);
     n[O3_SEMI] = chance (0.2f) ? interval() : 0.0f;

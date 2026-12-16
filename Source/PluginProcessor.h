@@ -51,8 +51,6 @@ public:
     void randomizeSound();
     void loadPreset (int index);
     void stepPreset (int delta);
-    void setEditScene (int scene);          // 0 = A, 1 = B
-    int  getEditScene() const { return editScene.load(); }
 
     // ---- undo / redo (message thread). One step is one knob gesture, one random sound, one preset load, one pattern edit.
     // Call pushUndo() just BEFORE a change you make yourself; a key lets quick repeated edits of the same thing count as one step.
@@ -144,9 +142,6 @@ private:
     std::mt19937 rng { std::random_device{}() };
     std::array<std::atomic<float>*, P_COUNT> raw {};
 
-    // the two sound scenes; the knobs always show/edit the scene selected in editScene
-    std::array<std::array<std::atomic<float>, kSoundEnd>, 2> scenes;
-    std::atomic<int> editScene { 0 };
     std::atomic<bool> flushRequested { false };   // set when a preset loads; the audio thread clears the old sound's tails
     int currentProgram = 0;
 

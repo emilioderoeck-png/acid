@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "Wavetables.h"
 
 namespace dsp
 {
@@ -18,6 +19,8 @@ inline float wrap01 (float x) { return x - std::floor (x); }
 
 inline float naiveWave (int wave, float p, float pw)
 {
+    if (wave >= wt::kFirstTable) return wt::bank().read (wave - wt::kFirstTable, p, 0.002f, pw);    // (for drawing: a high-resolution look at the table)
+
     switch (wave)
     {
         case 0:  return std::sin (kTwoPi * p);
@@ -37,6 +40,9 @@ inline float polyBlep (float t, float dt)
 // p in [0,1), dt = phase increment per sample
 inline float bandlimitedWave (int wave, float p, float dt, float pw)
 {
+    if (wave >= wt::kFirstTable)                       // the wavetable library (pw bends the phase there)
+        return wt::bank().read (wave - wt::kFirstTable, p, dt, pw);
+
     switch (wave)
     {
         case 0:  return std::sin (kTwoPi * p);

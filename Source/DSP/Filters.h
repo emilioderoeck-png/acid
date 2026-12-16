@@ -131,12 +131,26 @@ namespace dsp
             if (type <= FT::HP_LADDER)
             {
                 const float g = 1.0f - std::exp (-2.0f * kFilterPi * fc * invSr);
-                const float k = res * 3.9f;
-                const float makeup = (1.0f + res * 1.5f) * (type == FT::BP_LADDER ? 3.0f : 1.0f);
+                // low cutoffs: ease the resonance feedback and its make-up gain, so the bass does not boom or bite
+                const float lowAmt = 1.0f - std::clamp ((fc - 60.0f) / 340.0f, 0.0f, 1.0f);
+                const float eased = lowAmt * lowAmt * (3.0f - 2.0f * lowAmt);                 // smoothstep: 1 at 60 Hz and below, 0 from 400 Hz up
+                const float k = res * 3.9f * (1.0f - 0.22f * eased);
+                const float makeup = (1.0f + res * 1.5f * (1.0f - 0.4f * eased)) * (type == FT::BP_LADDER ? 3.0f : 1.0f);
                 l = ch[0].ladder.process (l, g, k, type) * makeup;
                 r = ch[1].ladder.process (r, g, k, type) * makeup;
+                if (type <= FT::LP24)                                                          // the two ladder lowpasses
+                {
+                    const float tc = tameCoef (fc);
+                    l = tameRun (ch[0].tame, l, tc);
+                    r = tameRun (ch[1].tame, r, tc);
+                }
                 return;
             }
+
+            // how "low" the cutoff is: 1 at 60 Hz and below, 0 from 400 Hz up (smooth in between)
+            const float lowEase = [&] { const float t = 1.0f - std::clamp ((fc - 60.0f) / 340.0f, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }();
+            // the resonant peak of a lowpass at a low cutoff lands on a single loud partial: pull the level back harder there
+            const float lpComp = 1.0f + 0.6f * res + 1.4f * res * res * (0.3f + 0.7f * lowEase);
 
             // shared coefficients
             const float kRes = 1.4142f * std::pow (0.03f, res);            // damping: 1.41 (no peak) down to about 0.04 (Q 24)
@@ -210,14 +224,14 @@ namespace dsp
                 {
                     case FT::LP12:
                         s.svf[0].run (x, pri, lp, bp, hp);
-                        y = lp / (1.0f + 0.6f * res);
+                        y = lp / lpComp;
                         break;
 
                     case FT::LP36:
                         s.svf[0].run (x, soft, lp, bp, hp);
                         s.svf[1].run (lp, soft, lp2, bp2, hp2);
                         s.svf[2].run (lp2, pri, lp, bp, hp);
-                        y = lp / (1.0f + 0.6f * res);
+                        y = lp / lpComp;
                         break;
 
                     case FT::LP_MS20:
@@ -397,6 +411,8 @@ namespace dsp
                     default: break;
                 }
 
+                if (type == FT::LP12 || type == FT::LP36 || type == FT::LP_MS20 || type == FT::LP6 || type == FT::SCREAM)
+                    y = tameRun (s.tame, y, tameCoef (fc));
                 out[c] = y;
             }
 
@@ -417,9 +433,20 @@ namespace dsp
             Ladder ladder;
             Svf svf[3];
             float onePole = 0.0f, phaseFb = 0.0f, damp = 0.0f, hilbertDelay = 0.0f;
+            float tame = 0.0f;                 // state of the low-cutoff top-end rounding
             std::array<float, 8> apZ {};
             std::array<Ap2, 4> hA {}, hB {};
         };
+
+        // Low-cutoff softening. A low, resonant filter on a bright oscillator leaves a fizzy, hard edge (saturation inside the filter, the fast
+        // envelope sweep, anything the resonance excites). A one-pole lowpass about two and a half octaves above the cutoff (never below 1.8 kHz)
+        // rounds that off. Once the cutoff is up around 4 kHz it sits near Nyquist and does nothing.
+        inline float tameCoef (float fc) const
+        {
+            const float fp = std::clamp (fc * 5.5f, 1800.0f, 0.45f * sampleRate);
+            return 1.0f - std::exp (-2.0f * kFilterPi * fp * invSr);
+        }
+        static inline float tameRun (float& state, float x, float coef) { state += coef * (x - state); return state; }
 
         float sampleRate = 44100.0f, invSr = 1.0f / 44100.0f;
         int delaySize = 3000, writePos = 0;

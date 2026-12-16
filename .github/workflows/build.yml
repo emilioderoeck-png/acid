@@ -36,6 +36,8 @@ jobs:
           /tmp/test_filters
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_fx.cpp" -o /tmp/test_fx
           /tmp/test_fx
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_wavetables.cpp" -o /tmp/test_wavetables
+          /tmp/test_wavetables
           # HEARTBREAK (the drum machine)
           c++ -std=c++17 -O2 -DACID_HEARTBREAK=1 -I"$SRC/Source/DSP" "$SRC/tests/test_drums.cpp" -o /tmp/test_drums
           /tmp/test_drums

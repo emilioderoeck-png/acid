@@ -31,19 +31,7 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     randAmount = std::make_unique<BarWidget> (proc.apvts, (int) RAND_AMT, 44);
     addAndMakeVisible (*randAmount);
 
-    // ---- scenes + morph + macros
-    sceneA.setRadioGroupId (1002);
-    sceneB.setRadioGroupId (1002);
-    sceneA.setClickingTogglesState (true);
-    sceneB.setClickingTogglesState (true);
-    sceneA.onClick = [this] { if (sceneA.getToggleState()) proc.setEditScene (0); };
-    sceneB.onClick = [this] { if (sceneB.getToggleState()) proc.setEditScene (1); };
-    addAndMakeVisible (sceneA);
-    addAndMakeVisible (sceneB);
-
-    morphBar = std::make_unique<BarWidget> (proc.apvts, (int) MORPH, 44);
-    addAndMakeVisible (*morphBar);
-
+    // ---- macros
     for (int i = 0; i < kNumMacros; ++i)
     {
         macros[(size_t) i] = std::make_unique<KnobWidget> (proc.apvts, (int) MACRO1 + i, proc.getMacroName (i));
@@ -115,10 +103,6 @@ bool AcidSynthAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 
 void AcidSynthAudioProcessorEditor::timerCallback()
 {
-    const bool editingB = proc.getEditScene() == 1;
-    sceneA.setToggleState (! editingB, juce::dontSendNotification);
-    sceneB.setToggleState (editingB,   juce::dontSendNotification);
-
     undoBtn.setEnabled (proc.canUndo());
     redoBtn.setEnabled (proc.canRedo());
 
@@ -247,24 +231,13 @@ void AcidSynthAudioProcessorEditor::resized()
     lines.push_back (area.removeFromTop (1));
     area.removeFromTop (8);
 
-    // ---- performance strip: scenes, morph, macros
+    // ---- macro strip: two macros on the left, a hint on the right
     stripArea = area.removeFromTop (100);
     {
-        auto s = stripArea;
-        auto keys = s.removeFromLeft (110);
-        keys.removeFromTop (22);
-        sceneA.setBounds (keys.removeFromLeft (52).withHeight (40).reduced (2));
-        sceneB.setBounds (keys.removeFromLeft (52).withHeight (40).reduced (2));
-
-        s.removeFromLeft (14);
-        auto morph = s.removeFromLeft (330);
-        morphCaption = morph.removeFromTop (22);
-        morphBar->setBounds (morph.removeFromTop (40).reduced (0, 8));
-
-        // macros on the right
-        auto m = s.removeFromRight (4 * 88);
+        auto m = stripArea.withTrimmedLeft (4);
         for (int i = 0; i < kNumMacros; ++i)
-            macros[(size_t) i]->setBounds (m.removeFromLeft (88));
+            macros[(size_t) i]->setBounds (m.removeFromLeft (96));
+        macroHint = m.withTrimmedLeft (24);
     }
     area.removeFromTop (4);
     lines.push_back (area.removeFromTop (1));
@@ -371,12 +344,13 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
     for (const auto& l : lines)
         g.fillRect (l);
 
-    // performance strip captions
+    // the macro strip's hint
     {
-        auto s = stripArea;
         g.setColour (TE::grey);
         g.setFont (TE::mono (10.0f, true));
-        g.drawText ("EDITING SCENE", s.removeFromLeft (120).removeFromTop (20), juce::Justification::centredLeft, false);
-        g.drawText ("MORPH   A  >  B", morphCaption, juce::Justification::centredLeft, false);
+        auto h = macroHint;
+        g.drawText ("MACRO 1 IS THE CUTOFF IN EVERY PRESET. DOUBLE-CLICK A MACRO'S NAME TO RENAME IT.", h.removeFromTop (30).withTrimmedTop (14), juce::Justification::centredLeft, false);
+        g.drawText ("CONNECT A MACRO TO ANYTHING ON THE MOD PAGE: THE PRESET'S OWN CONNECTIONS STAY WHERE THEY ARE.", h.removeFromTop (16), juce::Justification::centredLeft, false);
     }
+}
 }

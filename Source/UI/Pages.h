@@ -7,6 +7,7 @@
 #include <vector>
 #include "Widgets.h"
 #include "Views.h"
+#include "MidiExport.h"
 
 // The pages of the interface (the synth and the drum machine each use their own set). Every control is bound to a parameter of the shared table,
 // so everything on every page is automatable in the host.
@@ -83,7 +84,7 @@ public:
             oct[k]   = knob (b + (O1_OCT - O1_WAVE),   "OCT", true);
             semi[k]  = knob (b + (O1_SEMI - O1_WAVE),  "SEMI", true);
             fine[k]  = knob (b + (O1_FINE - O1_WAVE),  "FINE", true);
-            pw[k]    = knob (b + (O1_PW - O1_WAVE),    "PULSE");
+            pw[k]    = knob (b + (O1_PW - O1_WAVE),    "PW/WARP");
         }
 
         // sampler: a built-in sound or your own file, played at pitch from the keyboard or the sequencer
@@ -454,16 +455,16 @@ public:
 
         for (int m = 0; m < kNumMatrixSlots; ++m)
         {
-            auto row = right.removeFromTop (42);
-            src[(size_t) m]->setBounds (row.removeFromLeft (150).withHeight (26).translated (0, 8));
+            auto row = right.removeFromTop (26);                         // sixteen slots share the page
+            src[(size_t) m]->setBounds (row.removeFromLeft (150).withHeight (22).translated (0, 2));
             row.removeFromLeft (6);
-            dst[(size_t) m]->setBounds (row.removeFromLeft (134).withHeight (26).translated (0, 8));
+            dst[(size_t) m]->setBounds (row.removeFromLeft (134).withHeight (22).translated (0, 2));
             row.removeFromLeft (6);
-            amt[(size_t) m]->setBounds (row.withHeight (26).translated (0, 8));
+            amt[(size_t) m]->setBounds (row.withHeight (22).translated (0, 2));
         }
 
-        right.removeFromTop (8);
-        note (right.removeFromTop (14), "SOURCE = A MACRO (TOP RIGHT, DOUBLE-CLICK ITS NAME TO RENAME) OR ANY KNOB.");
+        right.removeFromTop (6);
+        note (right.removeFromTop (14), "SOURCE = A MACRO (DOUBLE-CLICK ITS NAME TO RENAME) OR ANY KNOB.");
         note (right.removeFromTop (14), "TARGET MOVES BY AMOUNT x SOURCE. A KNOB CAN DRIVE ANOTHER KNOB.");
     }
 
@@ -474,7 +475,7 @@ public:
     }
 
 private:
-    // choice list of the source parameter: OFF, MACRO 1-4, then the knob names (the target list is the same without the macros)
+    // choice list of the source parameter: OFF, the macros, then the knob names (the target list is the same without the macros)
     static const juce::StringArray& matrixNames()
     {
         static const juce::StringArray n = juce::StringArray::fromTokens (kSpecs[MX1_SRC].choices, "|", "");
@@ -484,7 +485,7 @@ private:
     void buildMatrixMenu (juce::PopupMenu& menu, bool source, int cur)
     {
         const auto& n = matrixNames();
-        const int first = source ? 5 : 1;                       // choice index of the first knob name
+        const int first = source ? 1 + kNumMacros : 1;           // choice index of the first knob name
         menu.addItem (1, "OFF", true, cur == 0);
         if (source)
         {
@@ -498,7 +499,7 @@ private:
         {
             juce::PopupMenu sub;
             for (int i = 0; i < grp.count; ++i, ++pos)
-                sub.addItem (first + pos + 1, n[5 + pos], true, cur == first + pos);
+                sub.addItem (first + pos + 1, n[1 + kNumMacros + pos], true, cur == first + pos);
             menu.addSubMenu (grp.name, sub);
         }
     }
@@ -508,7 +509,7 @@ private:
         const auto& n = matrixNames();
         if (v <= 0) return "OFF";
         if (source && v <= kNumMacros) return "M" + juce::String (v) + " " + proc.getMacroName (v - 1);
-        return n[juce::jlimit (5, n.size() - 1, source ? v : v + 4)];
+        return n[juce::jlimit (1 + kNumMacros, n.size() - 1, source ? v : v + kNumMacros)];
     }
 
     std::array<LfoView*, 2> lfoView {};
@@ -644,6 +645,7 @@ public:
         mutateBtn.onClick = [this] { proc.mutatePattern();    syncFromPattern(); };
         addAndMakeVisible (randomBtn);
         addAndMakeVisible (mutateBtn);
+        addAndMakeVisible (midiBtn);
 
         // bar tabs: the pattern grid shows (and edits) one bar of the loop at a time
         for (int b = 0; b < kMaxBars; ++b)
@@ -711,6 +713,8 @@ public:
         {
             auto lr = area.removeFromTop (22);
             label (lr, "PATTERN   (LENGTH = STEPS PER BAR)");
+            midiBtn.setBounds (lr.removeFromRight (100).reduced (0, 1));
+            lr.removeFromRight (8);
             copyBtn.setBounds (lr.removeFromRight (84).reduced (0, 1));
             lr.removeFromRight (10);
             for (int b = kMaxBars - 1; b >= 0; --b)
@@ -882,6 +886,7 @@ private:
     ChoiceWidget *rate = nullptr, *bars = nullptr, *mode = nullptr, *scale = nullptr, *range = nullptr;
     KnobWidget *length, *swing, *gate, *evolve, *hits, *rot, *density, *accents, *slides, *locks;
     juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" }, copyBtn { "COPY TO ALL" };
+    MidiDragButton midiBtn { proc };
     std::array<juce::TextButton, kMaxBars> barBtns;
 
     std::array<StepColumn, kNumSteps> columns;

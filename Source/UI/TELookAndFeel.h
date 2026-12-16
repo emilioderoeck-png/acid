@@ -72,7 +72,11 @@ namespace ThemeStore
     inline juce::PropertiesFile::Options options()
     {
         juce::PropertiesFile::Options o;
-        o.applicationName = "AcidLabTheme";       // one file for both plugins: change the colours in one and the other follows
+#if ACID_HEARTBREAK
+        o.applicationName = "HeartbreakTheme";    // each plugin keeps its own colours
+#else
+        o.applicationName = "ACIDsquaredTheme";
+#endif
         o.filenameSuffix = ".settings";
         o.folderName = "AcidLab";
         o.osxLibrarySubFolder = "Application Support";
