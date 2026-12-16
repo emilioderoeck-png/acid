@@ -292,6 +292,7 @@ void AcidSynthAudioProcessor::setMacroName (int index, const juce::String& name)
 }
 
 // ---------------------------------------------------------------- HEARTBREAK: drum machine and sampler
+#if ACID_HEARTBREAK
 
 void AcidSynthAudioProcessor::triggerPad (int pad)
 {
@@ -325,6 +326,7 @@ void AcidSynthAudioProcessor::attachUserSamples()
     for (int p = 0; p < kNumPads; ++p)
         engine.getDrums().setUserSample (p, userSamples[(size_t) p].get());
 }
+#endif
 
 std::shared_ptr<UserSample> AcidSynthAudioProcessor::readSample (const juce::File& file)
 {
