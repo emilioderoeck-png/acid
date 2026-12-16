@@ -12,7 +12,7 @@
 // kicks, snares, hats, percussion and metal) or a sample you load yourself, and has its own 16-step lane with its own length (polymeter).
 
 // ---------------------------------------------------------------------------------------------- the step grid
-// 8 lanes of 16 steps. Click a step to cycle off / hit / accent, drag to paint, right-click to clear.
+// 8 lanes of 16 steps. Each step is a bar: click or drag to set its velocity, right-click to clear, Cmd-click to flip it on or off.
 class DrumGrid : public juce::Component
 {
 public:
@@ -25,6 +25,10 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        // a dark display with one LED bar per step: the bar's height is the velocity
+        g.setColour (TE::panel);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 5.0f);
+
         for (int pad = 0; pad < kNumPads; ++pad)
         {
             const int len = proc.drumPattern.length (pad);
@@ -35,52 +39,61 @@ public:
                 const auto r = cell (pad, i).toFloat().reduced (1.5f, 5.0f);
                 const int v = proc.drumPattern.get (pad, i);
                 const bool inLoop = i < len;
+                const bool now = inLoop && i == playing;
 
-                if (v == 0)
+                g.setColour (TE::panelLine.withAlpha (inLoop ? 0.55f : 0.22f));        // the empty slot
+                g.fillRoundedRectangle (r, 2.0f);
+
+                if (v > 0)
                 {
-                    g.setColour (inLoop ? TE::key : TE::bg);
-                    g.fillRoundedRectangle (r, 3.0f);
-                    g.setColour (inLoop ? TE::line : TE::line.withAlpha (0.5f));
-                    g.drawRoundedRectangle (r, 3.0f, 1.0f);
-                }
-                else
-                {
-                    g.setColour (inLoop ? TE::ink : TE::ink.withAlpha (0.35f));
-                    g.fillRoundedRectangle (r, 3.0f);
-                    if (v == 2)                                   // accent: a body-coloured dot
+                    const float h = juce::jmax (3.0f, r.getHeight() * (float) v / 127.0f);
+                    const auto bar = r.withTop (r.getBottom() - h);
+                    if (inLoop)
                     {
-                        g.setColour (TE::bg);
-                        g.fillEllipse (r.getCentreX() - 2.5f, r.getCentreY() - 2.5f, 5.0f, 5.0f);
+                        g.setColour (TE::glow.withAlpha (0.20f));                      // a soft glow round the lit part
+                        g.fillRoundedRectangle (bar.expanded (1.5f), 3.0f);
+                    }
+                    g.setColour (inLoop ? TE::glow : TE::glow.withAlpha (0.3f));
+                    g.fillRoundedRectangle (bar, 2.0f);
+                    if (v >= 120 && inLoop)                                            // a full-velocity hit also gets a bright cap
+                    {
+                        g.setColour (TE::onPanel);
+                        g.fillRect (bar.withHeight (2.0f));
                     }
                 }
 
-                if (inLoop && i == playing)                       // the step that is playing now
+                if (now)                                                               // the step that is playing now
                 {
-                    g.setColour (TE::ink);
-                    g.drawRoundedRectangle (r.expanded (1.5f, 3.0f), 4.0f, 2.2f);
+                    g.setColour (TE::onPanel);
+                    g.drawRoundedRectangle (r.expanded (1.5f, 3.0f), 3.0f, 1.6f);
                 }
             }
         }
     }
 
+    // a step is a bar: click or drag to set its height (the velocity). A click near the bottom, or a right-click, clears it.
+    // Cmd/Ctrl-click flips a step on at a normal hit or off, without caring about the height.
     void mouseDown (const juce::MouseEvent& e) override
     {
         int pad, step;
         if (! locate (e.getPosition(), pad, step)) return;
-
-        if (e.mods.isRightButtonDown() || e.mods.isPopupMenu())
-            paintValue = 0;
-        else
-            paintValue = (proc.drumPattern.get (pad, step) + 1) % 3;      // off -> hit -> accent -> off
-
-        apply (pad, step);
+        mode = (e.mods.isRightButtonDown() || e.mods.isPopupMenu()) ? Erase : (e.mods.isCommandDown() ? Flip : Paint);
+        if (mode == Flip)
+        {
+            flipTo = proc.drumPattern.get (pad, step) > 0 ? 0 : kVelHit;
+            proc.pushUndo (2000 + pad);
+            proc.drumPattern.set (pad, step, flipTo);
+            repaint();
+            return;
+        }
+        apply (pad, step, e.getPosition().y);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
         int pad, step;
         if (locate (e.getPosition(), pad, step))
-            apply (pad, step);
+            apply (pad, step, e.getPosition().y);
     }
 
     juce::Rectangle<int> cell (int pad, int step) const
@@ -102,17 +115,28 @@ private:
         return false;
     }
 
-    void apply (int pad, int step)
+    void apply (int pad, int step, int y)
     {
-        if (proc.drumPattern.get (pad, step) != paintValue)
+        int v = 0;
+        if (mode == Flip)       v = flipTo;
+        else if (mode == Paint)
         {
-            proc.drumPattern.set (pad, step, paintValue);
+            const auto r = cell (pad, step).toFloat().reduced (1.5f, 5.0f);
+            const float frac = juce::jlimit (0.0f, 1.0f, (r.getBottom() - (float) y) / r.getHeight());
+            v = frac < 0.07f ? 0 : juce::jlimit (6, 127, juce::roundToInt (frac * 127.0f));
+        }
+        if (proc.drumPattern.get (pad, step) != v)
+        {
+            proc.pushUndo (2000 + pad);                 // painting along one lane is a single undo step
+            proc.drumPattern.set (pad, step, v);
             repaint();
         }
     }
 
+    enum Mode { Paint, Erase, Flip };
+    Mode mode = Paint;
+    int flipTo = kVelHit;
     AcidSynthAudioProcessor& proc;
-    int paintValue = 1;
 };
 
 // ---------------------------------------------------------------------------------------------- the page
@@ -140,6 +164,12 @@ public:
             SampleView::Info info;
             const int smp = juce::roundToInt (proc.getParam (PAD1_SMP + selected * kPadStride));
             info.label = "PAD " + juce::String (selected + 1) + "   " + proc.getPadSoundName (selected);
+            if (const float base = smp < kUserSample ? drumSampleMidi (smp) : -1.0f; base >= 0.0f)
+            {
+                const float shift = proc.getParam (PAD1_PIT + selected * kPadStride);
+                if (std::abs (shift) >= 0.5f)               // the pad's pitch knob moves the key
+                    info.label += "  >  " + juce::String (drumKeyName (base + shift));
+            }
             if (smp >= kUserSample)
             {
                 if (auto* u = proc.getUserSample (selected)) { info.data = u->l.data(); info.length = (int) u->l.size(); }
@@ -252,7 +282,7 @@ public:
 
         area.removeFromTop (6);
         note (area.removeFromTop (14), "PLAYS WITH THE HOST TRANSPORT, OR PRESS FREE RUN.  KEYS C1-G1 PLAY PADS 1-8 LIVE.  CLICK A PAD NUMBER TO SEE ITS WAVEFORM.");
-        note (area.removeFromTop (14), "CLICK A STEP: HIT, THEN ACCENT. RIGHT-CLICK CLEARS. LEN SETS EACH LANE'S LOOP LENGTH FOR POLYRHYTHMS.");
+        note (area.removeFromTop (14), "EACH STEP IS A BAR: CLICK OR DRAG TO SET ITS VELOCITY. RIGHT-CLICK CLEARS, CMD-CLICK FLIPS ON OR OFF. LEN SETS EACH LANE'S LOOP LENGTH.");
         note (area.removeFromTop (14), "SOUND MENU: 280+ BUILT-IN SOUNDS BY FAMILY, OR LOAD YOUR OWN FILE, OR DROP A FILE ON A ROW.");
     }
 
@@ -285,19 +315,21 @@ public:
         {
             const float flash = proc.getPadFlash (pad);
             const auto cell = numberCells[(size_t) pad].toFloat();
-            if (pad == selected)                                           // the pad whose waveform is showing
-            {
-                g.setColour (TE::ink.withAlpha (0.18f));
-                g.fillRoundedRectangle (cell.withSizeKeepingCentre (22.0f, 24.0f), 4.0f);
-            }
+            // a small dark key per pad: it lights up neon when the pad is hit, and carries an outline while its waveform is showing
+            const auto key = cell.withSizeKeepingCentre (22.0f, 24.0f);
+            g.setColour (TE::panel);
+            g.fillRoundedRectangle (key, 4.0f);
             if (flash > 0.02f)
             {
-                g.setColour (TE::ink.withAlpha (juce::jlimit (0.0f, 1.0f, flash)));
-                g.fillRoundedRectangle (cell.withSizeKeepingCentre (18.0f, 18.0f), 3.0f);
-                g.setColour (flash > 0.5f ? TE::bg : TE::num);
+                g.setColour (TE::glow.withAlpha (juce::jlimit (0.0f, 1.0f, flash)));
+                g.fillRoundedRectangle (key.reduced (1.0f), 3.0f);
             }
-            else
-                g.setColour (TE::num);
+            if (pad == selected)
+            {
+                g.setColour (TE::glow);
+                g.drawRoundedRectangle (key.expanded (2.0f), 5.0f, 1.4f);
+            }
+            g.setColour (flash > 0.5f ? TE::panel : TE::glow);
             g.drawText (juce::String (pad + 1), cell, juce::Justification::centred, false);
         }
     }
@@ -348,6 +380,12 @@ private:
         return ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac" || ext == ".mp3" || ext == ".ogg" || ext == ".m4a" || ext == ".caf";
     }
 
+    static juce::String soundLabel (int i)
+    {
+        const auto key = drumSampleKey (i);
+        return key.empty() ? juce::String (drumSampleName (i)) : juce::String (drumSampleName (i)) + "   (" + key + ")";
+    }
+
     void buildSoundMenu (juce::PopupMenu& m, int pad, int cur)
     {
         selected = pad;
@@ -360,7 +398,7 @@ private:
             {
                 if (drumSampleCategory (i) != kDrumCategories[c]) continue;
                 const auto g = drumSampleGroup (i);
-                if (g.empty()) sub.addItem (i + 1, drumSampleName (i), true, i == cur);
+                if (g.empty()) sub.addItem (i + 1, soundLabel (i), true, i == cur);
                 else if (std::find (groups.begin(), groups.end(), g) == groups.end()) groups.push_back (g);
             }
             for (const auto& g : groups)
@@ -368,7 +406,7 @@ private:
                 juce::PopupMenu gm;
                 for (int i = 0; i < kNumDrumSamples; ++i)
                     if (drumSampleCategory (i) == kDrumCategories[c] && drumSampleGroup (i) == g)
-                        gm.addItem (i + 1, drumSampleName (i), true, i == cur);
+                        gm.addItem (i + 1, soundLabel (i), true, i == cur);
                 sub.addSubMenu (juce::String (g), gm);
             }
             m.addSubMenu (kDrumCategories[c], sub);

@@ -51,7 +51,7 @@ struct Rig
     AcidEngine engine;
     float values[P_COUNT];
     AcidEngine::Transport tr;
-    Rig() { pattern.assign (defaultPattern()); engine.prepare (SR, &pattern); cleanValues (values); }
+    Rig() { pattern.assignAll (defaultPattern()); engine.prepare (SR, &pattern); cleanValues (values); }
 
     void block()
     {
@@ -501,6 +501,52 @@ int main (int argc, char** argv)
         const int d0 = changed (0.0f), d1 = changed (1.0f);
         std::printf ("evolve: steps changed after 10 cycles: off %d, full %d\n", d0, d1);
         CHECK (d0 == 0 && d1 >= 3, "EVOLVE mutates the pattern over time and is inert at zero");
+
+        // bars: a 2-bar loop with a different second bar plays bar 1 then bar 2, then loops
+        {
+            Rig b2; b2.values[SEQ_ON] = 1; b2.values[SEQ_BARS] = 1;            // 2 bars
+            b2.values[CUTOFF] = 6000; b2.values[ENV_AMT] = 0; b2.values[D_TYPE] = 0;
+            for (int bar = 0; bar < kMaxBars; ++bar)
+                for (int i = 0; i < kNumSteps; ++i) { Step st; st.gate = (bar % 2 == 0 && i == 0) || (bar % 2 == 1 && i == 8); b2.pattern.set (bar * kNumSteps + i, st); }
+            b2.block(); b2.engine.noteOn (36, 100);
+            const auto a = b2.render (9.0);
+            std::vector<double> on; const int win = (int) (0.02 * SR); bool quiet = true;
+            for (size_t i = 0; i + (size_t) win < a.l.size(); i += (size_t) win)
+            {
+                double e = 0; for (int k = 0; k < win; ++k) e += (double) a.l[i + (size_t) k] * a.l[i + (size_t) k];
+                const bool loud = e / win > 1e-4;
+                if (loud && quiet) on.push_back ((double) i / SR);
+                quiet = ! loud;
+            }
+            std::printf ("2 bars: note starts at");
+            for (double t : on) std::printf (" %.2f", t);
+            std::printf ("\n");
+            bool ok = on.size() >= 4;
+            if (ok) ok = std::fabs ((on[1] - on[0]) - 3.0) < 0.15 && std::fabs ((on[2] - on[1]) - 1.0) < 0.15 && std::fabs ((on[3] - on[2]) - 3.0) < 0.15;
+            CHECK (ok, "a 2-bar loop plays bar 1's step 1, bar 2's step 9, then loops (3 s / 1 s / 3 s apart)");
+            CHECK (b2.engine.getUiBar() >= 0 && b2.engine.getUiBar() <= 1, "the playing bar is reported");
+
+            // the same pattern with 1 bar: only the first bar loops (every 2 s)
+            Rig b1; b1.values[SEQ_ON] = 1; b1.values[SEQ_BARS] = 0; b1.values[CUTOFF] = 6000; b1.values[ENV_AMT] = 0; b1.values[D_TYPE] = 0;
+            for (int bar = 0; bar < kMaxBars; ++bar)
+                for (int i = 0; i < kNumSteps; ++i) { Step st; st.gate = (bar % 2 == 0 && i == 0) || (bar % 2 == 1 && i == 8); b1.pattern.set (bar * kNumSteps + i, st); }
+            b1.block(); b1.engine.noteOn (36, 100);
+            const auto c = b1.render (7.0);
+            std::vector<double> on1; quiet = true;
+            for (size_t i = 0; i + (size_t) win < c.l.size(); i += (size_t) win)
+            {
+                double e = 0; for (int k = 0; k < win; ++k) e += (double) c.l[i + (size_t) k] * c.l[i + (size_t) k];
+                const bool loud = e / win > 1e-4;
+                if (loud && quiet) on1.push_back ((double) i / SR);
+                quiet = ! loud;
+            }
+            CHECK (on1.size() >= 3 && std::fabs ((on1[1] - on1[0]) - 2.0) < 0.15, "with 1 bar only the first bar loops (2 s apart)");
+
+            // editing one bar keeps the unused bars in step with the loop
+            AtomicPattern ap; ap.assignAll (defaultPattern());
+            Step x; x.gate = true; x.offset = 7; ap.set (0 * kNumSteps + 3, x); ap.mirror (0, 2);
+            CHECK (ap.get (2 * kNumSteps + 3).offset == 7 && ap.get (4 * kNumSteps + 3).offset == 7 && ap.get (1 * kNumSteps + 3).offset != 7, "mirror: bars past the loop repeat it");
+        }
 
         // direct MIDI mode
         Rig m; m.values[SEQ_ON] = 0; m.block(); m.engine.noteOn (45, 90);

@@ -93,11 +93,11 @@ inline void randomizeKit (std::mt19937& rng, float* values, float amount)
     n[DLY_FB] = uni (0.2f, 0.5f);
     n[DLY_TONE] = uni (0.3f, 0.8f);
 
-    // ---- rack: transient shaper in 1, a room in 2, a colour in 3 (all gentle)
+    // ---- rack: transient shaper in 1, a room in 2 (mix at 0: no reverb unless you bring it in), a colour in 3
     {
         static const int kColour[] = { 7, 8, 16, 17, 19, 20, 22, 24, 11, 12 };      // BITCRUSH COMPRESS TAPE DUB ECHO WAVESHAPE LO-FI COMB EROSION RINGMOD FREQ SHIFT
         n[FX1_TYPE] = 21.0f; n[FX1_MIX] = 1.0f; n[FX1_P1] = uni (0.4f, 0.7f); n[FX1_P2] = uni (0.35f, 0.65f); n[FX1_P3] = 0.5f;
-        n[FX2_TYPE] = chance (0.8f) ? 6.0f : 0.0f; n[FX2_MIX] = uni (0.04f, 0.2f); n[FX2_P1] = uni (0.3f, 0.7f); n[FX2_P2] = uni (0.3f, 0.7f); n[FX2_P3] = uni (0.6f, 1.0f);
+        n[FX2_TYPE] = chance (0.8f) ? 6.0f : 0.0f; n[FX2_MIX] = 0.0f; n[FX2_P1] = uni (0.3f, 0.7f); n[FX2_P2] = uni (0.3f, 0.7f); n[FX2_P3] = uni (0.6f, 1.0f);
         n[FX3_TYPE] = chance (0.6f) ? (float) kColour[(int) uni (0.0f, 9.99f)] : 0.0f;
         n[FX3_MIX] = uni (0.15f, 0.45f); n[FX3_P1] = uni (0.2f, 0.7f); n[FX3_P2] = uni (0.2f, 0.7f); n[FX3_P3] = uni (0.2f, 0.7f);
     }

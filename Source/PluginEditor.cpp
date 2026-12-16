@@ -18,6 +18,12 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     themeBtn.onClick = [this] { openTheme(); };
     addAndMakeVisible (themeBtn);
 
+    undoBtn.onClick = [this] { proc.undo(); pages[(size_t) currentPage]->refresh(); };
+    redoBtn.onClick = [this] { proc.redo(); pages[(size_t) currentPage]->refresh(); };
+    addAndMakeVisible (undoBtn);
+    addAndMakeVisible (redoBtn);
+    setWantsKeyboardFocus (true);
+
     presetBtn.getProperties().set ("presetTitle", true);
     presetBtn.onClick = [this] { showPresetMenu(); };
     addAndMakeVisible (presetBtn);
@@ -95,11 +101,26 @@ void AcidSynthAudioProcessorEditor::showPage (int index)
     pages[(size_t) index]->refresh();
 }
 
+bool AcidSynthAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
+{
+    // Cmd-Z / Cmd-Shift-Z (the host may keep these keys for itself; the buttons always work)
+    if (k.getModifiers().isCommandDown() && k.getKeyCode() == 'Z')
+    {
+        if (k.getModifiers().isShiftDown()) proc.redo(); else proc.undo();
+        pages[(size_t) currentPage]->refresh();
+        return true;
+    }
+    return false;
+}
+
 void AcidSynthAudioProcessorEditor::timerCallback()
 {
     const bool editingB = proc.getEditScene() == 1;
     sceneA.setToggleState (! editingB, juce::dontSendNotification);
     sceneB.setToggleState (editingB,   juce::dontSendNotification);
+
+    undoBtn.setEnabled (proc.canUndo());
+    redoBtn.setEnabled (proc.canRedo());
 
     const auto title = proc.getProgramName (proc.getCurrentProgram());
     if (presetBtn.getButtonText() != title)
@@ -208,15 +229,19 @@ void AcidSynthAudioProcessorEditor::resized()
         auto h = headerArea;
         h.removeFromLeft (250);                                  // logo + title are painted
         prevBtn.setBounds (h.removeFromLeft (34).reduced (0, 5));
-        presetBtn.setBounds (h.removeFromLeft (214).reduced (0, 5));
+        presetBtn.setBounds (h.removeFromLeft (190).reduced (0, 5));
         nextBtn.setBounds (h.removeFromLeft (34).reduced (0, 5));
         h.removeFromLeft (14);
-        randBtn.setBounds (h.removeFromLeft (138).reduced (0, 5));
+        randBtn.setBounds (h.removeFromLeft (126).reduced (0, 5));
         h.removeFromLeft (8);
         randCaption = h.removeFromLeft (28);
-        randAmount->setBounds (h.removeFromLeft (104).reduced (0, 8));
+        randAmount->setBounds (h.removeFromLeft (70).reduced (0, 8));
         h.removeFromLeft (10);
-        themeBtn.setBounds (h.removeFromLeft (84).reduced (0, 5));
+        themeBtn.setBounds (h.removeFromLeft (70).reduced (0, 5));
+        h.removeFromLeft (12);
+        undoBtn.setBounds (h.removeFromLeft (40).reduced (0, 5));
+        h.removeFromLeft (4);
+        redoBtn.setBounds (h.removeFromLeft (40).reduced (0, 5));
     }
     area.removeFromTop (6);
     lines.push_back (area.removeFromTop (1));
@@ -269,14 +294,50 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (TE::bg);
 
+#if ACID_HEARTBREAK
+    // retro: a printed-paper grain over the body colour (redrawn when the colours change), a double hairline frame with corner ticks
+    {
+        const auto key = TE::bg.toString() + TE::ink.toString();
+        if (! grain.isValid() || grainKey != key)
+        {
+            grainKey = key;
+            grain = juce::Image (juce::Image::ARGB, 128, 128, true);
+            juce::Image::BitmapData d (grain, juce::Image::BitmapData::writeOnly);
+            juce::Random rnd (20260);
+            for (int y = 0; y < 128; ++y)
+                for (int x = 0; x < 128; ++x)
+                {
+                    const float n = rnd.nextFloat();
+                    d.setPixelColour (x, y, n < 0.5f ? TE::ink.withAlpha ((0.5f - n) * 0.16f) : juce::Colours::white.withAlpha ((n - 0.5f) * 0.12f));
+                }
+        }
+        g.setTiledImageFill (grain, 0, 0, 1.0f);
+        g.fillAll();
+
+        const auto f = getLocalBounds().toFloat().reduced (8.0f);
+        g.setColour (TE::ink.withAlpha (0.55f));
+        g.drawRoundedRectangle (f, 6.0f, 1.2f);
+        g.setColour (TE::ink.withAlpha (0.25f));
+        g.drawRoundedRectangle (f.reduced (4.0f), 4.0f, 0.8f);
+        g.setColour (TE::ink.withAlpha (0.55f));
+        for (auto corner : { f.getTopLeft(), f.getTopRight(), f.getBottomLeft(), f.getBottomRight() })
+        {
+            g.fillEllipse (corner.x - 2.0f + (corner.x < 100.0f ? 8.0f : -8.0f), corner.y - 2.0f + (corner.y < 100.0f ? 8.0f : -8.0f), 4.0f, 4.0f);   // four little screws
+        }
+    }
+#endif
+
     // mark + wordmark, with a one-line description under it. The two plugins share this shape and differ in the mark.
     {
         auto h = headerArea;
         auto mark = h.removeFromLeft (34).withSizeKeepingCentre (22, 22).toFloat();
         g.setColour (TE::accent);
 #if ACID_HEARTBREAK
-        // a square split by a break: two halves, the right one dropped a little
+        // a dark badge with the mark in neon: a square split by a break, the right half dropped a little
         {
+            g.setColour (TE::panel);
+            g.fillRoundedRectangle (mark.expanded (5.0f), 5.0f);
+            g.setColour (TE::glow);
             juce::Path left, right;
             left.addRoundedRectangle (mark.getX(), mark.getY(), mark.getWidth() * 0.5f - 1.0f, mark.getHeight(), 2.5f);
             right.addRoundedRectangle (mark.getCentreX() + 1.0f, mark.getY() + 3.0f, mark.getWidth() * 0.5f - 1.0f, mark.getHeight() - 3.0f, 2.5f);

@@ -16,9 +16,12 @@ AcidSynthAudioProcessor::AcidSynthAudioProcessor()
     drumPattern.assign (DrumPatternData{});
     for (int p = 0; p < kNumPads; ++p) drumPattern.setLength (p, 16);
 #else
-    pattern.assign (defaultPattern());
+    pattern.assignAll (defaultPattern());
 #endif
     formats.registerBasicFormats();
+
+    for (int i = 0; i < P_COUNT; ++i)
+        if (auto* prm = apvts.getParameter (kSpecs[i].id)) prm->addListener (this);
 }
 
 void AcidSynthAudioProcessor::prepareToPlay (double sampleRate, int)
@@ -157,20 +160,46 @@ GenSettings AcidSynthAudioProcessor::currentGenSettings() const
 
 void AcidSynthAudioProcessor::randomizePattern()
 {
-    pattern.assign (generatePattern (rng, currentGenSettings()));
+    beginUndoBatch();
+    pattern.assignAll (generatePattern (rng, currentGenSettings()));      // the same bar everywhere; edit single bars afterwards
+    endUndoBatch();
 }
 
 void AcidSynthAudioProcessor::mutatePattern()
 {
-    auto p = pattern.snapshot();
+    beginUndoBatch();
+    const int bar = juce::jlimit (0, getBars() - 1, getViewBar());
+    auto p = pattern.snapshot (bar);
     ::mutatePattern (rng, p, currentGenSettings());
-    pattern.assign (p);
+    pattern.assign (p, bar);
+    pattern.mirror (bar, getBars());
+    endUndoBatch();
+}
+
+void AcidSynthAudioProcessor::editStep (int bar, int step, const Step& s)
+{
+    bar = juce::jlimit (0, kMaxBars - 1, bar);
+    step = juce::jlimit (0, kNumSteps - 1, step);
+    pattern.set (bar * kNumSteps + step, s);
+    const int bars = getBars();
+    for (int j = bars; j < kMaxBars; ++j)                    // the bars past the loop repeat it
+        if (j % bars == bar) pattern.set (j * kNumSteps + step, s);
+}
+
+void AcidSynthAudioProcessor::copyBarToAll (int bar)
+{
+    beginUndoBatch();
+    bar = juce::jlimit (0, kMaxBars - 1, bar);
+    for (int b = 0; b < getBars(); ++b) pattern.copyBar (bar, b);
+    pattern.mirror (0, getBars());
+    endUndoBatch();
 }
 
 #endif
 
 void AcidSynthAudioProcessor::randomizeSound()
 {
+    beginUndoBatch();
     float before[P_COUNT], after[P_COUNT];
     for (int i = 0; i < P_COUNT; ++i) before[i] = after[i] = raw[(size_t) i]->load();
 
@@ -183,6 +212,7 @@ void AcidSynthAudioProcessor::randomizeSound()
     for (int i = 0; i < kSoundEnd; ++i)
         if (after[i] != before[i])
             setParam (i, after[i]);
+    endUndoBatch();
 }
 
 int AcidSynthAudioProcessor::getNumPrograms()
@@ -206,6 +236,7 @@ void AcidSynthAudioProcessor::loadPreset (int index)
     const int n = (int) ps.size();
     index = ((index % n) + n) % n;
 
+    beginUndoBatch();
     float vals[P_COUNT];
     presetToValues (ps[(size_t) index], vals);
 
@@ -222,7 +253,7 @@ void AcidSynthAudioProcessor::loadPreset (int index)
 
 #if ! ACID_HEARTBREAK
     if (ps[(size_t) index].pattern >= 0)
-        pattern.assign (factoryPattern (ps[(size_t) index].pattern));
+        pattern.assignAll (factoryPattern (ps[(size_t) index].pattern));
 #endif
 
     // macros start at zero and take the preset's own names
@@ -247,6 +278,7 @@ void AcidSynthAudioProcessor::loadPreset (int index)
 
     currentProgram = index;
     flushRequested.store (true);
+    endUndoBatch();
 }
 
 void AcidSynthAudioProcessor::stepPreset (int delta)
@@ -291,6 +323,96 @@ void AcidSynthAudioProcessor::setMacroName (int index, const juce::String& name)
     macroNames[index] = n;
 }
 
+// ---------------------------------------------------------------- undo / redo
+
+AcidSynthAudioProcessor::UndoState AcidSynthAudioProcessor::captureUndo() const
+{
+    UndoState u;
+    for (int i = 0; i < P_COUNT; ++i) u.params[(size_t) i] = raw[(size_t) i]->load();
+    u.program = currentProgram;
+    for (int m = 0; m < kNumMacros; ++m) u.names[(size_t) m] = getMacroName (m) == ("MACRO " + juce::String (m + 1)) ? juce::String() : getMacroName (m);
+#if ACID_HEARTBREAK
+    u.drums = drumPattern.snapshot();
+#else
+    for (int i = 0; i < kMaxSteps; ++i) u.steps[(size_t) i] = pattern.get (i);
+#endif
+    return u;
+}
+
+void AcidSynthAudioProcessor::applyUndo (const UndoState& u)
+{
+    ++undoSuppress;                                      // putting things back must not record new steps
+    for (int i = 0; i < P_COUNT; ++i)
+        if (raw[(size_t) i]->load() != u.params[(size_t) i])
+            setParam (i, u.params[(size_t) i]);
+    for (int m = 0; m < kNumMacros; ++m) setMacroName (m, u.names[(size_t) m]);
+    currentProgram = u.program;
+#if ACID_HEARTBREAK
+    drumPattern.assign (u.drums);
+#else
+    for (int i = 0; i < kMaxSteps; ++i) pattern.set (i, u.steps[(size_t) i]);
+#endif
+    --undoSuppress;
+}
+
+void AcidSynthAudioProcessor::pushUndo (int key)
+{
+    if (undoSuppress.load() > 0) return;
+    const juce::ScopedLock sl (undoLock);
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool repeat = key >= 0 && key == lastUndoKey && (juce::int64) now - lastUndoMs < 700;
+    lastUndoMs = (juce::int64) now;
+    lastUndoKey = key;
+    if (repeat) return;                                  // the same thing being edited again and again is one step
+    undoStack.push_back (captureUndo());
+    if (undoStack.size() > 100) undoStack.erase (undoStack.begin());
+    redoStack.clear();
+}
+
+void AcidSynthAudioProcessor::beginUndoBatch()
+{
+    pushUndo();
+    ++undoSuppress;
+}
+
+void AcidSynthAudioProcessor::endUndoBatch()
+{
+    if (undoSuppress.load() > 0) --undoSuppress;
+    lastUndoKey = -1;
+}
+
+void AcidSynthAudioProcessor::parameterGestureChanged (int, bool starting)
+{
+    if (starting) pushUndo();
+}
+
+bool AcidSynthAudioProcessor::undo()
+{
+    const juce::ScopedLock sl (undoLock);
+    if (undoStack.empty()) return false;
+    redoStack.push_back (captureUndo());
+    const auto u = undoStack.back();
+    undoStack.pop_back();
+    applyUndo (u);
+    lastUndoKey = -1;
+    return true;
+}
+
+bool AcidSynthAudioProcessor::redo()
+{
+    const juce::ScopedLock sl (undoLock);
+    if (redoStack.empty()) return false;
+    undoStack.push_back (captureUndo());
+    const auto u = redoStack.back();
+    redoStack.pop_back();
+    applyUndo (u);
+    lastUndoKey = -1;
+    return true;
+}
+
+bool AcidSynthAudioProcessor::canUndo() const { const juce::ScopedLock sl (undoLock); return ! undoStack.empty(); }
+bool AcidSynthAudioProcessor::canRedo() const { const juce::ScopedLock sl (undoLock); return ! redoStack.empty(); }
+
 // ---------------------------------------------------------------- HEARTBREAK: drum machine and sampler
 #if ACID_HEARTBREAK
 
@@ -303,22 +425,28 @@ void AcidSynthAudioProcessor::triggerPad (int pad)
 void AcidSynthAudioProcessor::randomizeDrumLane (int pad)
 {
     if (pad < 0 || pad >= kNumPads) return;
+    beginUndoBatch();
     const int smp = juce::roundToInt (getParam (PAD1_SMP + pad * kPadStride));
     const std::string cat = smp >= 0 && smp < kNumDrumSamples ? drumSampleCategory (smp) : std::string ("PERC");
     std::array<uint8_t, kDrumSteps> lane;
     generateDrumLane (rng, cat.c_str(), lane, 0.5f);
     drumPattern.setLength (pad, 16);
     for (int i = 0; i < kDrumSteps; ++i) drumPattern.set (pad, i, lane[(size_t) i]);
+    endUndoBatch();
 }
 
 void AcidSynthAudioProcessor::randomizeDrums()
 {
+    beginUndoBatch();
     for (int p = 0; p < kNumPads; ++p) randomizeDrumLane (p);
+    endUndoBatch();
 }
 
 void AcidSynthAudioProcessor::clearDrums()
 {
+    beginUndoBatch();
     for (int p = 0; p < kNumPads; ++p) drumPattern.clearLane (p);
+    endUndoBatch();
 }
 
 void AcidSynthAudioProcessor::attachUserSamples()
@@ -404,7 +532,8 @@ juce::String AcidSynthAudioProcessor::getPadSoundName (int pad) const
     const int smp = juce::roundToInt (getParam (PAD1_SMP + pad * kPadStride));
     if (smp >= kUserSample)
         return userPaths[(size_t) pad].isEmpty() ? juce::String ("EMPTY") : juce::File (userPaths[(size_t) pad]).getFileNameWithoutExtension().toUpperCase().substring (0, 14);
-    return drumSampleName (smp);
+    const auto key = drumSampleKey (smp);
+    return key.empty() ? juce::String (drumSampleName (smp)) : juce::String (drumSampleName (smp)) + "  " + key;
 }
 #else
 // ---------------------------------------------------------------- ACIDsquared: the sampler source
@@ -469,7 +598,7 @@ void AcidSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 #if ! ACID_HEARTBREAK
     juce::ValueTree pt ("PATTERN");
-    for (int i = 0; i < kNumSteps; ++i)
+    for (int i = 0; i < kMaxSteps; ++i)                  // all eight bars (older sessions hold only the first 16 steps)
     {
         const auto s = pattern.get (i);
         juce::ValueTree v ("STEP");
@@ -499,12 +628,12 @@ void AcidSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree dr ("DRUMS");
     for (int p = 0; p < kNumPads; ++p)
     {
-        juce::String steps;
-        for (int i = 0; i < kDrumSteps; ++i) steps << (char) ('0' + drumPattern.get (p, i));
+        juce::String steps;                                          // two hex digits per step: its velocity
+        for (int i = 0; i < kDrumSteps; ++i) steps << juce::String::toHexString (drumPattern.get (p, i)).paddedLeft ('0', 2);
         juce::ValueTree lane ("LANE");
         lane.setProperty ("pad", p, nullptr);
         lane.setProperty ("len", drumPattern.length (p), nullptr);
-        lane.setProperty ("steps", steps, nullptr);
+        lane.setProperty ("vel", steps, nullptr);
         lane.setProperty ("file", userPaths[(size_t) p], nullptr);
         dr.appendChild (lane, nullptr);
     }
@@ -526,6 +655,10 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
 
+    {
+        const juce::ScopedLock sl (undoLock);           // a loaded session starts with a clean undo history
+        undoStack.clear(); redoStack.clear();
+    }
     auto vt = juce::ValueTree::fromXml (*xml);
     auto sc = vt.getChildWithName ("SCENES");
 #if ! ACID_HEARTBREAK
@@ -534,8 +667,11 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
 
     if (pt.isValid())
     {
-        PatternData pd = defaultPattern();
-        for (int i = 0; i < juce::jmin (pt.getNumChildren(), kNumSteps); ++i)
+        std::array<Step, kMaxSteps> pd;
+        const auto def = defaultPattern();
+        for (int i = 0; i < kMaxSteps; ++i) pd[(size_t) i] = def[(size_t) (i % kNumSteps)];
+        const int saved = juce::jmin (pt.getNumChildren(), kMaxSteps);
+        for (int i = 0; i < saved; ++i)
         {
             auto v = pt.getChild (i);
             Step s;
@@ -547,7 +683,9 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
             s.cut    = (int) v.getProperty ("c", 0);
             pd[(size_t) i] = s;
         }
-        pattern.assign (pd);
+        if (saved <= kNumSteps)                          // an older session: its one bar is every bar
+            for (int i = kNumSteps; i < kMaxSteps; ++i) pd[(size_t) i] = pd[(size_t) (i % kNumSteps)];
+        for (int i = 0; i < kMaxSteps; ++i) pattern.set (i, pd[(size_t) i]);
         vt.removeChild (pt, nullptr);
     }
     if (smp.isValid())
@@ -582,9 +720,15 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
         {
             const int p = (int) lane.getProperty ("pad", -1);
             if (p < 0 || p >= kNumPads) continue;
-            const auto steps = lane.getProperty ("steps").toString();
+            const auto vel = lane.getProperty ("vel").toString();            // this version: two hex digits per step
+            const auto steps = lane.getProperty ("steps").toString();        // older versions: one digit per step, 0 / 1 / 2
             for (int i = 0; i < kDrumSteps; ++i)
-                drumPattern.set (p, i, i < steps.length() ? juce::jlimit (0, 2, (int) (steps[i] - '0')) : 0);
+            {
+                int v = 0;
+                if (vel.length() >= (i + 1) * 2)  v = juce::jlimit (0, 127, vel.substring (i * 2, i * 2 + 2).getHexValue32());
+                else if (i < steps.length())      v = velFromLegacy (juce::jlimit (0, 2, (int) (steps[i] - '0')));
+                drumPattern.set (p, i, v);
+            }
             drumPattern.setLength (p, juce::jlimit (1, kDrumSteps, (int) lane.getProperty ("len", 16)));
 
             const juce::String file = lane.getProperty ("file").toString();

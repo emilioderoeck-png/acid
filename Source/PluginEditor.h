@@ -21,6 +21,7 @@ public:
 private:
     void showPage (int index);
     void timerCallback() override;
+    bool keyPressed (const juce::KeyPress&) override;
     void showPresetMenu();
     void openTheme();
     void closeTheme();
@@ -36,6 +37,11 @@ private:
 #else
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, randBtn { "RANDOM SOUND" }, themeBtn { "THEME" };
 #endif
+#if ACID_HEARTBREAK
+    juce::Image grain;                // the paper texture behind HEARTBREAK, rebuilt when the colours change
+    juce::String grainKey;
+#endif
+    juce::TextButton undoBtn { "UNDO" }, redoBtn { "REDO" };
     juce::TextButton presetBtn;      // the title: click to pick a preset from the category menu
     std::unique_ptr<BarWidget> randAmount;
 

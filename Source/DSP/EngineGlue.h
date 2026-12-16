@@ -15,6 +15,7 @@ inline AcidEngine::SeqParams makeSeqParams (const float* v)
     s.latch     = v[SEQ_LATCH] > 0.5f;
     s.retrigger = v[SEQ_RETRIG] > 0.5f;
     s.length    = (int) std::lround (v[SEQ_LENGTH]);
+    s.bars      = 1 << std::clamp ((int) std::lround (v[SEQ_BARS]), 0, 3);
     s.stepLenQ  = seqRateQuarters ((int) std::lround (v[SEQ_RATE]));
     s.swing     = (double) v[SEQ_SWING] * 0.5;
     s.gateLen   = (double) v[SEQ_GATE];

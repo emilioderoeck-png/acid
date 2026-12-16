@@ -36,7 +36,7 @@ enum P : int
     MX1_SRC, MX1_DST, MX1_AMT, MX2_SRC, MX2_DST, MX2_AMT, MX3_SRC, MX3_DST, MX3_AMT, MX4_SRC, MX4_DST, MX4_AMT,
     MX5_SRC, MX5_DST, MX5_AMT, MX6_SRC, MX6_DST, MX6_AMT, MX7_SRC, MX7_DST, MX7_AMT, MX8_SRC, MX8_DST, MX8_AMT,
     // ---- sequencer (everything from SEQ_ON up to GEN_MODE is stored in presets)
-    SEQ_ON, SEQ_LATCH, SEQ_RETRIG, SEQ_LENGTH, SEQ_RATE, SEQ_SWING, SEQ_GATE, SEQ_EVOLVE,
+    SEQ_ON, SEQ_LATCH, SEQ_RETRIG, SEQ_LENGTH, SEQ_BARS, SEQ_RATE, SEQ_SWING, SEQ_GATE, SEQ_EVOLVE,
     // ---- generator
     GEN_MODE, GEN_HITS, GEN_ROT, GEN_DENSITY, GEN_ACCENT, GEN_SLIDE, GEN_LOCKS, GEN_SCALE, GEN_RANGE,
     // ---- globals
@@ -225,6 +225,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     bl (SEQ_LATCH,  "seqlatch",  "Seq Latch",     false),
     bl (SEQ_RETRIG, "seqretrig", "Seq Retrigger", true),
     it (SEQ_LENGTH, "seqlength", "Seq Length", 1, 16, 16, "int"),
+    ch (SEQ_BARS,   "seqbars",   "Seq Bars", "1|2|4|8", 0),
     ch (SEQ_RATE,   "seqrate",   "Seq Rate", "1/16|1/8|1/16T|1/32", 0),
     fl (SEQ_SWING,  "seqswing",  "Seq Swing", 0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (SEQ_GATE,   "seqgate",   "Seq Gate",  0.1f, 1.0f, 0.6f, 1.0f, "pct"),

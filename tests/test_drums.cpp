@@ -287,6 +287,36 @@ int main()
         }
         CHECK (flat == 0, "every kit macro audibly changes the sound (%d tested, %d flat)", tested, flat);
     }
+    // --- velocity: a soft step is quieter and duller than a hard one; old 0/1/2 patterns map onto velocities
+    {
+        auto hit = [&] (int vel, float& peak, float& bright)
+        {
+            AtomicDrumPattern dp; for (int i = 0; i < kNumPads; ++i) dp.clearLane (i); dp.set (0, 0, vel); dp.setLength (0, 16);
+            HbEngine e; e.prepare (SR, &dp);
+            float vals[P_COUNT]; defaultValues (vals);
+            vals[PAD1_SMP] = (float) drumSampleIndex ("TICK"); vals[PAD1_LVL] = 1.0f;
+            vals[FX1_TYPE] = 0; vals[FX2_TYPE] = 0; vals[FX3_TYPE] = 0; vals[FX4_TYPE] = 0; vals[DLY_MIX] = 0; vals[D_TYPE] = 0;
+            const HbParams hp = makeHbParams (vals);
+            HbEngine::Transport tr; tr.bpm = 120.0; tr.havePpq = true; tr.playing = true; tr.ppq = 0.0;
+            peak = 0.0f; double hf = 0.0, all = 1e-12; float prev = 0.0f;
+            for (int b = 0; b < 40; ++b)
+            {
+                tr.ppq = b * 256 / SR * QPS;
+                e.beginBlock (hp, tr);
+                for (int i = 0; i < 256; ++i) { float l, r; e.renderSample (l, r); peak = std::max (peak, std::fabs (l)); const float d = l - prev; hf += d * d; all += l * l; prev = l; }
+            }
+            bright = (float) (hf / all);
+        };
+        float pHi, bHi, pLo, bLo;
+        hit (127, pHi, bHi); hit (40, pLo, bLo);
+        CHECK (pHi > 0.01f && pLo > 0.0005f, "velocity: both hits are audible (%.3f / %.3f)", pHi, pLo);
+        CHECK (pLo < pHi * 0.6f, "velocity: a soft hit is clearly quieter (%.3f vs %.3f)", pLo, pHi);
+        CHECK (bLo < bHi, "velocity: a soft hit is duller (%.4f vs %.4f)", bLo, bHi);
+        CHECK (velFromLegacy (0) == 0 && velFromLegacy (1) == kVelHit && velFromLegacy (2) == kVelAccent, "velocity: old 0 / 1 / 2 patterns map to off / hit / accent");
+        std::mt19937 rng (3); std::array<uint8_t, kDrumSteps> lane; int ghost = 0, loud = 0, bad = 0;
+        for (int k = 0; k < 200; ++k) { generateDrumLane (rng, "HAT", lane, 0.6f); for (auto v : lane) { if (v > 0 && v < 75) ++ghost; if (v >= 110) ++loud; if (v > 127) ++bad; } }
+        CHECK (ghost > 50 && loud > 50 && bad == 0, "velocity: generated lanes mix ghost notes (%d) and strong hits (%d)", ghost, loud);
+    }
     // --- the doubled, off-beat first hit: replay a host that wobbles
     {
         // hits on steps 1 and 16 of a 16-step lane (two hits per bar). A well-behaved clock gives exactly two onsets per bar (a doubled, off-beat first hit would be a third),

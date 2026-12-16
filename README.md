@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.5.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.6.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -82,3 +82,11 @@ tests/                                       offline tests: test_engine (synth),
 
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
+
+
+## What changed in 0.6.0
+
+- **HEARTBREAK**: no reverb unless you bring it in (every kit starts with the reverb mix at 0; the ROOM macro still opens it). Drum steps are velocity bars: click or drag a step to set its height, right-click clears, Cmd-click flips a step on or off. Soft hits are quieter and duller. Kicks show their key (for example `HOUSE ROUND (G0)`), and the pad header follows the pitch knob. New retro look: paper grain, hairline frame, scanline displays, neon accent (pick the colour in THEME).
+- **ACIDsquared**: BARS (1, 2, 4 or 8) on the SEQ page, with bar tabs. RANDOM makes the same pattern in every bar; pick a bar and change a step in that bar only. COPY TO ALL copies the bar you are looking at into the others.
+- **Both**: UNDO and REDO in the header (also Cmd+Z and Cmd+Shift+Z when the host passes the keys on). One knob drag, one random sound, one preset load, or one pattern edit is one step.
+- Sessions saved with 0.5.0 still open: old patterns load as one bar repeated, and old drum steps become normal hits and accents.

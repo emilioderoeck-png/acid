@@ -28,7 +28,11 @@ struct DrumParams
     PadParams pad[kNumPads];
 };
 
-// 0 = off, 1 = hit, 2 = accent
+// a step holds a velocity: 0 = off, 1..127 = the hit's velocity (kVelHit is a normal hit, kVelAccent the loudest)
+constexpr int kVelHit = 92, kVelAccent = 127;
+// patterns saved by earlier versions held 0 / 1 / 2 (off / hit / accent)
+inline int velFromLegacy (int v) { return v <= 0 ? 0 : (v == 1 ? kVelHit : (v == 2 ? kVelAccent : std::min (v, 127))); }
+
 struct DrumPatternData
 {
     std::array<std::array<uint8_t, kDrumSteps>, kNumPads> step {};
@@ -42,7 +46,7 @@ public:
     AtomicDrumPattern() { for (auto& p : s) for (auto& v : p) v.store (0); for (auto& l : n) l.store (16); }
 
     int get (int pad, int i) const { return s[(size_t) pad][(size_t) i].load (std::memory_order_relaxed); }
-    void set (int pad, int i, int v) { s[(size_t) pad][(size_t) i].store ((uint8_t) std::clamp (v, 0, 2), std::memory_order_relaxed); }
+    void set (int pad, int i, int v) { s[(size_t) pad][(size_t) i].store ((uint8_t) std::clamp (v, 0, 127), std::memory_order_relaxed); }
     int  length (int pad) const { return n[(size_t) pad].load (std::memory_order_relaxed); }
     void setLength (int pad, int len) { n[(size_t) pad].store (std::clamp (len, 1, kDrumSteps), std::memory_order_relaxed); }
 
@@ -58,13 +62,13 @@ public:
     }
     void clearLane (int pad) { for (int i = 0; i < kDrumSteps; ++i) set (pad, i, 0); }
 
-    // a lane written as text: '.' = off, 'x' = hit, 'X' = accent. The text length (1..16) becomes the lane length.
+    // a lane written as text: '.' = off, 'x' = hit, 'X' = accent (a velocity per step is edited in the interface). The text length (1..16) becomes the lane length.
     void setLane (int pad, const std::string& text)
     {
         clearLane (pad);
         const int len = std::clamp ((int) text.size(), 1, kDrumSteps);
         setLength (pad, text.empty() ? 16 : len);
-        for (int i = 0; i < len && i < (int) text.size(); ++i) set (pad, i, text[(size_t) i] == 'X' ? 2 : (text[(size_t) i] == 'x' ? 1 : 0));
+        for (int i = 0; i < len && i < (int) text.size(); ++i) set (pad, i, text[(size_t) i] == 'X' ? kVelAccent : (text[(size_t) i] == 'x' ? kVelHit : 0));
     }
 
 private:
@@ -82,17 +86,23 @@ inline void generateDrumLane (std::mt19937& rng, const char* category, std::arra
     lane.fill (0);
     density = std::clamp (density, 0.0f, 1.0f);
 
+    // velocities: strong hits on the pulse, a normal hit elsewhere, and quiet ghost notes on the off-positions, all slightly different
+    auto vel = [&] (int centre, int spread) { return std::clamp (centre + (int) std::lround ((u (rng) - 0.5f) * 2.0f * (float) spread), 8, 127); };
     for (int i = 0; i < kDrumSteps; ++i)
     {
         const bool beat = i % 4 == 0, off8 = i % 4 == 2, backbeat = i == 4 || i == 12;
-        float p = 0.0f; int v = 1;
-        if (c == "KICK")        { p = beat ? 0.95f : (off8 ? 0.12f : 0.07f + 0.1f * density); v = beat ? 2 : 1; if (i == 0) p = 1.0f; }
-        else if (c == "SNARE" || c == "CLAP") { p = backbeat ? 0.92f : (i % 2 == 1 ? 0.04f + 0.12f * density : 0.03f); v = backbeat ? 2 : 1; }
-        else if (c == "HAT")    { p = off8 ? 0.85f : (i % 2 == 1 ? 0.15f + 0.5f * density : (beat ? 0.2f : 0.1f)); v = off8 ? 2 : 1; }
-        else if (c == "CYMBAL") { p = i == 0 ? 0.5f : 0.02f; v = 2; }
+        float p = 0.0f; int v = kVelHit; bool strong = false;
+        if (c == "KICK")        { p = beat ? 0.95f : (off8 ? 0.12f : 0.07f + 0.1f * density); strong = beat; if (i == 0) p = 1.0f; }
+        else if (c == "SNARE" || c == "CLAP") { p = backbeat ? 0.92f : (i % 2 == 1 ? 0.04f + 0.12f * density : 0.03f); strong = backbeat; }
+        else if (c == "HAT")    { p = off8 ? 0.85f : (i % 2 == 1 ? 0.15f + 0.5f * density : (beat ? 0.2f : 0.1f)); strong = off8; }
+        else if (c == "CYMBAL") { p = i == 0 ? 0.5f : 0.02f; strong = true; }
         else if (c == "TOM")    { p = i >= 11 ? 0.2f + 0.25f * density : 0.04f; }
         else                    { p = 0.08f + 0.3f * density * (i % 2 == 1 ? 1.0f : 0.7f); }   // PERC, RIM, FX, SYNTH: sparse and syncopated
-        if (chance (p)) lane[(size_t) i] = (uint8_t) v;
+        if (! chance (p)) continue;
+        if (strong)                 v = i == 0 ? kVelAccent : vel (118, 9);
+        else if (p < 0.35f)         v = vel (62, 14);                 // an unlikely hit is a ghost note
+        else                        v = vel (kVelHit, 10);
+        lane[(size_t) i] = (uint8_t) v;
     }
 }
 
@@ -178,8 +188,11 @@ public:
         v.drive = pp.drive;
         v.driveGain = 1.0f + pp.drive * 8.0f;
         v.driveNorm = 1.0f / std::tanh (v.driveGain);
-        v.useTone = pp.tone < 0.995f;
-        v.toneCoef = 1.0f - std::exp (-6.2831853f * 200.0f * std::pow (100.0f, pp.tone) / (float) sampleRate);
+        // a soft hit is also a duller hit: the tone filter closes a little as the velocity drops
+        const float softness = 1.0f - std::clamp (vel, 0.0f, 1.0f);
+        const float toneEff = std::clamp (pp.tone - 0.35f * softness * softness, 0.0f, 1.0f);
+        v.useTone = toneEff < 0.995f;
+        v.toneCoef = 1.0f - std::exp (-6.2831853f * 200.0f * std::pow (100.0f, toneEff) / (float) sampleRate);
         uiFlash[(size_t) pad].store (vel);
     }
 
@@ -267,7 +280,7 @@ private:
             const int idx = (int) (((abs % len) + len) % len);
             uiStepIdx[(size_t) p].store (idx);
             const int v = pattern->get (p, idx);
-            if (v > 0) trigger (p, v == 2 ? 1.0f : 0.72f);
+            if (v > 0) trigger (p, (float) v / 127.0f);
         }
     }
 

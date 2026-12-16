@@ -20,6 +20,23 @@ namespace TE
     // on the dark panels (displays, knob caps, menus)
     inline juce::Colour panel { 0xff3730aa }, onPanel { 0xffff653f }, panelLine { 0xff3730aa }, panelGrey { 0xff3730aa };
 
+    // The neon accent (HEARTBREAK): the colour of everything that is "lit" on the dark panels. ACIDsquared has no neon;
+    // there the lit colour is simply the body colour.
+    inline const juce::Colour defaultNeon { 0xffc6ff00 };
+    inline juce::Colour neon { 0xffc6ff00 };
+    inline juce::Colour glow { 0xffff653f };
+
+    inline void updateGlow()
+    {
+#if ACID_HEARTBREAK
+        glow = neon;
+#else
+        glow = onPanel;
+#endif
+    }
+
+    inline void setNeon (juce::Colour c) { neon = c.withAlpha (1.0f); updateGlow(); }
+
     inline void setTheme (juce::Colour body, juce::Colour inkColour)
     {
         orange = body.withAlpha (1.0f);
@@ -35,6 +52,7 @@ namespace TE
         onPanel   = orange;
         panelLine = indigo.interpolatedWith (orange, 0.28f);
         panelGrey = indigo.interpolatedWith (orange, 0.72f);
+        updateGlow();
     }
 
     inline void resetTheme() { setTheme (defaultBody, defaultInk); }
@@ -74,6 +92,8 @@ namespace ThemeStore
             if (body != ink)
                 TE::setTheme (body, ink);
         }
+        if (f.containsKey ("neon"))
+            TE::setNeon (juce::Colour::fromString (f.getValue ("neon")));
     }
 
     inline void save()
@@ -81,6 +101,7 @@ namespace ThemeStore
         juce::PropertiesFile f (options());
         f.setValue ("body", TE::orange.toString());
         f.setValue ("ink",  TE::indigo.toString());
+        f.setValue ("neon", TE::neon.toString());
         f.saveIfNeeded();
     }
 }
@@ -181,9 +202,9 @@ public:
         const float kr = r - 6.0f;
         g.setColour (TE::panel);
         g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
-        g.setColour (TE::onPanel.withAlpha (0.22f));
+        g.setColour (TE::glow.withAlpha (0.22f));
         g.drawEllipse (c.x - kr + 3.0f, c.y - kr + 3.0f, (kr - 3.0f) * 2.0f, (kr - 3.0f) * 2.0f, 0.8f);
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         g.drawLine (juce::Line<float> (c.getPointOnCircumference (kr * 0.38f, a),
                                        c.getPointOnCircumference (kr - 2.0f, a)), 1.8f);
     }

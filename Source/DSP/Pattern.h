@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
-constexpr int kNumSteps = 16;
+constexpr int kNumSteps = 16;                   // steps in one bar
+constexpr int kMaxBars  = 8;                    // the loop can run over 1, 2, 4 or 8 bars
+constexpr int kMaxSteps = kNumSteps * kMaxBars;
 
 struct Step
 {
@@ -37,7 +39,8 @@ struct AtomicStep
 class AtomicPattern
 {
 public:
-    std::array<AtomicStep, kNumSteps> steps;
+    // all bars one after the other: bar b, step i lives at index b * kNumSteps + i
+    std::array<AtomicStep, kMaxSteps> steps;
 
     Step get (int i) const
     {
@@ -56,16 +59,35 @@ public:
         s.cut.store (v.cut);
     }
 
-    PatternData snapshot() const
+    PatternData snapshot (int bar = 0) const
     {
         PatternData p;
-        for (int i = 0; i < kNumSteps; ++i) p[(size_t) i] = get (i);
+        for (int i = 0; i < kNumSteps; ++i) p[(size_t) i] = get (bar * kNumSteps + i);
         return p;
     }
 
-    void assign (const PatternData& p)
+    void assign (const PatternData& p, int bar = 0)
     {
-        for (int i = 0; i < kNumSteps; ++i) set (i, p[(size_t) i]);
+        for (int i = 0; i < kNumSteps; ++i) set (bar * kNumSteps + i, p[(size_t) i]);
+    }
+
+    // the same bar in every bar slot (what a generated or loaded pattern looks like before you edit single bars)
+    void assignAll (const PatternData& p)
+    {
+        for (int b = 0; b < kMaxBars; ++b) assign (p, b);
+    }
+
+    void copyBar (int from, int to)
+    {
+        if (from != to) assign (snapshot (from), to);
+    }
+
+    // with `bars` bars in the loop, the bars after them repeat the loop (bar j = bar j % bars). Editing a bar keeps that true,
+    // so asking for more bars later starts from copies of what you hear now.
+    void mirror (int bar, int bars)
+    {
+        for (int j = bars; j < kMaxBars; ++j)
+            if (j % bars == bar) copyBar (bar, j);
     }
 };
 

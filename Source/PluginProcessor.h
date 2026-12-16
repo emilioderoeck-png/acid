@@ -16,7 +16,8 @@
  #include "DSP/Randomizer.h"
 #endif
 
-class AcidSynthAudioProcessor : public juce::AudioProcessor
+class AcidSynthAudioProcessor : public juce::AudioProcessor,
+                                private juce::AudioProcessorParameter::Listener
 {
 public:
     AcidSynthAudioProcessor();
@@ -53,6 +54,16 @@ public:
     void setEditScene (int scene);          // 0 = A, 1 = B
     int  getEditScene() const { return editScene.load(); }
 
+    // ---- undo / redo (message thread). One step is one knob gesture, one random sound, one preset load, one pattern edit.
+    // Call pushUndo() just BEFORE a change you make yourself; a key lets quick repeated edits of the same thing count as one step.
+    void pushUndo (int coalesceKey = -1);
+    void beginUndoBatch();                               // everything until endUndoBatch() is a single step (gestures inside it add no more)
+    void endUndoBatch();
+    bool undo();
+    bool redo();
+    bool canUndo() const;
+    bool canRedo() const;
+
     // ---- macros: the names can be edited (and come with each preset)
     juce::String getMacroName (int index) const;
     void setMacroName (int index, const juce::String& name);
@@ -72,8 +83,13 @@ public:
     const UserSample* getUserSample (int pad) const { return pad >= 0 && pad < kNumPads ? userSamples[(size_t) pad].get() : nullptr; }
 #else
     // ---- step sequencer
-    void randomizePattern();
-    void mutatePattern();
+    void randomizePattern();            // a new pattern, the same in every bar
+    void mutatePattern();               // varies the bar you are looking at
+    void editStep (int bar, int step, const Step& s);        // one step of one bar (keeps the bars after the loop in step)
+    void copyBarToAll (int bar);
+    int  getViewBar() const { return viewBar.load(); }
+    void setViewBar (int bar) { viewBar.store (juce::jlimit (0, kMaxBars - 1, bar)); }
+    int  getBars() const { return 1 << juce::jlimit (0, 3, juce::roundToInt (getParam (SEQ_BARS))); }
 
     // ---- the sampler source that sits beside the oscillators: one sample, played from the keyboard or the sequencer
     bool loadSynthSample (const juce::File& file);
@@ -100,7 +116,30 @@ public:
 private:
 #if ! ACID_HEARTBREAK
     GenSettings currentGenSettings() const;
+    std::atomic<int> viewBar { 0 };
 #endif
+
+    // undo: whole snapshots of the parameters, the names and the pattern
+    struct UndoState
+    {
+        std::array<float, P_COUNT> params {};
+        std::array<juce::String, kNumMacros> names;
+        int program = 0;
+#if ACID_HEARTBREAK
+        DrumPatternData drums;
+#else
+        std::array<Step, kMaxSteps> steps {};
+#endif
+    };
+    UndoState captureUndo() const;
+    void applyUndo (const UndoState& s);
+    void parameterValueChanged (int, float) override {}
+    void parameterGestureChanged (int, bool starting) override;
+    mutable juce::CriticalSection undoLock;
+    std::vector<UndoState> undoStack, redoStack;
+    std::atomic<int> undoSuppress { 0 };
+    int lastUndoKey = -1;
+    juce::int64 lastUndoMs = 0;
 
     std::mt19937 rng { std::random_device{}() };
     std::array<std::atomic<float>*, P_COUNT> raw {};

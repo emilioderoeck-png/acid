@@ -17,7 +17,12 @@ namespace ViewUtil
         g.fillRoundedRectangle (b.toFloat(), 3.0f);
         g.setColour (TE::onPanel.withAlpha (0.10f));                        // a fine inner edge, like a bezel
         g.drawRoundedRectangle (b.toFloat().reduced (0.5f), 3.0f, 1.0f);
-
+#if ACID_HEARTBREAK
+        // a CRT-like screen: fine scanlines over the dark panel
+        g.setColour (juce::Colours::black.withAlpha (0.16f));
+        for (int y = b.getY() + 2; y < b.getBottom() - 2; y += 3)
+            g.fillRect ((float) b.getX() + 2.0f, (float) y, (float) b.getWidth() - 4.0f, 1.0f);
+#endif
     }
 
     inline void drawTitle (juce::Graphics& g, juce::Rectangle<int> b, const juce::String& t)
@@ -51,24 +56,24 @@ public:
 
         juce::Path fill (line);
         fill.closeSubPath();
-        g.setColour (TE::onPanel.withAlpha (0.16f));
+        g.setColour (TE::glow.withAlpha (0.16f));
         g.fillPath (fill);
 
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         g.strokePath (line, juce::PathStrokeType (1.6f));
 
         for (int i : { 1, 2, 4 })
         {
             g.setColour (TE::panel);
             g.fillRect (juce::Rectangle<float> (7.0f, 7.0f).withCentre (p[(size_t) i]));
-            g.setColour (i == dragging ? TE::onPanel : TE::onPanel);
+            g.setColour (i == dragging ? TE::glow : TE::glow);
             g.drawRect (juce::Rectangle<float> (7.0f, 7.0f).withCentre (p[(size_t) i]), 1.5f);
         }
 
         // live level of the running envelope
         const auto b = plotArea();
         const float v = juce::jlimit (0.0f, 1.0f, level());
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         g.fillRect (juce::Rectangle<float> (b.getRight() + 3.0f, b.getBottom() - v * b.getHeight(), 4.0f, v * b.getHeight()));
     }
 
@@ -192,14 +197,14 @@ public:
             const juce::Point<float> pt (b.getX() + ph * b.getWidth(), cy - valueAt (ph) * amp);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (dest == 0 ? TE::panelGrey : TE::onPanel);
+        g.setColour (dest == 0 ? TE::panelGrey : TE::glow);
         g.strokePath (path, juce::PathStrokeType (1.6f));
 
         if (dest != 0)
         {
             const float ph = index == 0 ? proc.engine.getUiLfoPhase (0) : proc.engine.getUiLfoPhase (1);
             const juce::Point<float> dot (b.getX() + ph * b.getWidth(), cy - valueAt (ph) * amp);
-            g.setColour (TE::onPanel);
+            g.setColour (TE::glow);
             g.fillEllipse (dot.x - 4.0f, dot.y - 4.0f, 8.0f, 8.0f);
         }
     }
@@ -262,7 +267,7 @@ public:
             const juce::Point<float> pt (b.getX() + b.getWidth() * (float) i / (float) n, cy - (y[(size_t) i] / peak) * b.getHeight() * 0.48f);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         g.strokePath (path, juce::PathStrokeType (1.6f));
     }
 
@@ -346,9 +351,9 @@ public:
             return parallel ? (1.0f - mix) * a + mix * f2 (f) : a * ((1.0f - mix) + mix * f2 (f));
         };
 
-        if (std::abs (envAmt) > 0.02f) curve ([&] (float f) { return resp (type1, f, peakCut, reso); }, TE::onPanel, true, 1.2f);
-        if (f2on) curve (f2, TE::onPanel.withAlpha (0.55f), false, 1.2f);
-        curve (f2on ? std::function<float (float)> (total) : std::function<float (float)> (f1), TE::onPanel, false, 1.8f);
+        if (std::abs (envAmt) > 0.02f) curve ([&] (float f) { return resp (type1, f, peakCut, reso); }, TE::glow, true, 1.2f);
+        if (f2on) curve (f2, TE::glow.withAlpha (0.55f), false, 1.2f);
+        curve (f2on ? std::function<float (float)> (total) : std::function<float (float)> (f1), TE::glow, false, 1.8f);
 
         if (type1 == dsp::FT::RINGMOD || type1 == dsp::FT::SHIFT_UP || type1 == dsp::FT::SHIFT_DN
             || (f2on && (type2 == dsp::FT::RINGMOD || type2 == dsp::FT::SHIFT_UP || type2 == dsp::FT::SHIFT_DN)))
@@ -399,7 +404,7 @@ public:
             const juce::Point<float> pt (b.getX() + b.getWidth() * (float) i / (float) n, b.getCentreY() - y / 1.2f * b.getHeight() * 0.5f);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         g.strokePath (path, juce::PathStrokeType (1.8f));
     }
 
@@ -436,7 +441,7 @@ public:
 
         // peak envelope: one min/max column per pixel
         const int cols = juce::jmax (8, (int) b.getWidth());
-        g.setColour (TE::onPanel);
+        g.setColour (TE::glow);
         for (int x = 0; x < cols; ++x)
         {
             const int i0 = (int) ((double) x / cols * info.length), i1 = juce::jmin (info.length, juce::jmax (i0 + 1, (int) ((double) (x + 1) / cols * info.length)));
@@ -451,7 +456,7 @@ public:
             const float sx = b.getX() + info.start * b.getWidth();
             g.setColour (TE::panel.withAlpha (0.55f));
             g.fillRect (juce::Rectangle<float> (b.getX(), b.getY(), sx - b.getX(), b.getHeight()));
-            g.setColour (TE::onPanel);
+            g.setColour (TE::glow);
             g.fillRect (juce::Rectangle<float> (sx - 0.5f, b.getY(), 1.0f, b.getHeight()));
         }
 

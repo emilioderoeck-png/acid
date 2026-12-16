@@ -632,6 +632,7 @@ public:
     {
         seqOn = toggle (SEQ_ON, "SEQ");  latch = toggle (SEQ_LATCH, "LATCH");  retrig = toggle (SEQ_RETRIG, "RETRIG");
         rate = choice (SEQ_RATE, "RATE");
+        bars = choice (SEQ_BARS, "BARS");
         length = knob (SEQ_LENGTH, "LENGTH");  swing = knob (SEQ_SWING, "SWING");  gate = knob (SEQ_GATE, "GATE");  evolve = knob (SEQ_EVOLVE, "EVOLVE");
 
         mode = choice (GEN_MODE, "MODE");
@@ -643,6 +644,18 @@ public:
         mutateBtn.onClick = [this] { proc.mutatePattern();    syncFromPattern(); };
         addAndMakeVisible (randomBtn);
         addAndMakeVisible (mutateBtn);
+
+        // bar tabs: the pattern grid shows (and edits) one bar of the loop at a time
+        for (int b = 0; b < kMaxBars; ++b)
+        {
+            auto& t = barBtns[(size_t) b];
+            t.setButtonText (juce::String (b + 1));
+            t.setClickingTogglesState (false);
+            t.onClick = [this, b] { proc.setViewBar (b); syncFromPattern(); updateBarButtons(); repaint(); };
+            addAndMakeVisible (t);
+        }
+        copyBtn.onClick = [this] { proc.copyBarToAll (proc.getViewBar()); syncFromPattern(); };
+        addAndMakeVisible (copyBtn);
 
         for (int i = 0; i < kNumSteps; ++i) setupColumn (i);
         syncFromPattern();
@@ -664,6 +677,7 @@ public:
                 toggles.removeFromTop (4);
             }
             rate->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 8));
+            bars->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 8));
             for (auto* c : { length, swing, gate, evolve })
                 c->setBounds (row.removeFromLeft (kKnobW));
 
@@ -671,6 +685,7 @@ public:
             note (row.removeFromTop (14), "SEQ ON: THE KEY YOU HOLD IS THE ROOT NOTE.");
             note (row.removeFromTop (14), "EVOLVE: THE PATTERN MUTATES ITSELF EVERY CYCLE.");
             note (row.removeFromTop (14), "LOCKS: PER-STEP CUTOFF OFFSETS (LANE BELOW THE GRID).");
+            note (row.removeFromTop (14), "BARS: 2, 4 OR 8 BARS LONG. PICK A BAR BELOW TO CHANGE ONLY THAT BAR.");
         }
 
         // ---- generator row
@@ -693,7 +708,14 @@ public:
         }
 
         // ---- pattern grid: 16 columns in 4 groups of 4
-        label (area.removeFromTop (18), "PATTERN   (EUCLID MODE USES HITS + ROTATE, LENGTH SETS THE LOOP)");
+        {
+            auto lr = area.removeFromTop (22);
+            label (lr, "PATTERN   (LENGTH = STEPS PER BAR)");
+            copyBtn.setBounds (lr.removeFromRight (84).reduced (0, 1));
+            lr.removeFromRight (10);
+            for (int b = kMaxBars - 1; b >= 0; --b)
+                barBtns[(size_t) b].setBounds (lr.removeFromRight (30).reduced (2, 1));
+        }
         {
             const int gap = 14;
             const int cw  = (area.getWidth() - 3 * gap) / kNumSteps;
@@ -728,7 +750,8 @@ public:
     {
         PageBase::paint (g);
 
-        const int shownStep = proc.engine.getUiStep();
+        const int viewBar = proc.getViewBar();
+        const int shownStep = proc.engine.getUiBar() == viewBar ? proc.engine.getUiStep() : -1;      // the playing step only lights in its own bar
         const int len = juce::roundToInt (proc.getParam (SEQ_LENGTH));
 
         for (int i = 0; i < kNumSteps; ++i)
@@ -750,7 +773,7 @@ public:
             }
             else
             {
-                g.setColour (proc.pattern.steps[(size_t) i].gate.load() ? TE::ink : TE::line);
+                g.setColour (proc.pattern.steps[(size_t) (viewBar * kNumSteps + i)].gate.load() ? TE::ink : TE::line);
                 g.fillEllipse (c.x - d * 0.5f, c.y - d * 0.5f, d, d);
             }
         }
@@ -758,6 +781,9 @@ public:
 
     void refresh() override
     {
+        const int nb = proc.getBars();
+        if (proc.getViewBar() >= nb) proc.setViewBar (nb - 1);
+        updateBarButtons();
         syncFromPattern();      // picks up generator results, evolve and state loaded by the host
         repaint();
     }
@@ -813,7 +839,24 @@ private:
         s.slide  = c.slide.getToggleState();
         s.tie    = c.tie.getToggleState();
         s.cut    = juce::roundToInt (c.lock.getValue());
-        proc.pattern.set (i, s);
+        const int bar = proc.getViewBar();
+        proc.pushUndo (3000 + bar * kNumSteps + i);            // dragging one step's slider is a single undo step
+        proc.editStep (bar, i, s);
+    }
+
+    void updateBarButtons()
+    {
+        const int nb = proc.getBars(), cur = proc.getViewBar();
+        for (int b = 0; b < kMaxBars; ++b)
+        {
+            auto& t = barBtns[(size_t) b];
+            t.setVisible (b < nb && nb > 1);
+            t.setToggleState (b == cur, juce::dontSendNotification);
+            t.setColour (juce::TextButton::buttonColourId, b == cur ? TE::ink : TE::key);
+            t.setColour (juce::TextButton::textColourOffId, b == cur ? TE::bg : TE::ink);
+        }
+        copyBtn.setVisible (nb > 1);
+        copyBtn.setButtonText ("COPY TO ALL");
     }
 
     void syncFromPattern()
@@ -822,7 +865,7 @@ private:
         for (int i = 0; i < kNumSteps; ++i)
         {
             auto& c = columns[(size_t) i];
-            const auto s = proc.pattern.get (i);
+            const auto s = proc.pattern.get (proc.getViewBar() * kNumSteps + i);
 
             if (! c.offset.isMouseButtonDown()) c.offset.setValue ((double) s.offset, juce::dontSendNotification);
             if (! c.lock.isMouseButtonDown())   c.lock.setValue ((double) s.cut, juce::dontSendNotification);
@@ -836,9 +879,10 @@ private:
     }
 
     ToggleWidget *seqOn = nullptr, *latch = nullptr, *retrig = nullptr;
-    ChoiceWidget *rate = nullptr, *mode = nullptr, *scale = nullptr, *range = nullptr;
+    ChoiceWidget *rate = nullptr, *bars = nullptr, *mode = nullptr, *scale = nullptr, *range = nullptr;
     KnobWidget *length, *swing, *gate, *evolve, *hits, *rot, *density, *accents, *slides, *locks;
-    juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" };
+    juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" }, copyBtn { "COPY TO ALL" };
+    std::array<juce::TextButton, kMaxBars> barBtns;
 
     std::array<StepColumn, kNumSteps> columns;
     std::array<juce::Rectangle<int>, kNumSteps> ledBounds;

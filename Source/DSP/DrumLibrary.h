@@ -841,6 +841,24 @@ inline std::string drumSampleGroup (int i)
     return p == std::string::npos ? std::string() : c.substr (p + 1);
 }
 
+// pitch of a kick: the note its body settles on (the recipe's end frequency), as a MIDI number, or -1 for sounds that are not kicks
+inline float drumSampleMidi (int i)
+{
+    const auto& r = kDrumRecipes[std::clamp (i, 0, kNumDrumSamples - 1)];
+    if ((r.kind != DK_KICK && r.kind != DK_KICK2) || r.b <= 1.0f) return -1.0f;
+    return 69.0f + 12.0f * std::log2 (r.b / 440.0f);
+}
+// "D#2" for a MIDI note (C3 = 60, like Logic); empty for a negative number
+inline std::string drumKeyName (float midi)
+{
+    if (midi < 0.0f) return {};
+    static const char* const names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int n = (int) std::lround (midi);
+    return std::string (names[((n % 12) + 12) % 12]) + std::to_string (n / 12 - 2);
+}
+// the key of a sound with no pitch change, e.g. "D#2", or empty
+inline std::string drumSampleKey (int i) { return drumKeyName (drumSampleMidi (i)); }
+
 // index of a library sound by name, or -1
 inline int drumSampleIndex (const char* name)
 {

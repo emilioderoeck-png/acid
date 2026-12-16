@@ -151,7 +151,11 @@ public:
 
     ThemePanel()
     {
+#if ACID_HEARTBREAK
+        setSize (588, 480);                                      // room for the neon row
+#else
         setSize (588, 424);
+#endif
 
         for (auto* w : { &bodyWheel, &inkWheel })
             addAndMakeVisible (*w);
@@ -168,7 +172,13 @@ public:
         setupHex (inkHex,  inkWheel,  TE::indigo);
 
         swapBtn.onClick  = [this] { applyPair (inkWheel.getColour(), bodyWheel.getColour()); };
-        resetBtn.onClick = [this] { applyPair (TE::defaultBody, TE::defaultInk); };
+        resetBtn.onClick = [this]
+        {
+#if ACID_HEARTBREAK
+            TE::setNeon (TE::defaultNeon);
+#endif
+            applyPair (TE::defaultBody, TE::defaultInk);
+        };
         doneBtn.onClick  = [this] { if (onClose) onClose(); };
         for (auto* b : { &swapBtn, &resetBtn, &doneBtn })
             addAndMakeVisible (*b);
@@ -191,6 +201,12 @@ public:
         r.removeFromTop (8);
         pairsArea = r.removeFromTop (74);
         r.removeFromTop (8);
+#if ACID_HEARTBREAK
+        neonArea = r.removeFromTop (48);
+        r.removeFromTop (8);
+        for (int i = 0; i < (int) kNeons.size(); ++i)
+            neonTiles[(size_t) i] = juce::Rectangle<int> (neonArea.getX() + i * 44, neonArea.getY() + 18, 30, 26);
+#endif
         auto buttons = r.removeFromTop (28);
         doneBtn.setBounds (buttons.removeFromRight (96));
         buttons.removeFromRight (8);
@@ -223,6 +239,25 @@ public:
         auto pairsTitle = pairsArea.withHeight (14);
         g.drawText ("OR START FROM A PAIR", pairsTitle, juce::Justification::centredLeft, false);
 
+#if ACID_HEARTBREAK
+        g.setColour (TE::grey);
+        g.setFont (TE::mono (11.0f, true));
+        g.drawText ("NEON ACCENT  (DISPLAYS, KNOB POINTERS, VELOCITY BARS)", neonArea.withHeight (14), juce::Justification::centredLeft, false);
+        for (int i = 0; i < (int) kNeons.size(); ++i)
+        {
+            const auto t = neonTiles[(size_t) i].toFloat();
+            g.setColour (TE::panel);                                      // shown on a dark tile, like it appears in the plugin
+            g.fillRoundedRectangle (t, 4.0f);
+            g.setColour (juce::Colour (kNeons[(size_t) i]));
+            g.fillRoundedRectangle (t.reduced (7.0f, 8.0f), 2.0f);
+            if (juce::Colour (kNeons[(size_t) i]) == TE::neon)
+            {
+                g.setColour (TE::ink);
+                g.drawRoundedRectangle (t.expanded (2.0f), 5.0f, 1.8f);
+            }
+        }
+#endif
+
         // pairs: a tile in the body colour with the ink colour as a stripe, and its name
         for (int i = 0; i < (int) kPairs.size(); ++i)
         {
@@ -243,6 +278,16 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
+#if ACID_HEARTBREAK
+        for (int i = 0; i < (int) kNeons.size(); ++i)
+            if (neonTiles[(size_t) i].expanded (3).contains (e.getPosition()))
+            {
+                TE::setNeon (juce::Colour (kNeons[(size_t) i]));
+                push (true);                                              // saves and repaints like any colour change
+                repaint();
+                return;
+            }
+#endif
         for (int i = 0; i < (int) kPairs.size(); ++i)
             if (tiles[(size_t) i].expanded (2).contains (e.getPosition()))
                 applyPair (juce::Colour (kPairs[(size_t) i].body), juce::Colour (kPairs[(size_t) i].ink));
@@ -272,6 +317,12 @@ private:
         { "SIGNAL",  0xffe0301e, 0xfffff1d6 },
         { "NIGHT",   0xff121212, 0xffff653f },
         { "LILAC",   0xffc9b6ff, 0xff2a1068 } } };
+
+#if ACID_HEARTBREAK
+    static inline const std::array<juce::uint32, 8> kNeons { { 0xffc6ff00, 0xff00f0ff, 0xffff2bd6, 0xffffe600, 0xff2bff9a, 0xfff4f4f4, 0xffff3b30, 0xff4d8bff } };
+    std::array<juce::Rectangle<int>, 8> neonTiles {};
+    juce::Rectangle<int> neonArea;
+#endif
 
     static juce::String hexOf (juce::Colour c) { return "#" + c.toDisplayString (false).toUpperCase(); }
 

@@ -28,7 +28,8 @@ public:
         bool   on        = false;
         bool   latch     = false;   // keep playing after the key is released
         bool   retrigger = true;    // a new root note restarts the pattern from step 1
-        int    length    = kNumSteps;
+        int    length    = kNumSteps;   // steps in one bar
+        int    bars      = 1;           // the loop is length x bars steps long
         double stepLenQ  = 0.25;    // step length in quarter notes (0.25 = 1/16)
         double swing     = 0.0;     // 0..0.5, delays every second step
         double gateLen   = 0.6;     // fraction of the step the gate stays open
@@ -68,6 +69,7 @@ public:
         const bool wasOn = seq.on;
         seq = seqp;
         seq.length   = std::clamp (seq.length, 1, kNumSteps);
+        seq.bars     = std::clamp (seq.bars, 1, kMaxBars);
         seq.swing    = std::clamp (seq.swing, 0.0, 0.5);
         seq.gateLen  = std::clamp (seq.gateLen, 0.05, 1.0);
         seq.stepLenQ = std::max (seq.stepLenQ, 1.0e-3);
@@ -246,6 +248,7 @@ public:
     }
 
     int   getUiStep() const { return uiStep.load(); }
+    int   getUiBar() const  { return uiBar.load(); }
     float getUiLfoPhase (int i) const { return i == 0 ? uiLfoPhase0.load() : uiLfoPhase1.load(); }
     float getUiAmpEnv() const { return uiAmpEnv.load(); }
     float getUiFilterEnv() const { return uiFiltEnv.load(); }
@@ -311,22 +314,28 @@ private:
     void onStep (long long abs, double start, double len)
     {
         const long long rel = abs - patternStartAbs;
-        const int idx = (int) (((rel % seq.length) + seq.length) % seq.length);
+        const int total = seq.length * seq.bars;
+        const int pos = (int) (((rel % total) + total) % total);      // where we are in the whole loop
+        const int bar = pos / seq.length;
+        const int idx = pos % seq.length;                               // the step inside its bar
         uiStep.store (idx);
+        uiBar.store (bar);
 
-        // EVOLVE: at the start of a cycle the pattern may quietly mutate itself
-        if (idx == 0 && seq.evolve > 0.0f)
+        // EVOLVE: at the start of a cycle one of the bars may quietly mutate itself
+        if (pos == 0 && seq.evolve > 0.0f)
         {
             std::uniform_real_distribution<float> u (0.0f, 1.0f);
             if (u (evolveRng) < seq.evolve)
             {
-                auto p = pattern->snapshot();
+                const int target = seq.bars > 1 ? (int) (evolveRng() % (unsigned) seq.bars) : 0;
+                auto p = pattern->snapshot (target);
                 mutatePattern (evolveRng, p, gen, 1, 2);
-                pattern->assign (p);
+                pattern->assign (p, target);
+                pattern->mirror (target, seq.bars);
             }
         }
 
-        const Step st = pattern->get (idx);
+        const Step st = pattern->get (bar * kNumSteps + idx);
         stepCutT = (float) st.cut * 0.25f;     // quarter-octave units
 
         if (! st.gate)
@@ -349,7 +358,8 @@ private:
             gateOpen = true;
         }
 
-        const Step next = pattern->get ((idx + 1) % seq.length);
+        const int nextPos = (pos + 1) % total;
+        const Step next = pattern->get ((nextPos / seq.length) * kNumSteps + nextPos % seq.length);
         const bool nextTies = next.gate && next.tie;
 
         holdThrough  = st.slide || nextTies;
@@ -425,6 +435,7 @@ private:
     std::mt19937 evolveRng { 12345u };
 
     std::atomic<int>   uiStep { -1 };
+    std::atomic<int>   uiBar  { 0 };
     std::atomic<float> uiLfoPhase0 { 0.0f };
     std::atomic<float> uiLfoPhase1 { 0.0f };
     std::atomic<float> uiAmpEnv { 0.0f };
