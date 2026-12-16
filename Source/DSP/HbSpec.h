@@ -43,12 +43,12 @@ enum P : int
     DR_ON, DR_FREE,
     // ---- globals
     RAND_AMT,
-    MACRO1, MACRO2,
+    MACRO1, MACRO2, MACRO3, MACRO4,
     P_COUNT
 };
 
 constexpr int kNumMatrixSlots = 16;
-constexpr int kNumMacros = 2;
+constexpr int kNumMacros = 4;
 constexpr int kFxStride = FX2_TYPE - FX1_TYPE;      // 5 parameters per slot
 constexpr int kPadStride = PAD2_SMP - PAD1_SMP;     // 9 parameters per pad
 constexpr int kSoundEnd = DR_RATE;   // params [0, kSoundEnd) are "the kit": morph + randomiser act on these
@@ -93,7 +93,7 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 6 }, { "LFO", 4 }, { "FX", 22 },
     "PAD6 LVL|PAD6 PIT|PAD6 DEC|PAD6 TONE|PAD6 DRV|PAD6 PAN|" \
     "PAD7 LVL|PAD7 PIT|PAD7 DEC|PAD7 TONE|PAD7 DRV|PAD7 PAN|" \
     "PAD8 LVL|PAD8 PIT|PAD8 DEC|PAD8 TONE|PAD8 DRV|PAD8 PAN"
-#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|" ACID_MAP_NAMES
+#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
 // the sound each pad starts with (looked up by name; the offline test checks they exist)
@@ -290,6 +290,8 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (RAND_AMT, "randamt", "Randomise Amount", 0.0f, 1.0f, 1.0f, 1.0f, "pct"),
     fl (MACRO1,   "macro1",  "Macro 1",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO2,   "macro2",  "Macro 2",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
 };
 
 #undef ACID_LFO_DESTS

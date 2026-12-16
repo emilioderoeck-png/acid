@@ -43,12 +43,12 @@ enum P : int
     GEN_MODE, GEN_HITS, GEN_ROT, GEN_DENSITY, GEN_ACCENT, GEN_SLIDE, GEN_LOCKS, GEN_SCALE, GEN_RANGE,
     // ---- globals
     RAND_AMT,
-    MACRO1, MACRO2,    // global performance knobs: not part of a scene or a preset
+    MACRO1, MACRO2, MACRO3, MACRO4,    // global performance knobs: not part of a scene or a preset
     P_COUNT
 };
 
 constexpr int kNumMatrixSlots = 16;
-constexpr int kNumMacros = 2;
+constexpr int kNumMacros = 4;
 constexpr int kFxStride = FX2_TYPE - FX1_TYPE;      // 5 parameters per slot
 constexpr int kSoundEnd = SEQ_ON;    // params [0, kSoundEnd) are "the sound": morph + randomiser act on these
 constexpr int kSeqEnd   = GEN_MODE;  // params [0, kSeqEnd) are stored in factory presets
@@ -83,7 +83,7 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC",
     "L1 RATE|L1 DEPTH|L2 RATE|L2 DEPTH|" \
     "DRIVE|DIST MIX|DLY MIX|DLY FB|DLY TONE|" \
     "FX1 MIX|FX1 P1|FX1 P2|FX1 P3|FX2 MIX|FX2 P1|FX2 P2|FX2 P3|FX3 MIX|FX3 P1|FX3 P2|FX3 P3|FX4 MIX|FX4 P1|FX4 P2|FX4 P3"
-#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|" ACID_MAP_NAMES
+#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
 inline const ParamSpec kSpecs[P_COUNT] = {
@@ -169,7 +169,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     ch (L2_DEST,  "l2dest",  "LFO2 Dest",  ACID_LFO_DESTS, 0),
     // ---- distortion
     ch (D_TYPE,   "dtype",   "Distortion Type", "OFF|SOFT|HARD|FOLD|TUBE|CRUSH", 1),
-    fl (D_DRIVE,  "ddrive",  "Distortion Drive", 0.0f, 1.0f, 0.35f, 1.0f, "pct"),
+    fl (D_DRIVE,  "ddrive",  "Distortion Drive", 0.0f, 1.0f, 0.12f, 1.0f, "pct"),
     fl (D_MIX,    "dmix",    "Distortion Mix",   0.0f, 1.0f, 1.0f,  1.0f, "pct"),
     // ---- delay
     fl (DLY_MIX,  "dlymix",  "Delay Mix",  0.0f, 1.0f, 0.0f, 1.0f, "pct"),
@@ -270,6 +270,8 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (RAND_AMT, "randamt", "Randomise Amount", 0.0f, 1.0f, 1.0f, 1.0f, "pct"),
     fl (MACRO1,   "macro1",  "Macro 1",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO2,   "macro2",  "Macro 2",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
 };
 
 #undef ACID_LFO_DESTS

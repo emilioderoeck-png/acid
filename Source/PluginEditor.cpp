@@ -231,7 +231,7 @@ void AcidSynthAudioProcessorEditor::resized()
     lines.push_back (area.removeFromTop (1));
     area.removeFromTop (8);
 
-    // ---- macro strip: two macros on the left, a hint on the right
+    // ---- macro strip: four macros on the left, a hint on the right
     stripArea = area.removeFromTop (100);
     {
         auto m = stripArea.withTrimmedLeft (4);
@@ -349,7 +349,7 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (TE::grey);
         g.setFont (TE::mono (10.0f, true));
         auto h = macroHint;
-        g.drawText ("MACRO 1 IS THE CUTOFF IN EVERY PRESET. DOUBLE-CLICK A MACRO'S NAME TO RENAME IT.", h.removeFromTop (30).withTrimmedTop (14), juce::Justification::centredLeft, false);
-        g.drawText ("CONNECT A MACRO TO ANYTHING ON THE MOD PAGE: THE PRESET'S OWN CONNECTIONS STAY WHERE THEY ARE.", h.removeFromTop (16), juce::Justification::centredLeft, false);
+        g.drawText ("PRESETS SET UP MACROS 1 AND 2. MACROS 3 AND 4 ARE ALWAYS YOURS. DOUBLE-CLICK A NAME TO RENAME IT.", h.removeFromTop (30).withTrimmedTop (14), juce::Justification::centredLeft, false);
+        g.drawText ("CONNECT ANY MACRO TO ANYTHING ON THE MOD PAGE: IT USES A FREE SLOT AND NEVER TOUCHES THE PRESET'S.", h.removeFromTop (16), juce::Justification::centredLeft, false);
     }
 }

@@ -231,7 +231,7 @@ int main()
             if (! k.hasDrums) ++noDrums;
             int connected[kNumMacros] = {};
             for (const auto& v : k.values) if (v.idx >= MX1_SRC && v.idx < MX1_SRC + 3 * kNumMatrixSlots && (v.idx - MX1_SRC) % 3 == 0) { const int s2 = (int) v.value; if (s2 >= 1 && s2 <= kNumMacros) connected[s2 - 1]++; }
-            for (int i = 0; i < kNumMacros; ++i) if (k.macroName[i].empty() || connected[i] == 0) { ++noMacros; break; }
+            for (int i = 0; i < 2; ++i) if (k.macroName[i].empty() || connected[i] == 0) { ++noMacros; break; }
         }
         CHECK (noMacros == 0 && noDrums == 0, "every kit has a drum pattern and two named, connected macros (%d without)", noMacros);
         bool loud = true; int tried = 0;
@@ -260,7 +260,7 @@ int main()
         for (size_t idx = 1; idx < kits.size(); ++idx)
         {
             const auto& k = kits[idx];
-            for (int m = 0; m < kNumMacros; ++m)
+            for (int m = 0; m < 2; ++m)
             {
                 std::vector<float> out[2];
                 for (int hi = 0; hi < 2; ++hi)

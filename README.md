@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.7.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.8.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,12 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.8.0
+
+- **New ACIDsquared presets: 385 sounds** in 11 categories (ACID, BASS, LEAD, PAD, AMBIENT, PLUCK, KEYS, STAB, SEQ, PERC, FX), rebuilt around the wavetable library and the 16-slot matrix. Every sound moves: LFOs on the cutoff or the wave warp, filter envelopes, slow envelopes, detuned unison, modulated effects, and evolving sequences in the SEQ and AMBIENT sets. Distortion is much gentler (the factory sounds use a small fraction of the old drive; the default drive is lower too). Loudness is balanced across the bank. The bank is written by `tools/gen_presets.py` and balanced by `tools/calibrate.py`.
+- **Four macros again**: presets set up macros 1 and 2 (macro 1 is the CUTOFF in the factory presets, but that is only a preset choice) and leave macros 3 and 4 free, so you can connect your own without touching the preset's.
+- **Wave arrows**: each oscillator has `<` `>` buttons to step through the whole wave list and a RND button for a random wave.
 
 ## What changed in 0.7.0
 

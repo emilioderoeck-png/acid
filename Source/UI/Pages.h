@@ -85,6 +85,30 @@ public:
             semi[k]  = knob (b + (O1_SEMI - O1_WAVE),  "SEMI", true);
             fine[k]  = knob (b + (O1_FINE - O1_WAVE),  "FINE", true);
             pw[k]    = knob (b + (O1_PW - O1_WAVE),    "PW/WARP");
+
+            // step through the wave list: previous / next (wrapping around), and a random wave
+            const int idx = b;
+            auto step = [this, idx] (int d)
+            {
+                const int n = (int) juce::StringArray::fromTokens (kSpecs[idx].choices, "|", "").size();
+                const int cur = juce::roundToInt (proc.getParam (idx));
+                proc.beginGesture (idx);
+                proc.setParam (idx, (float) (((cur + d) % n + n) % n));
+                proc.endGesture (idx);
+            };
+            auto& prev = arrows[(size_t) k * 3];  auto& next = arrows[(size_t) k * 3 + 1];  auto& rnd = arrows[(size_t) k * 3 + 2];
+            prev.setButtonText ("<");  next.setButtonText (">");  rnd.setButtonText ("RND");
+            prev.setTooltip ("Previous wave");  next.setTooltip ("Next wave");  rnd.setTooltip ("A random wave from the library");
+            prev.onClick = [step] { step (-1); };
+            next.onClick = [step] { step (1); };
+            rnd.onClick  = [this, idx]
+            {
+                const int n = (int) juce::StringArray::fromTokens (kSpecs[idx].choices, "|", "").size();
+                proc.beginGesture (idx);
+                proc.setParam (idx, (float) juce::Random::getSystemRandom().nextInt (n));
+                proc.endGesture (idx);
+            };
+            for (int j = 0; j < 3; ++j) addAndMakeVisible (arrows[(size_t) k * 3 + (size_t) j]);
         }
 
         // sampler: a built-in sound or your own file, played at pitch from the keyboard or the sequencer
@@ -142,7 +166,16 @@ public:
         {
             auto row = left.removeFromTop (rowH);
             label (row.removeFromTop (16), "OSCILLATOR " + juce::String (k + 1));
-            wave[k]->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
+            {
+                auto col = row.removeFromLeft (kKnobW);
+                wave[k]->setBounds (col.withHeight (40).translated (0, 16));
+                auto ar = col.withTrimmedTop (60).withHeight (22).withTrimmedLeft (4).withTrimmedRight (2);
+                arrows[(size_t) k * 3].setBounds (ar.removeFromLeft (24));
+                ar.removeFromLeft (2);
+                arrows[(size_t) k * 3 + 1].setBounds (ar.removeFromLeft (24));
+                ar.removeFromLeft (2);
+                arrows[(size_t) k * 3 + 2].setBounds (ar);
+            }
             for (auto* c : { level[k], oct[k], semi[k], fine[k], pw[k] })
                 c->setBounds (row.removeFromLeft (kKnobW));
             left.removeFromTop (2);
@@ -248,6 +281,7 @@ private:
     }
 
     std::array<ChoiceWidget*, 3> wave {};
+    std::array<juce::TextButton, 9> arrows;     // per oscillator: previous, next, random wave
     std::array<KnobWidget*, 3> level {}, oct {}, semi {}, fine {}, pw {};
     MenuParamButton* smpSound = nullptr;
     KnobWidget *smpLevel = nullptr, *smpRoot = nullptr, *smpSemi = nullptr, *smpFine = nullptr, *smpStart = nullptr;

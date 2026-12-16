@@ -692,7 +692,7 @@ int main (int argc, char** argv)
         {
             if (p.category == "INIT") continue;
             float v[P_COUNT]; presetToValues (p, v);
-            for (int m = 0; m < kNumMacros; ++m)
+            for (int m = 0; m < 2; ++m)          // presets set up macros 1 and 2; 3 and 4 stay free for the user
             {
                 if (p.macroName[m].empty()) { ++unnamed; std::printf ("  macro %d of %s/%s has no name\n", m + 1, p.category.c_str(), p.name.c_str()); }
                 bool used = false;
