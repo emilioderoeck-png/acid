@@ -131,7 +131,7 @@ namespace MidiExport
         for (int p = 0; p < kNumPads; ++p)
         {
             const int len = std::max (1, proc.drumPattern.length (p));
-            const int note = 36 + p   // C1 .. G1, the keys the plugin plays;
+            const int note = 36 + p;   // C1 .. G1, the keys the plugin plays
             for (int n = 0; n < total; ++n)
             {
                 const int v = proc.drumPattern.get (p, n % len);

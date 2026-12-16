@@ -353,4 +353,3 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText ("CONNECT A MACRO TO ANYTHING ON THE MOD PAGE: THE PRESET'S OWN CONNECTIONS STAY WHERE THEY ARE.", h.removeFromTop (16), juce::Justification::centredLeft, false);
     }
 }
-}
