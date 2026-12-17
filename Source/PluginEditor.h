@@ -11,6 +11,7 @@
  #include "UI/Monsters.h"
  #include "UI/Giants.h"
  #include "UI/Cables.h"
+ #include "UI/Assistant.h"
 #endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -76,6 +77,10 @@ private:
     Monsters::MonsterStage stage;                               // the monster that walks, idles and dances in the macro strip
     Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and OUROBOROS swim about behind the whole window
     void updateCableObstacles();
+    void setupAssistant();
+    void syncAssistant (bool instant);
+    std::vector<Assistant::Target> collectAssistantTargets();
+    Assistant::Layer assistant;                                 // ASSISTANT mode: the character climbs out and plays with the controls
     Cables::CableField cables;                                  // the small characters: patch cables that light up with the notes
     int giantTick = 0, logoTick = 0;
     Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse

@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.17.2`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.18.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,13 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.18.0 (ACIDsquared only): ASSISTANT mode
+
+- New switch in the character picker (THEME): `ASSISTANT: ON`. The character of the chosen theme punches through the glass of its stage, climbs out and walks about the synth. It turns knobs, stomps on buttons and sliders, switches pages and dances to the notes. It is not available for the three titans.
+- It moves the real parameters, with host gestures, so the knobs, the sound and Logic follow. It stays out of your way: if you grab a control it stops and steps aside.
+- It never touches anything that changes the pitch (octave, semitone, fine, tuning, pitch envelope, a matrix slot or macro routed into pitch, the pitch LFO), the output level, the chord switch, the sequencer or the generator.
+- Switching it off (or closing the window) puts every knob it turned back, then it walks home and the glass grows back. A knob you or a preset changed in the meantime is left alone.
 
 ## What changed in 0.17.2 (ACIDsquared only)
 

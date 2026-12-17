@@ -47,7 +47,10 @@ public:
         addAndMakeVisible (caption);
 
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
+        param = paramIndex;
     }
+
+    int getParamIndex() const { return param; }
 
     void resized() override
     {
@@ -77,6 +80,7 @@ public:
 private:
     ElectricSlider slider;
     juce::Label caption;
+    int param = -1;
     std::function<void (const juce::String&)> renameCallback;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
@@ -94,12 +98,15 @@ public:
         slider.setPopupDisplayEnabled (true, true, nullptr);
         addAndMakeVisible (slider);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
+        param = paramIndex;
     }
 
+    int getParamIndex() const { return param; }
     void resized() override { slider.setBounds (getLocalBounds()); }
 
 private:
     ElectricSlider slider;
+    int param = -1;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
@@ -162,12 +169,15 @@ public:
         slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, textWidth, 18);
         addAndMakeVisible (slider);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
+        param = paramIndex;
     }
 
+    int getParamIndex() const { return param; }
     void resized() override { slider.setBounds (getLocalBounds()); }
 
 private:
     juce::Slider slider;
+    int param = -1;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
@@ -309,11 +319,14 @@ public:
         button.getProperties().set ("ink", ink);
         addAndMakeVisible (button);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, kSpecs[paramIndex].id, button);
+        param = paramIndex;
     }
 
+    int getParamIndex() const { return param; }
     void resized() override { button.setBounds (getLocalBounds()); }
 
 private:
     juce::ToggleButton button;
+    int param = -1;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };

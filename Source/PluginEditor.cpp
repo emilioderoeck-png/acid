@@ -80,6 +80,8 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     giants.setTheme (TE::monster);
     cables.setTheme (TE::monster);
     giants.setBackground (TE::background);
+    setupAssistant();
+    addAndMakeVisible (assistant);                  // over the controls, under the critters
     flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
     addAndMakeVisible (flyer);
     flyer.setVisible (TE::flyer);
@@ -88,12 +90,18 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     setResizable (false, false);
     setSize (980, 740);
     showPage (0);
+#if ! ACID_HEARTBREAK
+    syncAssistant (true);                           // (the window was closed and reopened with ASSISTANT on: it is already out)
+#endif
     startTimerHz (30);
 }
 
 AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
 {
     stopTimer();
+#if ! ACID_HEARTBREAK
+    assistant.restoreNow();                         // the knobs it turned go back
+#endif
     themeOverlay.reset();
     setLookAndFeel (nullptr);
 }
@@ -106,10 +114,79 @@ void AcidSynthAudioProcessorEditor::showPage (int index)
     pages[(size_t) index]->refresh();
 #if ! ACID_HEARTBREAK
     updateCableObstacles();
+    assistant.pageChanged();
 #endif
 }
 
 #if ! ACID_HEARTBREAK
+// ASSISTANT: the hooks that let the character find the controls and move them through the parameters
+void AcidSynthAudioProcessorEditor::setupAssistant()
+{
+    assistant.getNorm = [this] (int i) { auto* p = proc.apvts.getParameter (kSpecs[i].id); return p != nullptr ? p->getValue() : 0.0f; };
+    assistant.getReal = [this] (int i) { return proc.getParam (i); };
+    assistant.setNorm = [this] (int i, float v)
+    {
+        if (auto* p = proc.apvts.getParameter (kSpecs[i].id)) p->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, v));
+    };
+    assistant.gesture = [this] (int i, bool begin) { if (begin) proc.beginGesture (i); else proc.endGesture (i); };
+    assistant.textOf = [this] (int i, float v)
+    {
+        auto* p = proc.apvts.getParameter (kSpecs[i].id);
+        return juce::String (kSpecs[i].name).toUpperCase() + "  " + (p != nullptr ? p->getText (v, 14) : juce::String());
+    };
+    assistant.clickTab = [this] (int i)
+    {
+        if (i < 0 || i >= kNumPages) return;
+        tabs[(size_t) i].setToggleState (true, juce::dontSendNotification);
+        showPage (i);
+    };
+    assistant.onAway = [this] (bool away) { stage.setAway (away); };
+    assistant.onPlace = [this] (float x, int face) { stage.placeMonster (x, face); };
+    assistant.monsterX = [this] { return stage.getMonsterX(); };
+    assistant.monsterFacing = [this] { return stage.getMonsterFacing(); };
+    assistant.findTargets = [this] { return collectAssistantTargets(); };
+    assistant.setTheme (TE::monster);
+}
+
+void AcidSynthAudioProcessorEditor::syncAssistant (bool instant)
+{
+    assistant.setWanted (TE::assistant && TE::monster < Monsters::kFirstGiant, instant);
+}
+
+// every knob, slider and button on the page that is showing (and the macros): where they are and where a hand goes
+std::vector<Assistant::Target> AcidSynthAudioProcessorEditor::collectAssistantTargets()
+{
+    std::vector<Assistant::Target> out;
+    const auto inside = getLocalBounds().reduced (30, 60);
+    auto add = [&] (juce::Rectangle<int> b, int param, int kind, juce::Point<int> aim)
+    {
+        if (param < 0 || b.getWidth() < 12 || b.getHeight() < 12 || ! inside.contains (aim)) return;
+        out.push_back ({ b, aim, param, kind });
+    };
+    auto consider = [&] (juce::Component* c, juce::Rectangle<int> b)
+    {
+        if (auto* k = dynamic_cast<KnobWidget*> (c))   { add (b, k->getParamIndex(), Assistant::kKnob, { b.getCentreX(), b.getY() + 14 + (b.getHeight() - 14 - 16) / 2 }); return true; }
+        if (auto* m = dynamic_cast<MiniKnob*> (c))     { add (b, m->getParamIndex(), Assistant::kKnob, b.getCentre()); return true; }
+        if (auto* t = dynamic_cast<ToggleWidget*> (c)) { add (b, t->getParamIndex(), Assistant::kToggle, b.getCentre()); return true; }
+        if (auto* r = dynamic_cast<BarWidget*> (c))    { add (b, r->getParamIndex(), Assistant::kBar, { b.getX() + juce::jmax (10, (b.getWidth() - 50) / 2), b.getCentreY() }); return true; }
+        return false;
+    };
+    for (auto& m : macros)
+        if (m != nullptr && m->isVisible()) consider (m.get(), m->getBounds());
+
+    std::function<void (juce::Component&)> walk = [&] (juce::Component& parent)
+    {
+        for (auto* c : parent.getChildren())
+        {
+            if (c == nullptr || ! c->isVisible()) continue;
+            const auto b = getLocalArea (&parent, c->getBounds());
+            if (! consider (c, b)) walk (*c);
+        }
+    };
+    walk (*pages[(size_t) currentPage]);
+    return out;
+}
+
 // the patch cables run in the gaps: tell them where the controls are (the header, macros, tabs, the stage and every
 // widget on the page that is showing)
 void AcidSynthAudioProcessorEditor::updateCableObstacles()
@@ -170,6 +247,7 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 
 #if ! ACID_HEARTBREAK
     stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm());
+    assistant.update (stage.getLevel(), stage.getHit());
     applyShake();
     if (giants.active())
     {
@@ -206,6 +284,7 @@ void AcidSynthAudioProcessorEditor::openTheme()
 #else
     themeOverlay = std::make_unique<Monsters::MonsterOverlay>();
     themeOverlay->onPick = [this] (int index) { applyMonster (index); };
+    themeOverlay->onAssistant = [this] (bool) { syncAssistant (false); };
     themeOverlay->onFlyer = [this] (bool on)
     {
         flyer.setVisible (on);
@@ -283,6 +362,8 @@ void AcidSynthAudioProcessorEditor::applyMonster (int index)
     TE::setMonster (index);
     laf.applyColours();
     stage.setTheme (TE::monster);
+    assistant.setTheme (TE::monster);
+    syncAssistant (false);
     giants.setTheme (TE::monster);
     cables.setTheme (TE::monster);
     giants.update (1.0f / 15.0f, 0.0f, 0.0f, proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
@@ -395,6 +476,14 @@ void AcidSynthAudioProcessorEditor::resized()
     stage.setBounds (macroHint.reduced (0, 2));
     flyer.setBounds (getLocalBounds());
     updateCableObstacles();
+    assistant.setBounds (getLocalBounds());
+    assistant.setStageRect (stage.getBounds());
+    {
+        std::vector<juce::Rectangle<int>> tr;
+        for (auto& t : tabs) tr.push_back (t.getBounds());
+        assistant.setTabRects (std::move (tr));
+    }
+    assistant.pageChanged();
 #endif
 
     if (themeOverlay != nullptr)

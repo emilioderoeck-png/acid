@@ -44,6 +44,7 @@ namespace TE
     inline bool flyer = true;          // the little winged eyeball that flies about (and runs from the mouse pointer)
     inline bool shake = true;          // the window rattles a little with the sound
     inline bool background = true;     // the background that lights up with the notes (off saves processor time)
+    inline bool assistant = false;     // ASSISTANT mode: the character climbs out of its stage and plays with the knobs (not saved)
 
     inline void setMonster (int index)
     {

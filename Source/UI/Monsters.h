@@ -792,6 +792,12 @@ namespace Monsters
         // 0..1: how hard the sound is hitting right now (the editor shakes its panels with it)
         float getShake() const { return shakeE; }
 
+        // ASSISTANT: the character has left the stage (the room stays), and it comes back to where it climbed in
+        void setAway (bool a) { away = a; repaint(); }
+        void placeMonster (float atX, int face) { x = atX; targetX = atX; facing = face >= 0 ? 1 : -1; walking = false; riding = false; idleTimer = 2.0f; }
+        float getMonsterX() const { return x; }
+        int getMonsterFacing() const { return facing; }
+
         // for the giants swimming behind the window: the output level (0..1) and how hard the latest hit was (0..1, dying away)
         float getLevel() const { return lvl; }
         float getHit() const { return std::exp (-hitAge * 6.0f) * hitStr; }
@@ -853,7 +859,7 @@ namespace Monsters
             }
 
             // the monster
-            if (img.isValid())
+            if (img.isValid() && ! away)
             {
                 const float s = hitStr;
                 float p = std::exp (-hitAge * 9.0f);
@@ -1147,6 +1153,7 @@ namespace Monsters
         }
 
         int theme = 0, glowStep = 0;
+        bool away = false;
         bool open = false, pose = false, started = false, walking = false, riding = false, drawnRiding = false;
         unsigned seed = 1, lastNotes = 0;
         int hitCount = 0, frame = 0, facing = 1;
@@ -1868,6 +1875,7 @@ namespace Monsters
     public:
         std::function<void (int)> onPick;
         std::function<void (bool)> onFlyer;
+        std::function<void (bool)> onAssistant;
         std::function<void()> onClose;
 
         MonsterOverlay()
@@ -1883,11 +1891,12 @@ namespace Monsters
             auto area = panelBounds.reduced (24, 20);
             area.removeFromTop (40);
             auto bottom = area.removeFromBottom (34);
-            const int btnW = 150, btnGap = 12, rowW = 3 * btnW + 2 * btnGap;
+            const int btnW = 132, btnGap = 10, assistW = Font::width ("ASSISTANT: OFF", 2) + 20, rowW = 3 * btnW + assistW + 3 * btnGap;
             const int bx = panelBounds.getCentreX() - rowW / 2;
             flyerBox = juce::Rectangle<int> (bx, bottom.getY() + 6, btnW, 24);
             shakeBox = flyerBox.translated (btnW + btnGap, 0);
             bgBox = shakeBox.translated (btnW + btnGap, 0);
+            assistBox = juce::Rectangle<int> (bgBox.getRight() + btnGap, bgBox.getY(), assistW, 24);
 
             const int gap = 18, tw = 176, th = 98, rowH = 16 + th + 14;
             const int x0 = panelBounds.getCentreX() - (3 * tw + 2 * gap) / 2;
@@ -1966,6 +1975,16 @@ namespace Monsters
             sw (flyerBox, "FLY: ON", "FLY: OFF", TE::flyer);
             sw (shakeBox, "SHAKE: ON", "SHAKE: OFF", TE::shake);
             sw (bgBox, "BG: ON", "BG: OFF", TE::background);
+            if (TE::monster >= kFirstGiant)
+            {
+                g.setColour (TE::key);                                                          // the titans are too big to climb out
+                g.fillRect (assistBox);
+                g.setColour (TE::grey);
+                g.drawRect (assistBox, 2);
+                Font::draw (g, "ASSISTANT: N/A", assistBox.getX() + 10, assistBox.getCentreY() - 7, 2, TE::grey);
+            }
+            else
+                sw (assistBox, "ASSISTANT: ON", "ASSISTANT: OFF", TE::assistant);
 
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
@@ -1986,6 +2005,16 @@ namespace Monsters
                 TE::shake = ! TE::shake;
                 if (onFlyer) onFlyer (TE::flyer);              // (saves the settings)
                 repaint();
+                return;
+            }
+            if (assistBox.contains (e.getPosition()))
+            {
+                if (TE::monster < kFirstGiant)
+                {
+                    TE::assistant = ! TE::assistant;
+                    if (onAssistant) onAssistant (TE::assistant);
+                    repaint();
+                }
                 return;
             }
             if (bgBox.contains (e.getPosition()))
@@ -2010,6 +2039,6 @@ namespace Monsters
         std::array<juce::Image, kCount> images;
         std::array<juce::Rectangle<int>, kCount> tiles {};
         std::array<juce::Rectangle<int>, 3> labels {};
-        juce::Rectangle<int> panelBounds, flyerBox, shakeBox, bgBox;
+        juce::Rectangle<int> panelBounds, flyerBox, shakeBox, bgBox, assistBox;
     };
 }
