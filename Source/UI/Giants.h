@@ -311,13 +311,17 @@ namespace Giants
     // Its body does not follow the music (the background does); it just swims.
     inline void megalodon (Canvas& c, const Pal& P, float t, float lvl, float hit)
     {
-        const float phase = t * 0.12f;
-        const float cx = (float) LW * 0.5f + (float) LW * 0.15f * std::sin (phase);
-        const float cy = (float) LH * 0.46f + (float) LH * 0.16f * std::sin (t * 0.19f + 1.0f);
-        float flip = std::tanh (3.2f * std::cos (phase));
-        flip = (flip < 0.0f ? -1.0f : 1.0f) * std::max (0.3f, std::fabs (flip));        // never squashed flat mid-turn                         // +1 facing right, -1 facing left, a quick squash between
+        // It swims right across the window and out of sight, turns round where nobody can see, and swims back
+        // the other way (at a different height, and at a different distance from you each time).
+        const float period = 20.0f;
+        const float pass = std::floor (t / period), u = t / period - pass;
+        const float dir = std::fmod (pass, 2.0f) < 1.0f ? 1.0f : -1.0f;                  // +1 swims left to right, -1 right to left
+        const float hsh = std::fabs (std::sin (pass * 12.9898f + 3.7f));
         const float s = depth (t, 2.2f, hit, lvl) * 1.3f;                                 // (a megalodon is big)
-        c.setZoom (s, { (float) LW * 0.5f + (cx - (float) LW * 0.5f) * 0.9f, (float) LH * 0.5f + (cy - (float) LH * 0.5f) * 0.9f }, flip);
+        const float R = (float) LW / (2.0f * s) + 135.0f;                                 // far enough that it is fully off-screen at either end
+        const float cx = (float) LW * 0.5f + (2.0f * u - 1.0f) * R;                       // (drawn facing right; the flip makes it face and travel left)
+        const float cy = (float) LH * (0.36f + 0.22f * hsh) + (float) LH * 0.06f * std::sin (t * 0.31f);
+        c.setZoom (s, { (float) LW * 0.5f, (float) LH * 0.5f }, dir);
 
         const u32 belly = 0xffcdb8ff, tooth = 0xfff4eeff, mouth = 0xff160a2c;
         const u32 glow = P.hi;
@@ -553,18 +557,24 @@ namespace Giants
 
         void note (const Monsters::Theme& th, int note, float vel)
         {
+            // where: the note name picks the column (C at the left edge, B at the right), the octave picks the row (low at
+            // the bottom, high at the top), so neighbouring notes land well apart and a run of notes sweeps over the window.
             const float p = std::min (1.0f, std::max (0.0f, ((float) note - 24.0f) / 72.0f));
+            const float pc = (float) (((note % 12) + 12) % 12) / 11.0f;
+            const float px = (float) LW * (0.04f + 0.92f * pc), py = (float) LH * (0.95f - 0.88f * p);
             const u32 col = mix (th.accent, th.neon, p);
+            vel = std::min (1.0f, std::max (0.0f, vel));
             Ripple r;
-            r.x = p * (float) LW; r.y = (float) LH * (0.98f - 0.92f * p);
-            r.r = 4.0f; r.speed = 150.0f * (1.15f - p); r.life = 0.9f + (1.0f - p) * 0.9f; r.age = 0.0f;
-            r.thick = 2.0f + vel * 5.0f + (1.0f - p) * 2.0f; r.bright = 0.45f + 0.55f * vel; r.col = col;
+            r.x = px; r.y = py; r.r = 3.0f;
+            r.speed = 45.0f + 330.0f * vel * vel;                                        // velocity: how fast the blast goes
+            r.life = 0.55f + (1.0f - p) * 0.5f + 0.5f * (1.0f - vel); r.age = 0.0f;
+            r.thick = 2.0f + vel * 3.0f + (1.0f - p) * 3.0f; r.bright = 0.5f + 0.5f * vel; r.col = col;
             ripples.push_back (r);
             Beam b;
-            b.x = p * (float) LW; b.w = 7.0f + (1.0f - p) * 22.0f; b.life = 0.7f + (1.0f - p) * 0.5f; b.age = 0.0f; b.bright = 0.4f + 0.6f * vel; b.col = col;
+            b.x = px; b.w = 6.0f + (1.0f - p) * 20.0f; b.life = 0.35f + 0.5f * (1.0f - vel) + (1.0f - p) * 0.3f; b.age = 0.0f; b.bright = 0.45f + 0.55f * vel; b.col = col;
             beams.push_back (b);
             washCol = col;
-            if (ripples.size() > 10) ripples.erase (ripples.begin());
+            if (ripples.size() > 14) ripples.erase (ripples.begin());
             if (beams.size() > 10) beams.erase (beams.begin());
         }
 
