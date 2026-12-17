@@ -101,10 +101,15 @@ public:
             }
             else if (numHeld > 0)
             {
-                voice.noteOn (held[(size_t) (numHeld - 1)], false, false);
+                fire (held[(size_t) (numHeld - 1)], false, false);
             }
         }
     }
+
+    // what the window shows: how many notes have sounded (keyboard or sequencer), the last pitch and how hard it was played
+    std::atomic<unsigned> uiTriggers { 0 };
+    std::atomic<int> uiNote { 60 };
+    std::atomic<float> uiVel { 0.7f };
 
     void noteOn (int note, int velocity)
     {
@@ -114,7 +119,7 @@ public:
 
         if (! seq.on)
         {
-            voice.noteOn (note, velocity >= 100, otherKeyHeld);   // legato = slide
+            fire (note, velocity >= 100, otherKeyHeld, (float) velocity / 127.0f);   // legato = slide
             return;
         }
 
@@ -130,7 +135,7 @@ public:
         if (! seq.on)
         {
             if (numHeld == 0) voice.noteOff();
-            else              voice.noteOn (held[(size_t) (numHeld - 1)], false, true);
+            else              fire (held[(size_t) (numHeld - 1)], false, true);
             return;
         }
 
@@ -311,6 +316,14 @@ private:
         uiStep.store (-1);
     }
 
+    void fire (int note, bool accent, bool legato, float vel = -1.0f)
+    {
+        voice.noteOn (note, accent, legato);
+        uiNote.store (note);
+        uiVel.store (vel >= 0.0f ? vel : (accent ? 1.0f : 0.62f));
+        uiTriggers.fetch_add (1u);
+    }
+
     void onStep (long long abs, double start, double len)
     {
         const long long rel = abs - patternStartAbs;
@@ -354,7 +367,7 @@ private:
         {
             const int note = std::clamp (root + st.offset, 0, 127);
             const bool legato = prevSlide && prevSounding && gateOpen;
-            voice.noteOn (note, st.accent, legato);
+            fire (note, st.accent, legato);
             gateOpen = true;
         }
 

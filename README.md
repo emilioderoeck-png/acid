@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.13.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.14.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,14 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.14.0 (ACIDsquared only)
+
+- **Nine characters now.** TANGLE, MOLAR and CRATE are gone. The picker has SKRIM, STATIC, MAW, ORI, SHADE and LUNA in the first row and the three giants (KRAKEN, MEGALODON, SERPENT) in the second. Because the list changed, a theme saved by an older version may come back as a different character.
+- **MEGALODON replaces CTHULHU**: a dark purple giant shark in profile with a pale belly, glowing green gills and back markings, a huge dorsal fin, a jaw full of triangular teeth and a narrow green blade eye. It patrols the window, turns round at each end and comes close and enormous like the others.
+- **The giants themselves no longer move with the music** (KRAKEN and MEGALODON just swim; SERPENT keeps its reactions). The window shake is unchanged.
+- **The background is audio-reactive.** Every note sends a dithered ripple and a beam of light across the window. The pitch decides where it starts (low notes bottom left, high notes top right), how big and fast it is (low is wide and slow, high is small and quick) and its colour (accent for low, neon for high); how hard the note was played decides how bright and thick it is. A glow rises from the floor with the level, and a loud drum hit with no note sends a ripple too.
+- Under the hood: the engine now reports the last note, its velocity and a trigger counter for the interface.
 
 ## What changed in 0.13.0 (ACIDsquared only)
 

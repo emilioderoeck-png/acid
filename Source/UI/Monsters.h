@@ -160,32 +160,6 @@ namespace Monsters
         return o;
     }
 
-    inline Sprite tangle (const Theme& t, bool pose)
-    {
-        const juce::uint32 tp = 0xff3a2a22, lt = 0xff7a5a44, a = t.accent, nn = t.neon;
-        Sprite g;
-        g.disc (14, 14, 9, tp);
-        g.line (20, 21, 25, 25, a); g.line (25, 25, 22, 27, a); g.line (8, 22, 4, 26, a); g.line (4, 26, 8, 27, a); g.line (3, 12, 0, 8, a);   // loose tape
-        g.rect (10, 23, 11, 26, tp); g.rect (17, 23, 18, 26, tp);
-
-        Sprite o = g.outlined (kInk);
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x)
-            {
-                const float d = std::hypot ((float) x - 14.0f, (float) y - 14.0f);
-                if (o.c[y][x] == tp && ((d > 5.6f && d < 6.6f) || (d > 2.2f && d < 3.0f))) o.c[y][x] = lt;     // wound tape
-            }
-        o.disc (10, 11, 3, kPaper); o.rect (pose ? 11 : 9, 11, pose ? 12 : 10, 12, nn);        // pose: a sideways glance
-        o.disc (18, 8, 2, kPaper); o.px (pose ? 19 : 18, 8, nn);
-        o.disc (19, 15, 2, kPaper); o.px (20, 15, kInk);
-        o.disc (6, 15, 1, kPaper); o.disc (14, 5, 1, kPaper); o.px (14, 5, kInk);
-        o.rect (9, 18, 19, 20, kInk);
-        for (int x = 9; x <= 19; x += 2) o.px (x, 18, kPaper);
-        for (int x = 10; x <= 18; x += 2) o.px (x, 20, kPaper);
-        o.px (14, 19, a);
-        return o;
-    }
-
     inline Sprite maw (const Theme& t, bool open)
     {
         const juce::uint32 bd = 0xff3d2f4a, gy = 0xff8a8a92, a = t.accent, nn = t.neon;
@@ -220,61 +194,6 @@ namespace Monsters
         return o;
     }
 
-    inline Sprite molar (const Theme& t, bool pose)
-    {
-        const juce::uint32 bn = 0xffe8e0c8, sh = 0xffbdb597, a = t.accent, nn = t.neon;
-        Sprite g;
-        g.rect (7, 7, 21, 17, bn); g.tri (7, 8, 12, 8, 9, 3, bn); g.tri (16, 8, 21, 8, 19, 3, bn);
-        g.rect (8, 18, 12, 26, bn); g.rect (16, 18, 20, 26, bn); g.rect (10, 26, 11, 27, bn); g.rect (17, 26, 18, 27, bn);
-        g.rect (13, 18, 15, 19, bn);
-        g.line (7, 12, 2, 16, bn); g.line (21, 12, 26, 9, bn); g.disc (2, 16, 1, bn); g.disc (26, 9, 1, bn);
-
-        Sprite o = g.outlined (kInk);
-        for (int y = 8; y <= 26; ++y)
-            for (int x : { 19, 20, 21 })
-                if (o.c[y][x] == bn) o.c[y][x] = sh;
-        for (int y = 19; y <= 26; ++y)
-            for (int x : { 11, 12, 19, 20 })
-                if (o.c[y][x] == bn) o.c[y][x] = sh;
-        if (pose) { o.disc (14, 11, 4, bn); o.line (10, 11, 18, 11, kInk); }                                // blink
-        else      { o.disc (14, 11, 4, kPaper); o.rect (13, 10, 15, 12, kInk); o.px (14, 11, nn); o.px (13, 10, nn); }   // one big eye
-        o.line (8, 15, 11, 17, kInk); o.line (11, 17, 14, 15, kInk); o.line (14, 15, 17, 17, kInk); o.line (17, 17, 20, 15, kInk);   // cracked grin
-        o.rect (9, 13, 10, 14, kInk); o.rect (18, 8, 20, 8, a); o.rect (19, 7, 19, 9, a);                // cavity and a plaster
-        const int flies[4][2] { { 3, 4 }, { 24, 3 }, { 5, 1 }, { 25, 6 } };
-        for (auto& f : flies) o.px (f[0], f[1], kPaper);
-        return o;
-    }
-
-    inline Sprite crate (const Theme& t, bool pose)
-    {
-        const juce::uint32 cb = 0xffb88a55, a = t.accent, nn = t.neon;
-        Sprite g;
-        g.rect (5, 9, 23, 25, cb);
-        g.tri (5, 9, 1, 3, 10, 9, cb); g.tri (23, 9, 27, 4, 18, 9, cb);                          // open flaps
-        g.rect (6, 26, 9, 27, cb); g.rect (19, 26, 22, 27, cb);
-        g.line (5, 18, 1, 22, cb); g.line (23, 18, 27, 22, cb); g.disc (1, 22, 1, cb); g.disc (27, 22, 1, cb);
-
-        Sprite o = g.outlined (kInk);
-        o.rect (7, 10, 21, 16, kInk);                                                          // the dark gap
-        o.rect (13, 17, 15, 25, 0xffd9c9a0);                                                   // tape
-        const int eyes[4][2] { { 8, 12 }, { 11, 14 }, { 17, 12 }, { 20, 14 } };
-        if (! pose)                                                                            // (they shut while it blinks)
-            for (int i = 0; i < 4; ++i) o.rect (eyes[i][0], eyes[i][1], eyes[i][0] + 1, eyes[i][1] + (i % 2 ? 0 : 1), nn);   // four neon eyes
-        o.rect (12, 10, 16, 11, 0xff3b2a18);
-        o.rect (7, 19, 11, 23, kPaper); o.px (8, 20, a); o.px (10, 21, a); o.px (9, 22, a);   // a FRAGILE label
-        o.tri (18, 24, 22, 24, 20, 19, kInk);                                                  // an arrow: this way up
-        return o;
-    }
-
-
-    // a mix of two ARGB colours, for lighter and darker tints
-    inline juce::uint32 mixc (juce::uint32 a, juce::uint32 b, float t)
-    {
-        auto ch = [&] (int sh) { return (juce::uint32) juce::jlimit (0, 255, (int) std::lround ((float) ((a >> sh) & 255u) * (1.0f - t) + (float) ((b >> sh) & 255u) * t)); };
-        return 0xff000000u | (ch (16) << 16) | (ch (8) << 8) | ch (0);
-    }
-
-    // ---- the light, cute and cool ones
     inline Sprite ori (const Theme& t, bool pose)                         // a paper crane; the second picture is the wing flap
     {
         const juce::uint32 wh = 0xfffdfcf8, sh = 0xffe4dfd0, a = t.accent, nn = t.neon;
@@ -404,24 +323,22 @@ namespace Monsters
         return o;
     }
 
-    inline Sprite cthulhu (const Theme& t, bool pose)
+    inline Sprite megalodon (const Theme& t, bool pose)
     {
-        const juce::uint32 body = 0xff4c8a52, wing = 0xff7a2c58, a = t.accent, nn = t.neon;
+        const juce::uint32 body = 0xff6a3cc0, belly = 0xffd9c8ff, tooth = 0xfff3ecff, a = t.accent, nn = t.neon;
         Sprite g;
-        const int up = pose ? 2 : 0;
-        g.tri (8, 14, 0, 4 + up, 3, 16, wing);  g.tri (20, 14, 27, 4 + up, 24, 16, wing);           // wings
-        g.tri (8, 13, 4, 2 + up, 1, 10 + up, wing); g.tri (20, 13, 23, 2 + up, 26, 10 + up, wing);
-        g.ell (14, 10, 7, 7, body);                                                                 // head
-        g.rect (9, 16, 19, 24, body);                                                               // shoulders
-        for (int k = 0; k < 5; ++k)                                                                 // the tentacle beard
-        {
-            const int bx = 10 + k * 2, sway = pose ? ((k % 2) ? 1 : -1) : ((k % 2) ? -1 : 1);
-            g.line (bx, 14, bx + sway, 19, body); g.line (bx + sway, 19, bx, 24, body);
-        }
+        g.ell (13, 14, 12, 6, body);                                                                // the body
+        g.tri (24, 12, 27, 14, 22, 16, body);                                                       // snout
+        g.tri (2, 14, 0, 6, 6, 12, body); g.tri (2, 14, 0, 22, 6, 16, body);                        // tail flukes
+        g.tri (12, 8, 17, 8, 14, 0, body);                                                          // dorsal fin
+        g.tri (11, 18, 16, 18, 9, 25, body);                                                        // pectoral fin
+        const int open = pose ? 3 : 1;
+        g.tri (21, 15, 27, 15 + open, 18, 18 + open, 0xff22103e);                                   // the open mouth
         Sprite o = g.outlined (kInk);
-        o.rect (9, 8, 12, 9, nn); o.rect (16, 8, 19, 9, nn);                                        // slanted green eyes
-        o.px (12, 9, kInk); o.px (16, 9, kInk);
-        o.px (14, 3, a); o.px (11, 4, a); o.px (17, 4, a);                                          // crown spikes
+        for (int x = 8; x <= 22; ++x) if (o.c[16][x] == body) o.c[16][x] = belly;                   // the pale belly
+        for (int x = 20; x <= 25; x += 2) { o.px (x, 15, tooth); o.px (x, 17 + open, tooth); }      // teeth
+        o.rect (18, 11, 21, 12, nn); o.px (22, 10, nn);                                             // a blade of an eye
+        o.px (14, 13, a); o.px (15, 15, a); o.px (16, 13, a);                                       // glowing gill marks
         return o;
     }
 
@@ -452,15 +369,12 @@ namespace Monsters
         {
             case 0:  return skrim (t, pose);
             case 1:  return staticTv (t, seed, pose);
-            case 2:  return tangle (t, pose);
-            case 3:  return maw (t, open);
-            case 4:  return molar (t, pose);
-            case 5:  return crate (t, pose);
-            case 6:  return ori (t, pose);
-            case 7:  return shade (t, pose);
-            case 8:  return luna (t, pose, ride);
-            case 9:  return kraken (t, pose);
-            case 10: return cthulhu (t, pose);
+            case 2:  return maw (t, open);
+            case 3:  return ori (t, pose);
+            case 4:  return shade (t, pose);
+            case 5:  return luna (t, pose, ride);
+            case 6:  return kraken (t, pose);
+            case 7:  return megalodon (t, pose);
             default: return serpent (t, pose);
         }
     }
@@ -662,7 +576,7 @@ namespace Monsters
             const float minX = 64.0f, maxX = juce::jmax (minX + 1.0f, w - 64.0f);
             if (walking)
             {
-                static const float speeds[kCount] { 40.0f, 36.0f, 46.0f, 22.0f, 30.0f, 26.0f, 34.0f, 30.0f, 26.0f, 24.0f, 20.0f, 30.0f };   // pixels per second
+                static const float speeds[kCount] { 40.0f, 36.0f, 22.0f, 34.0f, 30.0f, 26.0f, 24.0f, 20.0f, 30.0f };   // pixels per second
                 float step = speeds[theme] * dt;
                 if (riding) step = 95.0f * dt;                                                   // LUNA on her bike
                 if (theme == 1) step = (frame % 3 == 0) ? step * 3.0f : 0.0f;                     // STATIC moves in glitchy bursts
@@ -680,9 +594,8 @@ namespace Monsters
                     x += mv;
                     walkDist += std::abs (mv);
                     facing = d > 0.0f ? 1 : -1;
-                    walkRot += mv / 27.0f;                                                        // TANGLE rolls
                 }
-                walkPhase += dt * (theme == 0 ? 18.0f : (theme == 4 ? 9.0f : 11.0f));
+                walkPhase += dt * (theme == 0 ? 18.0f : 11.0f);
                 gagT = -1.0f;
             }
             else
@@ -694,27 +607,27 @@ namespace Monsters
                     if (std::abs (targetX - x) < 50.0f)
                         targetX = juce::jlimit (minX, maxX, x + (rnd.nextBool() ? -90.0f : 90.0f));
                     walking = true;
-                    riding = theme == 8 && rnd.nextFloat() < 0.45f;                           // sometimes she rides instead of walking
+                    riding = theme == 5 && rnd.nextFloat() < 0.45f;                           // sometimes she rides instead of walking
                 }
                 nextGag -= dt;
                 if (gagT < 0.0f && nextGag <= 0.0f) { gagT = 0.0f; nextGag = 2.0f + rnd.nextFloat() * 3.0f; }
             }
 
             // ---- the idle gag, and the sprite's second picture for it
-            bool wantPose = false, wantOpen = hitAge < 0.14f && theme == 3;
+            bool wantPose = false, wantOpen = hitAge < 0.14f && theme == 2;
             if (gagT >= 0.0f)
             {
                 gagT += dt;
                 if (gagT > gagLen (theme)) gagT = -1.0f;
                 else
                 {
-                    const bool flicker = theme == 0 || theme == 4 || theme == 5 || theme == 6 || theme == 8 || theme >= kFirstGiant;
+                    const bool flicker = theme == 0 || theme == 3 || theme == 5 || theme >= kFirstGiant;
                     if (flicker) wantPose = ((int) (gagT * 8.0f) % 2) == 0;                                   // blink, blink (or flap, wiggle, sweep)
                     else wantPose = true;                                                                       // glance, channel flip
-                    if (theme == 3) wantOpen = true;                                                            // yawn
+                    if (theme == 2) wantOpen = true;                                                            // yawn
                 }
             }
-            if (theme == 6 && hitAge < 0.15f) wantPose = true;                                                // the crane flaps on a hit
+            if (theme == 3 && hitAge < 0.15f) wantPose = true;                                                // the crane flaps on a hit
             if (riding) wantPose = ((int) (walkDist * 0.2f)) % 2 == 0;                                       // the wheels turn over
             if (wantPose != pose) { pose = wantPose; redraw = true; }
             if (wantOpen != open) { open = wantOpen; redraw = true; }
@@ -729,9 +642,6 @@ namespace Monsters
             for (auto& pf : puffs) { pf.x -= (float) facing * 1.0f; pf.y -= 1.0f; pf.life -= 0.06f; }
             puffs.erase (std::remove_if (puffs.begin(), puffs.end(), [] (const Particle& pf) { return pf.life <= 0.0f; }), puffs.end());
             if (redraw) rebuild();
-
-            if (theme == 2)
-                rot += ((float) hitCount * juce::MathConstants<float>::pi * 0.25f - rot) * 0.35f;
 
             // the level meter: bars quantised in steps, each with its own random height
             for (size_t i = 0; i < bars.size(); ++i)
@@ -826,13 +736,10 @@ namespace Monsters
                 {
                     case 0:  dy -= lift * p; rotation = (hitCount % 2 ? 0.19f : -0.19f) * p; sx = 1.0f + 0.05f * s * p; sy = 1.0f - 0.04f * s * p; break;
                     case 1:  dx = std::floor ((rnd.nextFloat() * 2.0f - 1.0f) * 7.0f * p); dy -= 3.0f * p + 3.0f * s * p; shear = (rnd.nextFloat() * 2.0f - 1.0f) * 0.15f * p; break;
-                    case 2:  dy -= lift * 0.8f * p; break;
-                    case 3:  dy -= 2.0f * p; sx = 1.0f - 0.08f * p; sy = 1.0f + 0.14f * p; break;
-                    case 4:  dx = std::sin (time * 60.0f) * 4.0f * p; dy -= lift * 0.7f * p; rotation = std::sin (time * 50.0f) * 0.1f * p; break;
-                    case 5:  dy -= (7.0f + 9.0f * s) * p; rotation = (hitCount % 2 ? 0.09f : -0.09f) * p; break;
-                    case 6:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the crane hops and flaps
-                    case 7:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the cat nods along, cool
-                    case 8:  if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
+                    case 2:  dy -= 2.0f * p; sx = 1.0f - 0.08f * p; sy = 1.0f + 0.14f * p; break;
+                    case 3:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the crane hops and flaps
+                    case 4:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the cat nods along, cool
+                    case 5:  if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
                              else { dy -= (3.0f + 4.0f * s) * p; rotation = (hitCount % 2 ? 0.07f : -0.07f) * p; }       // headbangs
                              break;
                     default: dy -= (4.0f + 5.0f * s) * p; sy = 1.0f - 0.10f * p; sx = 1.0f + 0.06f * p; break;            // the giants squash and bounce
@@ -844,13 +751,10 @@ namespace Monsters
                     {
                         case 0:  dy -= 4.0f * hop; rotation += 0.05f * tilt; break;                               // scurries
                         case 1:  dx += std::floor ((rnd.nextFloat() - 0.5f) * 4.0f); shear += (rnd.nextFloat() - 0.5f) * 0.12f; break;   // glitches along
-                        case 2:  break;                                                                           // rolls (see below)
-                        case 3:  rotation += 0.10f * tilt; sy *= 1.0f - 0.06f * (1.0f - hop); dy -= 2.0f * hop; break;   // waddles
-                        case 4:  dy -= 9.0f * hop; rotation += 0.06f * (float) facing; break;                     // hops on its roots
-                        case 5:  rotation += 0.07f * std::sin (walkPhase * 1.2f); dy -= 1.5f * hop; break;        // shuffles, tilting
-                        case 6:  dy -= 3.0f * hop; break;                                                         // little crane hops
-                        case 7:  rotation += 0.03f * tilt; dy -= hop; break;                                      // struts
-                        case 8:  if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
+                        case 2:  rotation += 0.10f * tilt; sy *= 1.0f - 0.06f * (1.0f - hop); dy -= 2.0f * hop; break;   // waddles
+                        case 3:  dy -= 3.0f * hop; break;                                                         // little crane hops
+                        case 4:  rotation += 0.03f * tilt; dy -= hop; break;                                      // struts
+                        case 5:  if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
                                  else        { rotation += 0.04f * tilt; dy -= 2.0f * hop; }                      // a swagger
                                  break;
                         default: dy -= 5.0f * hop; rotation += 0.04f * tilt; break;                               // swims along, bobbing
@@ -862,23 +766,17 @@ namespace Monsters
                     {
                         case 0:  rotation += 0.12f * std::sin (gagT * 50.0f); break;                              // a head shake and a blink
                         case 1:  dx += std::floor ((rnd.nextFloat() * 2.0f - 1.0f) * 4.0f); break;                // flipping channels
-                        case 2:  rotation += 0.15f * std::sin (gagT * 6.0f); break;                               // looks around, wobbling
-                        case 3:  sy *= 1.0f + 0.12f * std::sin (juce::jmin (1.0f, k) * juce::MathConstants<float>::pi); break;   // a big yawn
-                        case 4:  dx += std::sin (gagT * 70.0f) * 3.0f; break;                                     // teeth chattering
-                        case 5:  rotation += 0.06f * std::sin (gagT * 30.0f); dy -= 2.0f * std::abs (std::sin (gagT * 20.0f)); break;   // peeks about
-                        case 6:  dy -= 2.0f * std::abs (std::sin (gagT * 12.0f)); break;                          // flaps
-                        case 7:  rotation += 0.05f * std::sin (gagT * 8.0f); break;                               // pushes its shades up
-                        case 8:  rotation += 0.06f * std::sin (gagT * 14.0f); break;                              // a wink and a headbang
+                        case 2:  sy *= 1.0f + 0.12f * std::sin (juce::jmin (1.0f, k) * juce::MathConstants<float>::pi); break;   // a big yawn
+                        case 3:  dy -= 2.0f * std::abs (std::sin (gagT * 12.0f)); break;                          // flaps
+                        case 4:  rotation += 0.05f * std::sin (gagT * 8.0f); break;                               // pushes its shades up
+                        case 5:  rotation += 0.06f * std::sin (gagT * 14.0f); break;                              // a wink and a headbang
                         default: dy -= 3.0f * std::abs (std::sin (gagT * 9.0f)); sy *= 1.0f + 0.05f * std::sin (gagT * 18.0f); break;   // ripples and wriggles
                     }
                 }
 
-                if (theme == 2)
-                    rotation += std::fmod (walkRot + rot, juce::MathConstants<float>::twoPi);
-
                 const float iw = (float) img.getWidth();
                 const float pvx = iw * 0.5f;
-                const float pvy = theme == 2 ? (float) kPad + 17.0f * 3.0f : (float) kPad + 28.0f * 3.0f;        // feet, or the middle of the tape ball
+                const float pvy = (float) kPad + 28.0f * 3.0f;                                                    // the feet
                 const float imgX = x - iw * 0.5f;
                 const float imgY = (float) (h - floorH) - ((float) kPad + 28.0f * 3.0f) + 2.0f;
 
@@ -935,7 +833,7 @@ namespace Monsters
 
         static float gagLen (int theme)
         {
-            static const float len[kCount] { 0.6f, 0.6f, 1.0f, 1.1f, 0.8f, 0.7f, 0.8f, 1.0f, 0.9f, 1.0f, 1.1f, 0.9f };
+            static const float len[kCount] { 0.6f, 0.6f, 1.1f, 0.8f, 1.0f, 0.9f, 1.0f, 1.1f, 0.9f };
             return len[juce::jlimit (0, kCount - 1, theme)];
         }
 
@@ -960,8 +858,8 @@ namespace Monsters
     };
 
     // ------------------------------------------------------------------------------------------ the critters
-    // Little animals that live in the window. Each character has its own species (SKRIM a bat, STATIC a firefly, TANGLE a
-    // salamander, MAW the winged eyeball, MOLAR a beetle, CRATE a parrot, ORI a butterfly, SHADE a dragonfly, LUNA a bee),
+    // Little animals that live in the window. Each character has its own species (SKRIM a bat, STATIC a firefly, MAW the
+    // winged eyeball, ORI a butterfly, SHADE a dragonfly, LUNA a bee),
     // but any species can turn up on any theme. They wander on their own, panic and bolt when the pointer comes near, and
     // if you click one you swat it: it leaves a splat that reacts to what it died on (a knob, a button, a slider) and
     // slowly fades. Two can live at once, but the second one takes a while to show up. They never take a click themselves.
@@ -981,7 +879,7 @@ namespace Monsters
         void setTheme (int i)
         {
             theme = juce::jlimit (0, kCount - 1, i);
-            static const int own[kCount] { kBat, kFirefly, kSalamander, kFly, kBeetle, kParrot, kButterfly, kDragonfly, kBee, kDragonfly, kBat, kBeetle };
+            static const int own[kCount] { kBat, kFirefly, kFly, kButterfly, kDragonfly, kBee, kDragonfly, kBat, kBeetle };
             ownSpecies = own[theme];
             for (int s = 0; s < kSpecies; ++s)
                 for (int f = 0; f < 2; ++f)
@@ -1714,8 +1612,8 @@ namespace Monsters
             Font::draw (g, "PICK YOUR CHARACTER", panelBounds.getX() + 24, panelBounds.getY() + 20, 3, TE::ink);
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
-            g.drawText ("DARK / MONSTERS", labels[0], juce::Justification::centredLeft, false);
-            g.drawText ("LIGHT + GIANTS", labels[1], juce::Justification::centredLeft, false);
+            g.drawText ("MONSTERS + COOL ONES", labels[0], juce::Justification::centredLeft, false);
+            g.drawText ("GIANTS", labels[1], juce::Justification::centredLeft, false);
 
             for (int i = 0; i < kCount; ++i)
             {

@@ -133,11 +133,11 @@ void AcidSynthAudioProcessorEditor::timerCallback()
     pages[(size_t) currentPage]->refresh();
 
 #if ! ACID_HEARTBREAK
-    stage.update (proc.takeUiPeak(), proc.getUiNotes(), proc.getUiBpm());
+    stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm());
     applyShake();
     if (giants.active() && (++giantTick % 2) == 0)                // the giants move in steps, 15 times a second
     {
-        giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit());
+        giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit(), proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
         repaint();
     }
 #endif
@@ -231,7 +231,7 @@ void AcidSynthAudioProcessorEditor::applyMonster (int index)
     laf.applyColours();
     stage.setTheme (TE::monster);
     giants.setTheme (TE::monster);
-    giants.update (1.0f / 15.0f, 0.0f, 0.0f);
+    giants.update (1.0f / 15.0f, 0.0f, 0.0f, proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
     flyer.setTheme (TE::monster);
     ThemeStore::save();
     refreshTheme();

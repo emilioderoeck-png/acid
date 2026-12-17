@@ -90,6 +90,11 @@ public:
     // ---- what the editor's monster dances to (written by the audio thread, read by the editor ~30 times a second)
     float    takeUiPeak()   { return uiPeak.exchange (0.0f); }       // the loudest sample since the last call
     unsigned getUiNotes() const { return uiNotes.load(); }           // counts every note played from the keyboard
+#if ! ACID_HEARTBREAK
+    unsigned getUiTriggers() const { return engine.uiTriggers.load(); }   // every note that sounds, keyboard or sequencer
+    int      getUiNote() const { return engine.uiNote.load(); }           // the pitch of the last one
+    float    getUiVel() const { return engine.uiVel.load(); }             // and how hard it was played (0..1)
+#endif
     float    getUiBpm()   const { return uiBpm.load(); }             // 0 when the host does not say
     void setViewBar (int bar) { viewBar.store (juce::jlimit (0, kMaxBars - 1, bar)); }
     int  getBars() const { return 1 << juce::jlimit (0, 3, juce::roundToInt (getParam (SEQ_BARS))); }

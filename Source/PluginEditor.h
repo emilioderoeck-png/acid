@@ -73,7 +73,7 @@ private:
 #else
     std::unique_ptr<Monsters::MonsterOverlay> themeOverlay;     // ACIDsquared: pick a monster
     Monsters::MonsterStage stage;                               // the monster that walks, idles and dances in the macro strip
-    Giants::GiantStage giants;                                  // KRAKEN, CTHULHU and SERPENT swim about behind the whole window
+    Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and SERPENT swim about behind the whole window
     int giantTick = 0;
     Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse
     juce::Image halftone;                                       // the dotted corner, rebuilt when the theme changes
