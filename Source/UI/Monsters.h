@@ -194,6 +194,13 @@ namespace Monsters
         return o;
     }
 
+    // a mix of two ARGB colours, for lighter and darker tints
+    inline juce::uint32 mixc (juce::uint32 a, juce::uint32 b, float t)
+    {
+        auto ch = [&] (int sh) { return (juce::uint32) juce::jlimit (0, 255, (int) std::lround ((float) ((a >> sh) & 255u) * (1.0f - t) + (float) ((b >> sh) & 255u) * t)); };
+        return 0xff000000u | (ch (16) << 16) | (ch (8) << 8) | ch (0);
+    }
+
     inline Sprite ori (const Theme& t, bool pose)                         // a paper crane; the second picture is the wing flap
     {
         const juce::uint32 wh = 0xfffdfcf8, sh = 0xffe4dfd0, a = t.accent, nn = t.neon;
