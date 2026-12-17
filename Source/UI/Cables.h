@@ -317,9 +317,9 @@ namespace Cables
             juce::Random rnd (31000 + theme * 19);
             // four across and three down, in an interleaved order; each aims at the middle of its own band, a little off
             struct Slot { bool horiz; float ideal; };
-            const float hj = 0.05f * (rnd.nextFloat() - 0.5f), vj = 0.07f * (rnd.nextFloat() - 0.5f);
-            const Slot slots[7] { { true, 0.11f + hj + 0.02f * rnd.nextFloat() }, { false, 0.17f + vj }, { true, 0.37f + hj }, { false, 0.50f + vj },
-                                  { true, 0.63f + hj }, { false, 0.83f + vj }, { true, 0.89f + hj - 0.02f * rnd.nextFloat() } };
+            const float hj = 0.04f * (rnd.nextFloat() - 0.5f), vj = 0.06f * (rnd.nextFloat() - 0.5f);
+            const Slot slots[7] { { true, 0.07f + hj + 0.02f * rnd.nextFloat() }, { false, 0.12f + vj }, { true, 0.36f + hj }, { false, 0.50f + vj },
+                                  { true, 0.64f + hj }, { false, 0.88f + vj }, { true, 0.92f + hj - 0.02f * rnd.nextFloat() } };
             for (const auto& s : slots)
             {
                 auto tr = route (rnd, area, s.horiz, s.ideal, traces);

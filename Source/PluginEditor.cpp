@@ -116,11 +116,11 @@ void AcidSynthAudioProcessorEditor::updateCableObstacles()
 {
     std::vector<juce::Rectangle<int>> r;
     auto add = [&] (juce::Rectangle<int> b) { if (! b.isEmpty()) r.push_back (b); };
-    add (juce::Rectangle<int> (headerArea.getX(), headerArea.getY(), 250, headerArea.getHeight()));      // the painted logo
+    // (the neon sign is painted over the cables, so they may run behind it: the top left must not be empty)
     for (auto* c : { (juce::Component*) &prevBtn, (juce::Component*) &presetBtn, (juce::Component*) &nextBtn, (juce::Component*) &randBtn,
                      (juce::Component*) randAmount.get(), (juce::Component*) &themeBtn, (juce::Component*) &undoBtn, (juce::Component*) &redoBtn })
         if (c != nullptr) add (c->getBounds());
-    for (auto& m : macros) if (m != nullptr) add (m->getBounds());
+    for (auto& m : macros) if (m != nullptr) add (m->getBounds().reduced (14, 0));      // (the gaps between the macros are free)
     for (auto& tab : tabs) add (tab.getBounds());
     add (stage.getBounds());
 
@@ -181,6 +181,11 @@ void AcidSynthAudioProcessorEditor::timerCallback()
     }
     else if (TE::background && cables.update (1.0f / 30.0f, stage.getHit(), proc.getUiTriggers(), proc.getUiVel()))
         repaint();                                                    // the cables run at the full 30 a second so the light flows
+#endif
+
+#if ! ACID_HEARTBREAK
+    if ((++logoTick & 3) == 0)                                        // the neon sign flickers and breathes with the sound
+        repaint (juce::Rectangle<int> (headerArea.getX(), headerArea.getY(), 150, headerArea.getHeight()).expanded (10, 6));
 #endif
 
     // a colour wheel being dragged: refresh the whole look about ten times a second
@@ -467,16 +472,17 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
 
         auto h = headerArea;
         const auto logoArea = h.removeFromLeft (128);
+        const float logoTime = (float) (juce::Time::getMillisecondCounterHiRes() * 0.001), logoLevel = stage.getLevel();
         if (shaking)                                                                        // a split image while it is being hit
         {
             g.saveState();
             g.addTransform (juce::AffineTransform::translation ((float) (-decoDx * 2), (float) (-decoDy * 2)));
-            Monsters::drawLogo (g, logoArea, TE::neon.withAlpha (0.5f), TE::neon.withAlpha (0.5f));
+            Monsters::drawNeonLogo (g, logoArea, TE::neon, TE::neon, logoTime, logoLevel, 0.35f);
             g.restoreState();
         }
         g.saveState();
         g.addTransform (juce::AffineTransform::translation ((float) decoDx, (float) decoDy));
-        Monsters::drawLogo (g, logoArea, TE::accent);
+        Monsters::drawNeonLogo (g, logoArea, TE::neon, TE::accent, logoTime, logoLevel);
         g.restoreState();
         g.setColour (TE::grey);
         g.setFont (TE::mono (8.0f, true));

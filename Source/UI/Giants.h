@@ -415,40 +415,42 @@ namespace Giants
         void prime (float t, float dt)
         {
             trail.clear();
-            pos = { (float) LW * 0.5f, (float) LH * 0.5f };
-            heading = t * 0.37f; tt = t;
-            for (int i = 0; i < 560; ++i) advance (dt, 1.3f);
+            pos = { (float) LW * 0.5f + 80.0f, (float) LH * 0.5f };
+            heading = 1.57f; tt = t;
+            for (int i = 0; i < 700; ++i) advance (dt, 1.6f);
         }
 
-        // s is how close the creature is (the zoom): the closer, the less of the world is on screen
+        // s is how close the creature is (the zoom). It follows a big lazy orbit round the window, a little outside the
+        // edges now and then, so the long body never has to cross itself; the orbit breathes in and out and drifts.
         void advance (float dt, float s)
         {
             tt += dt;
-            const float speed = 46.0f / std::pow (std::max (1.0f, s), 0.8f);                                   // (slower when it is up close)
-            float rate = 0.34f * std::sin (tt * 0.21f) + 0.22f * std::sin (tt * 0.113f + 1.0f);               // it wanders
-            const float cx = (float) LW * 0.5f, cy = (float) LH * 0.5f;
-            const float rx = (float) LW * 0.5f / s + 38.0f, ry = (float) LH * 0.5f / s + 38.0f;           // it may go well past the window edge
-            const float px = (pos.x - cx) / rx, py = (pos.y - cy) / ry;
-            const float e = px * px + py * py;
-            if (e > 0.45f)                                                                                 // then it swings back round, smoothly
-            {
-                const float want = std::atan2 (-(pos.y - cy), -(pos.x - cx));
-                const float diff = std::atan2 (std::sin (want - heading), std::cos (want - heading));
-                rate += diff * std::min (1.8f, (e - 0.45f) * 3.5f);
-            }
-            rate = std::max (-0.6f, std::min (0.6f, rate));                                                // never a sharp turn
-            heading += rate * dt;
+            const float speed = 34.0f / std::pow (std::max (1.0f, s), 0.6f);
+            const float cx = (float) LW * 0.5f + 12.0f * std::sin (tt * 0.11f), cy = (float) LH * 0.5f + 9.0f * std::sin (tt * 0.07f + 1.0f);
+            const float rx = std::max (60.0f, (float) LW * 0.5f / s * (0.98f + 0.20f * std::sin (tt * 0.17f)));
+            const float ry = std::max (46.0f, (float) LH * 0.5f / s * (0.98f + 0.20f * std::sin (tt * 0.13f + 2.0f)));
+            const float around = std::atan2 ((pos.y - cy) / ry, (pos.x - cx) / rx);
+            const float lead = 0.6f;                                                                      // aim a little further round the orbit
+            const Pt target { cx + rx * std::cos (around + lead), cy + ry * std::sin (around + lead) };
+            const float want = std::atan2 (target.y - pos.y, target.x - pos.x);
+            const float diff = std::atan2 (std::sin (want - heading), std::cos (want - heading));
+            heading += std::max (-0.55f, std::min (0.55f, diff * 2.0f)) * dt;                             // never a sharp turn
             pos.x += std::cos (heading) * speed * dt; pos.y += std::sin (heading) * speed * dt;
             trail.push_back (pos);
-            if (trail.size() > 700) trail.erase (trail.begin(), trail.begin() + 100);
+            if (trail.size() > 900) trail.erase (trail.begin(), trail.begin() + 150);
         }
     };
 
-    inline float serpentDepth (float t, float hit, float lvl) { return 0.7f * depth (t, 4.1f, hit, lvl); }      // (a little less close, so it can be seen)
+    // OUROBOROS is always big: it breathes between a close and a very close view (never far away)
+    inline float serpentDepth (float t, float hit, float lvl)
+    {
+        const float u = 0.5f + 0.5f * std::sin (t * 0.07f + 4.1f);
+        return (1.35f + 0.5f * u * u) * (1.0f + 0.03f * hit + 0.01f * lvl);
+    }
 
     inline void serpent (Canvas& c, const Pal& P, Serpent& s, float t, float lvl, float hit)
     {
-        constexpr int N = 66;
+        constexpr int N = 90;                                                                               // (three times as long as it was)
         constexpr float spacing = 3.6f;
         if (s.trail.size() < 2) return;
         c.setZoom (serpentDepth (t, hit, lvl), { (float) LW * 0.5f, (float) LH * 0.5f });                   // it comes and goes in depth too
@@ -484,8 +486,9 @@ namespace Giants
             dx /= l; dy /= l;
             tan[(size_t) i] = { dx, dy };
             nrm[(size_t) i] = { -dy, dx };
-            const float amp = (0.3f + 2.2f * std::min (1.0f, (float) i / 14.0f)) * (1.0f + lvl * 0.9f);
-            const float off = std::sin (t * 2.2f - (float) i * 0.26f) * amp;
+            const float grow = std::min (1.0f, (float) i / 40.0f);
+            const float amp = (0.4f + 3.2f * grow * grow) * (1.0f + lvl * 0.35f);                          // swims: the wave grows towards the tail
+            const float off = std::sin (t * 1.7f - (float) i * 0.14f) * amp + std::sin (t * 0.8f - (float) i * 0.05f) * 1.6f * grow;
             body[(size_t) i] = { pts[(size_t) i].x + nrm[(size_t) i].x * off, pts[(size_t) i].y + nrm[(size_t) i].y * off };
         }
         auto rad = [&] (int i)
@@ -502,7 +505,8 @@ namespace Giants
             const Pt q = body[(size_t) i], n = nrm[(size_t) i], d = tan[(size_t) i];
             const float r = rad (i);
             const Pt base { q.x + n.x * side * (r - 1.0f), q.y + n.y * side * (r - 1.0f) };
-            const Pt tip { base.x + n.x * side * (6.0f + 3.0f * hit) - d.x * 4.0f, base.y + n.y * side * (6.0f + 3.0f * hit) - d.y * 4.0f };
+            const float flap = 1.0f + 0.35f * std::sin (t * 3.2f - (float) i * 0.3f);
+            const Pt tip { base.x + n.x * side * (6.0f * flap + 1.5f * hit) - d.x * 4.0f, base.y + n.y * side * (6.0f * flap + 1.5f * hit) - d.y * 4.0f };
             c.tri ({ base.x - d.x * 2.4f, base.y - d.y * 2.4f }, { base.x + d.x * 2.4f, base.y + d.y * 2.4f }, tip, steelDark);
             c.dot (tip.x, tip.y, glowC);
         }
@@ -525,7 +529,8 @@ namespace Giants
             c.ell (q.x, q.y, joint ? 2.0f : 2.9f, r, ang, joint ? steelDeep : steel);
             if (joint)
             {
-                c.disc (q.x, q.y, std::max (0.9f, r * 0.22f), mix (glowDim, glowC, pulse));              // a glowing joint
+                const float run = std::pow (std::max (0.0f, std::sin ((float) i * 0.30f - t * 4.2f)), 6.0f);   // a pulse of light runs down the body
+                c.disc (q.x, q.y, std::max (0.9f, r * (0.22f + 0.10f * run)), mix (glowDim, glowC, std::min (1.0f, pulse * 0.7f + run)));              // a glowing joint
             }
             else
             {
@@ -541,7 +546,8 @@ namespace Giants
         const float l = std::max (0.001f, std::hypot (dx, dy));
         dx /= l; dy /= l;
         const Pt n { -dy, dx };
-        const float jaw = 0.20f + lvl * 0.4f + hit * 0.55f;
+        const float chomp = std::pow (std::max (0.0f, std::sin (t * 0.9f)), 8.0f);                       // now and then it snaps at the air
+        const float jaw = 0.14f + 0.30f * chomp + lvl * 0.25f + hit * 0.30f;
         const float ang = std::atan2 (dy, dx);
         auto at = [&] (float along, float across) { return Pt { h.x + dx * along + n.x * across, h.y + dy * along + n.y * across }; };
 
@@ -579,13 +585,13 @@ namespace Giants
         c.bladeEye (at (9.0f, -4.6f).x, at (9.0f, -4.6f).y, 1.0f, 4.4f, 1.6f, -0.55f, ang + 3.1416f, std::max (hit, lvl * 0.9f), P);
 
         // the antenna: a lamp on a jointed mast that bobs over the snout
-        const float bob = std::sin (t * 3.0f) * 4.0f;
+        const float bob = std::sin (t * 2.0f) * 4.0f;
         const Pt lureBase = at (6.0f, 0.0f), lure = at (40.0f, bob), mid = at (21.0f, 7.0f);
         c.stroke (lureBase, mid, 1.0f, 1.0f, steelDark);
         c.stroke (mid, lure, 1.0f, 1.0f, steelDark);
         c.disc (mid.x, mid.y, 1.6f, steelLite);
-        c.disc (lure.x, lure.y, 6.0f + hit * 2.5f, steelDeep);
-        c.disc (lure.x, lure.y, 3.8f + hit * 1.5f, glowC);
+        c.disc (lure.x, lure.y, 6.0f + hit * 1.2f, steelDeep);
+        c.disc (lure.x, lure.y, 3.8f + hit * 0.8f + 0.6f * std::sin (t * 5.0f), glowC);
     }
 
     // ------------------------------------------------------------------------------------------------ the backdrop

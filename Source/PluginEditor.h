@@ -77,7 +77,7 @@ private:
     Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and OUROBOROS swim about behind the whole window
     void updateCableObstacles();
     Cables::CableField cables;                                  // the small characters: patch cables that light up with the notes
-    int giantTick = 0;
+    int giantTick = 0, logoTick = 0;
     Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse
     juce::Image halftone;                                       // the dotted corner, rebuilt when the theme changes
     juce::String halftoneKey;

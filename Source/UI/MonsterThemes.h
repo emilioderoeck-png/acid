@@ -27,7 +27,7 @@ namespace Monsters
         { "STATIC", 0xff25e0ff, 0xffff2bd6, 0xff090e10, kDarkInk, false },
         { "MAW",    0xffb6ff2e, 0xffff1744, 0xff0b100a, kDarkInk, false },
         // light: cute and cool
-        { "BRASS",  0xffd9791c, 0xff00b3a4, 0xfff3e6cc, 0xff2d1e12, true },
+        { "RAZOR",  0xffe8147c, 0xff00b9d6, 0xffe7eaf6, 0xff14122a, true },
         { "AGENT",  0xff2b2b33, 0xffff2e43, 0xffeceef0, 0xff15151b, true },
         { "LUNA",   0xff5b4bff, 0xff00d1ff, 0xffe9e2ff, 0xff241a4a, true },
         // giants: saturated, they swim about behind the whole window

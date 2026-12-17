@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.16.2`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.17.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -84,6 +84,15 @@ tests/                                       offline tests: test_engine (synth),
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
 
+## What changed in 0.17.0 (ACIDsquared only)
+
+- **The macros hit much harder.** Every macro amount in the factory presets is roughly doubled (the cutoff macro now sweeps the filter fully open), so turning a macro changes the sound drastically.
+- **No more wide-open filters.** Every factory preset whose cutoff was set very high now starts lower (at most about 3 kHz), so the cutoff macro has room to open it. Loudness was re-balanced.
+- **The ACID2 logo is a neon sign:** glowing tubes on a dark plate with a tube frame and bolts, an occasional flickering letter, and a glow that follows the sound.
+- **ORI is now RAZOR, a cyberpunk tiger** (magenta mohawk, glowing visor, chrome jaw plate, neon-trimmed jacket), with a new room (server rack and a rainy neon skyline). The name BRASS is gone.
+- **OUROBOROS is much bigger and about three times as long.** It follows a big lazy orbit round the window, so the long body never crosses itself (it often bites round towards its own tail). The body swims with a travelling wave, a pulse of light runs down the joints, it snaps its jaw now and then, and it shakes less with the sound.
+- **Cables fill the top left too:** the logo no longer blocks them and they run between the macro knobs.
+
 ## What changed in 0.16.0 (ACIDsquared only)
 
 - **Chord mode.** OSC page: the CHORDS switch lets you hold several keys and hear them all (up to 6 voices). It only works with the sequencer OFF; with the sequencer on the synth stays mono. It is a global setting and is not stored in presets.
@@ -91,7 +100,7 @@ HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TAR
 - **More scales for the sequencer's generator:** MAJOR, DORIAN, LYDIAN, MIXOLYD, HARM MIN, MEL MIN, PHRYG DOM, HUNGARIAN, ARABIC, JAPANESE, WHOLE TONE, MAJ PENTA, LOCRIAN and DIMINISHED (the old five keep their places).
 - **CLEAR** (SEQ page, next to COPY TO ALL) empties the bar you are looking at: every step off, semitones at 0, no accent, slide or tie.
 - **More cables, turning more often:** seven main cables instead of five (four across, three down) and more bends, spread out evenly but still random, routed through the gaps between the controls so they stay clear of the knobs and buttons, and every cable runs off the edge of the window at both ends. The light is a smooth gradient that is brightest at the front, without the leading dots.
-- **Two new characters:** ORI became BRASS, a steampunk tiger in brass goggles with a ticking cog, and SHADE became AGENT, a black-and-white cat special agent in a black suit and red tie, with shades, an earpiece and a pistol.
+- **Two new characters:** ORI became a tiger (now RAZOR, see 0.17.0), and SHADE became AGENT, a black-and-white cat special agent in a black suit and red tie, with shades, an earpiece and a pistol.
 - **Every character has a room:** props at both ends of the stage (an amp, a stack of TVs, a fridge, meshing cogs and a pressure gauge, blinds and a filing cabinet, a moon and tyres, a porthole, seaweed, a rune circle...) that react to the sound.
 - **Eyes light up with the audio:** every character's eyes glow brighter and flare on hits (the ones that already glowed get a bigger halo and a hotter core), the giants' eyes too.
 - **The critters crawl:** the flying bugs are now crawling ones (a ladybug, an ant, a caterpillar and an eyeball on spider legs); the bat and the firefly keep flying.

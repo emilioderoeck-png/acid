@@ -65,7 +65,25 @@ class Maker:
         if m2[0] == "GRIT" and params.get("dtype", "SOFT") == "OFF": params["dtype"] = "SOFT"
         if m2[0] == "GRIT" and "ddrive" not in params: params["ddrive"] = 0.08
         if m2[0] in ("WIDTH", "SHIMMER") and params.get("unison", 1) < 3: params["unison"] = 3
-        if m1[0] in ("CUTOFF", "SWEEP"): m1 = (m1[0], "CUTOFF:0.45,RESO:0.12")
+        if m1[0] in ("CUTOFF", "SWEEP"): m1 = (m1[0], "CUTOFF:0.8,RESO:0.25")
+        # a filter that is already wide open leaves the cutoff macro nothing to do: pull every high cutoff down
+        # (in knob travel, 0.3 skew: 0.55 and below stay as they are, 1.0 lands at about 3 kHz)
+        if params.get("cutoff") is not None and name != "ELECTRO DROP":      # (that one cannot be loudness-balanced when darker)
+            n = ((float(params["cutoff"]) - 40.0) / 11960.0) ** 0.3 if params["cutoff"] > 40 else 0.0
+            if n > 0.55:
+                n = 0.55 + 0.12 * (n - 0.55) / 0.45
+                params["cutoff"] = int(round(40.0 + 11960.0 * n ** (1.0 / 0.3)))
+        # macros have to change the sound drastically: roughly double every amount (resonance is capped so it cannot scream)
+        def boost(spec):
+            out = []
+            for tok in spec.split(","):
+                tgt, amt = tok.split(":")
+                a = float(amt)
+                b = min(1.0, 2.0 * abs(a) + 0.08)
+                if tgt == "RESO": b = min(b, 0.3)
+                out.append(f"{tgt}:{round(b if a >= 0 else -b, 2)}")
+            return ",".join(out)
+        m1 = (m1[0], boost(m1[1])); m2 = (m2[0], boost(m2[1]))
         body = " ".join(f"{k}={v}" for k, v in params.items() if v is not None)
         line = f"{self.cat}/{name}/{pat}/{body} m1name={m1[0]} m1={m1[1]} m2name={m2[0]} m2={m2[1]}"
         self.lines.append(line)
