@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.14.1`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.15.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,13 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.15.0 (ACIDsquared only)
+
+- **A tile background for the six small characters.** The window is a wall of tiles in random shapes (squares, circles, diamonds, triangles, crosses). Each note lights up tiles somewhere on the whole window: the note name picks the column (C at the left edge, B at the right) and the octave picks the row (low at the bottom, high at the top). Harder notes light a bigger, scattered cluster and the lights fade in steps.
+- **Every giant has its own kind of blast**: KRAKEN sends spirals that turn as they grow, MEGALODON sends turning triangles, and the serpent keeps its circles (and beams of light).
+- **SERPENT is now called OUROBOROS.**
+- **The background can be switched off** (picker: BG: ON / BG: OFF) to save processor time. It switches off the tiles and the giants' note blasts; the giants themselves still swim.
 
 ## What changed in 0.14.1 (ACIDsquared only)
 

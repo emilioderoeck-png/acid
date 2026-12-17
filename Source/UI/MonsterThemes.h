@@ -18,7 +18,7 @@ namespace Monsters
     };
 
     inline constexpr int kCount = 9;
-    inline constexpr int kFirstGiant = 6;                    // KRAKEN, MEGALODON and SERPENT fill the whole window
+    inline constexpr int kFirstGiant = 6;                    // KRAKEN, MEGALODON and OUROBOROS fill the whole window
     inline constexpr juce::uint32 kDarkInk = 0xffe9e4d8;
 
     inline const std::array<Theme, kCount> kThemes { {
@@ -33,5 +33,5 @@ namespace Monsters
         // giants: saturated, they swim about behind the whole window
         { "KRAKEN",    0xffffb81c, 0xffffdc5a, 0xff123fb0, 0xfffff2d0, false },
         { "MEGALODON", 0xff39ff7a, 0xff6bff4a, 0xff2a0f4d, 0xfff0e6ff, false },
-        { "SERPENT",   0xffff3d2e, 0xffff3030, 0xff0c6b2e, 0xfff4ffe8, false } } };
+        { "OUROBOROS", 0xffff3d2e, 0xffff3030, 0xff0c6b2e, 0xfff4ffe8, false } } };
 }

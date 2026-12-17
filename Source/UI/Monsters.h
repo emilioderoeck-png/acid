@@ -1592,9 +1592,11 @@ namespace Monsters
             auto area = panelBounds.reduced (24, 20);
             area.removeFromTop (40);
             auto bottom = area.removeFromBottom (34);
-            flyerBox = bottom.removeFromLeft (168).withHeight (24).withY (bottom.getY() + 6);
+            flyerBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
             bottom.removeFromLeft (12);
-            shakeBox = bottom.removeFromLeft (168).withHeight (24).withY (bottom.getY() + 6);
+            shakeBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
+            bottom.removeFromLeft (12);
+            bgBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
 
             const int gap = 12, tw = (area.getWidth() - 5 * gap) / 6, th = (area.getHeight() - 2 * 16 - 14) / 2;
             for (int row = 0; row < 2; ++row)
@@ -1664,10 +1666,11 @@ namespace Monsters
             };
             sw (flyerBox, "FLY: ON", "FLY: OFF", TE::flyer);
             sw (shakeBox, "SHAKE: ON", "SHAKE: OFF", TE::shake);
+            sw (bgBox, "BG: ON", "BG: OFF", TE::background);
 
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
-            g.drawText ("CLICK A CHARACTER. CLICK OUTSIDE TO CLOSE.", panelBounds.withTrimmedTop (panelBounds.getHeight() - 36).withTrimmedLeft (380).withTrimmedBottom (6).withTrimmedRight (20), juce::Justification::centredRight, false);
+            g.drawText ("CLICK OUTSIDE TO CLOSE.", panelBounds.withTrimmedTop (panelBounds.getHeight() - 36).withTrimmedLeft (500).withTrimmedBottom (6).withTrimmedRight (20), juce::Justification::centredRight, false);
         }
 
         void mouseDown (const juce::MouseEvent& e) override
@@ -1686,6 +1689,13 @@ namespace Monsters
                 repaint();
                 return;
             }
+            if (bgBox.contains (e.getPosition()))
+            {
+                TE::background = ! TE::background;
+                if (onFlyer) onFlyer (TE::flyer);              // (saves the settings and refreshes the background)
+                repaint();
+                return;
+            }
             for (int i = 0; i < kCount; ++i)
                 if (tiles[(size_t) i].contains (e.getPosition()))
                 {
@@ -1701,6 +1711,6 @@ namespace Monsters
         std::array<juce::Image, kCount> images;
         std::array<juce::Rectangle<int>, kCount> tiles {};
         std::array<juce::Rectangle<int>, 2> labels {};
-        juce::Rectangle<int> panelBounds, flyerBox, shakeBox;
+        juce::Rectangle<int> panelBounds, flyerBox, shakeBox, bgBox;
     };
 }

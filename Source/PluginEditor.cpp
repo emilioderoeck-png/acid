@@ -78,6 +78,8 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
 
 #if ! ACID_HEARTBREAK
     giants.setTheme (TE::monster);
+    tiles.setTheme (TE::monster);
+    giants.setBackground (TE::background);
     flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
     addAndMakeVisible (flyer);
     flyer.setVisible (TE::flyer);
@@ -135,10 +137,15 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 #if ! ACID_HEARTBREAK
     stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm());
     applyShake();
-    if (giants.active() && (++giantTick % 2) == 0)                // the giants move in steps, 15 times a second
+    if ((++giantTick % 2) == 0)                                   // the giants and the tiles move in steps, 15 times a second
     {
-        giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit(), proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
-        repaint();
+        if (giants.active())
+        {
+            giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit(), proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
+            repaint();
+        }
+        else if (TE::background && tiles.update (1.0f / 15.0f, stage.getLevel(), stage.getHit(), proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel()))
+            repaint();
     }
 #endif
 
@@ -160,7 +167,14 @@ void AcidSynthAudioProcessorEditor::openTheme()
 #else
     themeOverlay = std::make_unique<Monsters::MonsterOverlay>();
     themeOverlay->onPick = [this] (int index) { applyMonster (index); };
-    themeOverlay->onFlyer = [this] (bool on) { flyer.setVisible (on); ThemeStore::save(); };
+    themeOverlay->onFlyer = [this] (bool on)
+    {
+        flyer.setVisible (on);
+        ThemeStore::save();
+        giants.setBackground (TE::background);
+        if (! TE::background) tiles.clear();
+        repaint();
+    };
 #endif
     themeOverlay->onClose = [safe = juce::Component::SafePointer<AcidSynthAudioProcessorEditor> (this)]
     {
@@ -231,6 +245,7 @@ void AcidSynthAudioProcessorEditor::applyMonster (int index)
     laf.applyColours();
     stage.setTheme (TE::monster);
     giants.setTheme (TE::monster);
+    tiles.setTheme (TE::monster);
     giants.update (1.0f / 15.0f, 0.0f, 0.0f, proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
     flyer.setTheme (TE::monster);
     ThemeStore::save();
@@ -354,6 +369,8 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
 
 #if ! ACID_HEARTBREAK
     giants.draw (g, getLocalBounds());               // a giant swims about behind everything
+    if (TE::background && ! giants.active())
+        tiles.draw (g, getLocalBounds());            // the small characters get tiles that light up with the notes
 #endif
 
 #if ACID_HEARTBREAK

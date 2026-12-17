@@ -43,6 +43,7 @@ namespace TE
     inline int monster = 0;
     inline bool flyer = true;          // the little winged eyeball that flies about (and runs from the mouse pointer)
     inline bool shake = true;          // the window rattles a little with the sound
+    inline bool background = true;     // the background that lights up with the notes (off saves processor time)
 
     inline void setMonster (int index)
     {
@@ -186,6 +187,7 @@ namespace ThemeStore
             TE::setMonster (f.getIntValue ("monster", 0));
         TE::flyer = f.getBoolValue ("flyer", true);
         TE::shake = f.getBoolValue ("shake", true);
+        TE::background = f.getBoolValue ("background", true);
         return;
 #endif
         if (f.containsKey ("body") && f.containsKey ("ink"))
@@ -206,6 +208,7 @@ namespace ThemeStore
         f.setValue ("monster", TE::monster);
         f.setValue ("flyer", TE::flyer);
         f.setValue ("shake", TE::shake);
+        f.setValue ("background", TE::background);
         f.saveIfNeeded();
         return;
 #endif

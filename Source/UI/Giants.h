@@ -6,7 +6,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "MonsterThemes.h"
 
-// The giants: KRAKEN (a squid with huge arms), CTHULHU (rising from the bottom of the window, wings spread) and SERPENT
+// The giants: KRAKEN (a squid with huge arms), MEGALODON (a giant shark) and OUROBOROS
 // (a sea serpent that snakes through the whole window with a glowing lure). They are drawn in pixels, in tones of the
 // theme's own body colour so the controls on top stay readable, with glowing neon eyes. They swim about slowly, thrash
 // with the level of the sound and flare when a note hits.
@@ -547,13 +547,17 @@ namespace Giants
     // bright and thick it is. The level keeps a glow rising from the floor. It is all dithered, never smooth.
     struct Backdrop
     {
-        struct Ripple { float x, y, r, speed, life, age, thick, bright; u32 col; };
+        struct Ripple { float x, y, r, speed, life, age, thick, bright, rot, spin, n[6]; u32 col; };
         struct Beam   { float x, w, life, age, bright; u32 col; };
         std::vector<Ripple> ripples;
         std::vector<Beam> beams;
         std::vector<u32> px = std::vector<u32> ((size_t) (W * H), 0u);
         float wash = 0.0f;
         u32 washCol = 0;
+        int shape = 0;                  // each giant has its own kind of blast: 0 rings (circles), 1 spirals, 2 triangles
+        unsigned count = 0;
+
+        void clear() { ripples.clear(); beams.clear(); std::fill (px.begin(), px.end(), 0u); wash = 0.0f; }
 
         void note (const Monsters::Theme& th, int note, float vel)
         {
@@ -569,12 +573,16 @@ namespace Giants
             r.speed = 45.0f + 330.0f * vel * vel;                                        // velocity: how fast the blast goes
             r.life = 0.55f + (1.0f - p) * 0.5f + 0.5f * (1.0f - vel); r.age = 0.0f;
             r.thick = 2.0f + vel * 3.0f + (1.0f - p) * 3.0f; r.bright = 0.5f + 0.5f * vel; r.col = col;
+            const float h = std::fabs (std::sin ((float) (++count) * 12.9898f + (float) note * 4.1f)) * 43758.5453f;
+            r.rot = (h - std::floor (h)) * 6.2832f;
+            r.spin = ((count & 1u) ? 1.0f : -1.0f) * (1.5f + 4.0f * vel);
             ripples.push_back (r);
+            washCol = col;
+            if (ripples.size() > 14) ripples.erase (ripples.begin());
+            if (shape != 0) return;                                                      // (only the rings come with beams of light)
             Beam b;
             b.x = px; b.w = 6.0f + (1.0f - p) * 20.0f; b.life = 0.35f + 0.5f * (1.0f - vel) + (1.0f - p) * 0.3f; b.age = 0.0f; b.bright = 0.45f + 0.55f * vel; b.col = col;
             beams.push_back (b);
-            washCol = col;
-            if (ripples.size() > 14) ripples.erase (ripples.begin());
             if (beams.size() > 10) beams.erase (beams.begin());
         }
 
@@ -585,6 +593,12 @@ namespace Giants
             ripples.erase (std::remove_if (ripples.begin(), ripples.end(), [] (const Ripple& r) { return r.age > r.life; }), ripples.end());
             beams.erase (std::remove_if (beams.begin(), beams.end(), [] (const Beam& b) { return b.age > b.life; }), beams.end());
             wash += (level - wash) * 0.4f;
+            for (auto& r : ripples)                                                       // a triangle's three edge normals
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float a = r.rot + r.spin * r.age * 0.25f + (float) i * 2.0944f;
+                    r.n[i * 2] = std::cos (a); r.n[i * 2 + 1] = std::sin (a);
+                }
 
             std::fill (px.begin(), px.end(), 0u);
             static const int bayer[4][4] { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
@@ -597,10 +611,30 @@ namespace Giants
                 {
                     const float fx = (float) x / GK, fy = (float) y / GK;
                     float best = 0.0f; u32 bestCol = 0;
-                    for (const auto& r : ripples)                              // rings
+                    for (const auto& r : ripples)                              // the blasts
                     {
-                        const float d = std::hypot (fx - r.x, fy - r.y);
-                        const float k = 1.0f - std::fabs (d - r.r) / (r.thick * 0.5f);
+                        const float dx = fx - r.x, dy = fy - r.y;
+                        float k = 0.0f;
+                        if (shape == 0)                                        // a ring
+                        {
+                            k = 1.0f - std::fabs (std::hypot (dx, dy) - r.r) / (r.thick * 0.5f);
+                        }
+                        else if (shape == 1)                                   // a spiral galaxy that spins as it grows
+                        {
+                            const float d = std::hypot (dx, dy);
+                            if (d < r.r + 5.0f)
+                            {
+                                const float phi = d * 0.34f - 1.0f * std::atan2 (dy, dx) - r.rot - r.spin * r.age;
+                                const float arm = (std::cos (phi) - (0.86f - 0.05f * r.thick)) / (0.14f + 0.05f * r.thick);
+                                const float front = d <= r.r ? 1.0f : std::max (0.0f, 1.0f - (d - r.r) / 5.0f);
+                                k = arm * front * std::min (1.0f, d / 10.0f);
+                            }
+                        }
+                        else                                                   // a triangle, turning as it grows
+                        {
+                            const float m = std::max ({ dx * r.n[0] + dy * r.n[1], dx * r.n[2] + dy * r.n[3], dx * r.n[4] + dy * r.n[5] });
+                            k = 1.0f - std::fabs (m - r.r * 0.6f) / (r.thick * 0.5f);
+                        }
                         if (k > 0.0f)
                         {
                             const float v = k * (1.0f - r.age / r.life) * r.bright * 1.6f;
@@ -637,11 +671,15 @@ namespace Giants
             time = 40.0f + (float) theme * 7.0f;
             serpentState.prime (time, 1.0f / 15.0f);
             backdrop = Backdrop();
+            backdrop.shape = theme == Monsters::kFirstGiant ? 1 : theme == Monsters::kFirstGiant + 1 ? 2 : 0;
             lastTriggers = 0xffffffffu;
             image = {};
         }
 
         bool active() const { return theme >= Monsters::kFirstGiant; }
+
+        // the note background can be switched off to save processor time
+        void setBackground (bool on) { if (! on && backdropOn) backdrop.clear(); backdropOn = on; }
 
         // about 15 times a second (the pictures are stepped, like everything else here).
         // triggers counts the notes that have sounded; note and vel describe the last one.
@@ -654,7 +692,8 @@ namespace Giants
 
             const auto& th = Monsters::kThemes[(size_t) theme];
             if (lastTriggers == 0xffffffffu) lastTriggers = triggers;
-            if (triggers != lastTriggers)
+            if (! backdropOn) lastTriggers = triggers;
+            if (backdropOn && triggers != lastTriggers)
             {
                 const unsigned fresh = std::min (3u, triggers - lastTriggers);
                 lastTriggers = triggers;
@@ -662,8 +701,8 @@ namespace Giants
                 sinceNote = 0.0f;
             }
             sinceNote += dt;
-            if (hit > 0.7f && sinceNote > 0.25f) { backdrop.note (th, note, 0.5f + 0.5f * hit); sinceNote = 0.0f; }     // a drum hit with no note
-            backdrop.render (th, dt, level);
+            if (backdropOn && hit > 0.7f && sinceNote > 0.25f) { backdrop.note (th, note, 0.5f + 0.5f * hit); sinceNote = 0.0f; }     // a drum hit with no note
+            if (backdropOn) backdrop.render (th, dt, level);
 
             canvas.clear();
             switch (theme)
@@ -697,6 +736,7 @@ namespace Giants
     private:
         int theme = 0;
         unsigned lastTriggers = 0xffffffffu;
+        bool backdropOn = true;
         float time = 0.0f, lvl = 0.0f, hitEnv = 0.0f, sinceNote = 9.0f;
         Pal pal {};
         Canvas canvas;
