@@ -178,6 +178,15 @@ void AcidSynthAudioProcessor::mutatePattern()
     endUndoBatch();
 }
 
+void AcidSynthAudioProcessor::clearPattern()
+{
+    beginUndoBatch();
+    const int bar = juce::jlimit (0, getBars() - 1, getViewBar());
+    pattern.assign (PatternData {}, bar);                  // every step: off, 0 semitones, no accent / slide / tie, no cutoff lock
+    pattern.mirror (bar, getBars());
+    endUndoBatch();
+}
+
 void AcidSynthAudioProcessor::editStep (int bar, int step, const Step& s)
 {
     bar = juce::jlimit (0, kMaxBars - 1, bar);

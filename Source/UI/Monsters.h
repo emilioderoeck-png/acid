@@ -19,6 +19,15 @@ namespace Monsters
     struct Sprite
     {
         juce::uint32 c[N][N] {};                    // 0 = empty, otherwise ARGB
+        bool eye[N][N] {};                          // the pixels that are eyes: they light up with the sound (see render)
+
+        // marks the pixels of one or two colours inside a box as eyes
+        void markEye (int x0, int y0, int x1, int y1, juce::uint32 c1, juce::uint32 c2 = 0)
+        {
+            for (int y = juce::jmax (0, y0); y <= juce::jmin (N - 1, y1); ++y)
+                for (int x = juce::jmax (0, x0); x <= juce::jmin (N - 1, x1); ++x)
+                    if (c[y][x] != 0 && (c[y][x] == c1 || (c2 != 0 && c[y][x] == c2))) eye[y][x] = true;
+        }
 
         void px (int x, int y, juce::uint32 col)
         {
@@ -119,6 +128,7 @@ namespace Monsters
             o.rect (16, 10, 20, 14, kPaper);                                                   // the X eye, in neon
             const int xs[5][2] { { 17, 11 }, { 19, 11 }, { 18, 12 }, { 17, 13 }, { 19, 13 } };
             for (auto& p : xs) o.px (p[0], p[1], nn);
+            o.markEye (7, 9, 13, 15, kPaper); o.markEye (16, 10, 20, 14, kPaper, nn);
         }
         o.rect (8, 16, 20, 19, kInk);                                                          // stitched teeth
         for (int x = 8; x <= 20; x += 2) o.rect (x, 16, x, 17, kPaper);
@@ -153,7 +163,7 @@ namespace Monsters
                 for (int x = 7; x <= 21; ++x)
                     if (rnd() < 0.2f) o.c[y][x] = rnd() < 0.5f ? a : gy;                       // snow
             const int eyes[8][2] { { 9, 10 }, { 10, 10 }, { 11, 11 }, { 12, 11 }, { 18, 10 }, { 17, 10 }, { 16, 11 }, { 15, 11 } };
-            for (auto& e : eyes) { o.px (e[0], e[1] - 1, kInk); o.px (e[0], e[1], nn); }       // angry neon eyes
+            for (auto& e : eyes) { o.px (e[0], e[1] - 1, kInk); o.px (e[0], e[1], nn); o.eye[e[1]][e[0]] = true; }       // angry neon eyes
             for (int x = 9; x <= 19; ++x) { o.px (x, 14 + (x % 2), kInk); o.px (x, 13 + (x % 2), a); }
         }
         o.px (22, 17, a); o.px (21, 17, gy); o.rect (9, 23, 19, 23, a); o.line (19, 26, 23, 27, a);
@@ -190,6 +200,7 @@ namespace Monsters
                     o.c[y][x] = a;
             }
         o.px (6, 3, nn); o.px (7, 3, nn); o.px (22, 2, nn); o.px (22, 3, nn);
+        o.markEye (3, 0, 9, 6, kPaper, nn); o.markEye (19, 0, 25, 5, kPaper, nn);
         o.px (4, 14, a); o.px (24, 14, a);
         return o;
     }
@@ -201,45 +212,85 @@ namespace Monsters
         return 0xff000000u | (ch (16) << 16) | (ch (8) << 8) | ch (0);
     }
 
-    inline Sprite ori (const Theme& t, bool pose)                         // a paper crane; the second picture is the wing flap
+    // BRASS: a steampunk tiger in brass goggles and a leather waistcoat, with a cog on his shoulder. The second picture
+    // turns the cog and tips the goggles' glint.
+    inline Sprite ori (const Theme& t, bool pose)
     {
-        const juce::uint32 wh = 0xfffdfcf8, sh = 0xffe4dfd0, a = t.accent, nn = t.neon;
+        const juce::uint32 fur = 0xffe8892b, furD = 0xffc4631a, cream = 0xfff7e6c4, brass = 0xffd2a13f, brassD = 0xff8a6420,
+                           vest = 0xff5a3320, glass = 0xff0b3f3b, a = t.accent, nn = t.neon;
         Sprite g;
-        g.ell (14, 17, 8, 4, wh);                                                                  // body
-        g.tri (21, 15, 27, 10, 22, 19, wh);                                                        // tail
-        g.tri (8, 17, 4, 7, 11, 16, wh);                                                           // neck
-        g.disc (5, 6, 2, wh); g.tri (3, 6, 0, 8, 3, 8, wh);                                        // head and beak
-        g.line (12, 20, 12, 26, kInk); g.line (16, 20, 16, 26, kInk);                              // legs
-        if (! pose) { g.tri (11, 15, 16, 5, 20, 15, a); g.tri (11, 15, 16, 5, 14, 14, mixc (a, 0xffffffff, 0.4f)); }   // wing up
-        else        { g.tri (11, 17, 22, 23, 17, 18, a); g.tri (11, 17, 22, 23, 15, 19, mixc (a, 0xffffffff, 0.4f)); } // wing down
+        g.tri (6, 9, 6, 2, 12, 6, fur); g.tri (22, 9, 22, 2, 16, 6, fur);                           // ears
+        g.disc (14, 12, 8, fur);                                                                    // head
+        g.ell (14, 16, 4.6f, 3.0f, cream);                                                          // muzzle
+        g.rect (9, 20, 19, 26, vest);                                                               // waistcoat
+        g.rect (6, 21, 8, 26, fur); g.rect (20, 21, 22, 26, fur);                                   // arms
+        g.rect (6, 27, 9, 27, cream); g.rect (19, 27, 22, 27, cream); g.rect (11, 27, 12, 27, furD); g.rect (16, 27, 17, 27, furD);
+        g.line (22, 25, 26, 22, fur); g.line (23, 26, 27, 23, furD); g.line (26, 22, 27, 19, fur);  // the striped tail
         Sprite o = g.outlined (kInk);
-        for (int y = 18; y <= 21; ++y)
-            for (int x = 7; x <= 22; ++x)
-                if (o.c[y][x] == wh) o.c[y][x] = sh;                                               // the underside
-        o.px (5, 5, nn);                                                                           // the neon eye
+        o.tri (7, 7, 7, 4, 10, 6, cream); o.tri (21, 7, 21, 4, 18, 6, cream);                       // inner ears
+        o.line (14, 4, 14, 7, kInk); o.line (11, 5, 11, 7, kInk); o.line (17, 5, 17, 7, kInk);      // forehead stripes
+        o.line (6, 12, 8, 12, kInk); o.line (6, 15, 8, 14, kInk); o.line (22, 12, 20, 12, kInk); o.line (22, 15, 20, 14, kInk);
+        o.rect (4, 12, 4, 15, furD); o.rect (24, 12, 24, 15, furD);
+        o.rect (6, 10, 22, 10, brassD);                                                             // the goggle strap
+        o.disc (10, 11, 3, brass); o.disc (18, 11, 3, brass);                                       // goggle rims
+        o.disc (10, 11, 2, glass); o.disc (18, 11, 2, glass);                                       // lenses
+        o.rect (13, 11, 15, 11, brassD);                                                            // bridge
+        o.px (10, 11, nn); o.px (18, 11, nn);                                                       // the glowing eyes
+        o.eye[11][10] = o.eye[11][18] = true;
+        o.px (pose ? 11 : 9, 10, kPaper); o.px (pose ? 19 : 17, 10, kPaper);                        // a glint on the glass
+        o.rect (13, 15, 15, 15, kInk); o.px (14, 16, kInk); o.line (12, 18, 13, 18, kInk); o.line (15, 18, 16, 18, kInk);   // nose and mouth
+        o.px (14, 17, kInk);
+        o.line (7, 15, 5, 16, kPaper); o.line (21, 15, 23, 16, kPaper);                             // whiskers
+        for (int y = 21; y <= 25; y += 2) { o.px (13, y, brass); o.px (15, y, brass); }             // buttons
+        o.rect (10, 20, 11, 20, kPaper); o.rect (17, 20, 18, 20, kPaper);                           // shirt collar
+        o.rect (14, 20, 14, 26, kInk);
+        // the cog on his shoulder
+        o.disc (25, 8, 2.2f, brass); o.px (25, 8, glass);
+        if (! pose) { o.px (25, 5, brass); o.px (25, 11, brass); o.px (22, 8, brass); o.px (27, 8, brass); }
+        else        { o.px (23, 6, brass); o.px (27, 10, brass); o.px (23, 10, brass); o.px (27, 6, brass); }
+        o.px (26, 7, brassD);
         return o;
     }
 
-    inline Sprite shade (const Theme& t, bool pose)                       // a cat in sunglasses; the second picture pushes them up
+    // AGENT: a special agent in a black suit and white shirt, shades, an earpiece and a pistol. The second picture slides
+    // the shades down for a look, and fires a flash.
+    inline Sprite shade (const Theme& t, bool pose)
     {
-        const juce::uint32 fur = 0xfff6e7cf, lens = 0xff1d1b2e, pink = 0xffff8fa8, nn = t.neon;
+        const juce::uint32 skin = 0xfff0c9a6, hair = 0xff22222a, suit = 0xff17171d, white = 0xfff6f6f6, grey = 0xffb9b9c4,
+                           metal = 0xff4a4a56, lens = 0xff0c0c12, nn = t.neon;
         Sprite g;
-        g.tri (5, 11, 6, 2, 13, 8, fur); g.tri (23, 11, 22, 2, 15, 8, fur);
-        g.disc (14, 15, 9, fur); g.rect (9, 22, 19, 26, fur); g.rect (8, 26, 11, 27, fur); g.rect (17, 26, 20, 27, fur);
-        g.line (22, 25, 26, 20, fur); g.line (23, 25, 27, 21, fur);
+        g.disc (14, 9, 5, skin);                                                                    // head
+        g.ell (14, 5.2f, 5.6f, 3.0f, hair); g.rect (8, 5, 9, 8, hair); g.rect (19, 5, 20, 8, hair); // hair
+        g.rect (12, 13, 16, 14, skin);                                                              // neck
+        g.rect (7, 15, 21, 24, suit);                                                               // jacket
+        g.rect (3, 16, 6, 25, suit); g.rect (22, 16, 24, 19, suit);                                 // arms
+        g.rect (9, 25, 13, 27, suit); g.rect (15, 25, 19, 27, suit);                                // trousers
+        g.rect (3, 26, 5, 27, skin);                                                                // a hand
+        g.rect (22, 20, 24, 21, skin);                                                              // the gun hand
         Sprite o = g.outlined (kInk);
-        o.tri (7, 9, 7, 5, 10, 8, pink); o.tri (21, 9, 21, 5, 18, 8, pink);                        // inner ears
-        o.px (14, 18, pink); o.px (13, 20, kInk); o.px (14, 19, kInk); o.px (15, 19, kInk); o.px (16, 20, kInk);
-        o.line (2, 17, 6, 16, kInk); o.line (2, 19, 6, 19, kInk); o.line (22, 16, 26, 17, kInk); o.line (22, 19, 26, 19, kInk);
+        o.tri (10, 14, 18, 14, 14, 22, white);                                                      // the shirt
+        o.tri (7, 15, 11, 15, 9, 21, grey); o.tri (21, 15, 17, 15, 19, 21, grey);                   // lapels
+        o.line (14, 15, 14, 21, kInk); o.px (13, 15, kInk); o.px (15, 15, kInk);                    // a black tie
+        o.px (18, 18, white); o.px (19, 18, white);                                                 // a pocket square
+        o.rect (8, 27, 13, 27, white); o.rect (15, 27, 20, 27, white);                              // shoes
+        o.px (8, 9, white); o.line (7, 10, 7, 13, grey); o.px (7, 14, grey);                        // the earpiece and its coil
+        o.px (13, 12, kInk); o.px (15, 12, kInk); o.line (13, 12, 15, 12, 0xff9a6a58);              // a flat mouth
+        o.px (14, 10, 0xffd4a07c);
+        // the pistol, held out to the right
+        o.rect (24, 19, 27, 20, metal); o.rect (24, 21, 25, 22, metal); o.px (27, 19, kInk);
         if (! pose)
         {
-            o.rect (5, 12, 12, 16, lens); o.rect (16, 12, 23, 16, lens); o.rect (12, 13, 15, 13, lens);
-            o.px (7, 13, nn); o.px (8, 14, nn); o.px (18, 13, nn); o.px (19, 14, nn);              // glints
+            o.rect (9, 8, 12, 10, lens); o.rect (16, 8, 19, 10, lens); o.rect (13, 8, 15, 8, lens);     // sunglasses
+            o.px (10, 8, nn); o.px (17, 8, nn); o.px (10, 9, 0xff3a3a48); o.px (17, 9, 0xff3a3a48);   // a red glint on each lens
+            o.eye[8][10] = o.eye[8][17] = true;
+            o.eye[9][11] = o.eye[9][18] = true;
         }
         else
         {
-            o.rect (8, 8, 12, 10, lens); o.rect (16, 8, 20, 10, lens); o.rect (12, 9, 15, 9, lens);
-            o.rect (9, 13, 10, 15, kInk); o.rect (18, 13, 19, 15, kInk); o.px (9, 13, nn); o.px (18, 13, nn);
+            o.rect (9, 5, 12, 6, lens); o.rect (16, 5, 19, 6, lens);                                // shades pushed up
+            o.rect (10, 9, 11, 9, white); o.rect (17, 9, 18, 9, white);                             // looking over the top
+            o.px (11, 9, nn); o.px (17, 9, nn); o.eye[9][11] = o.eye[9][17] = true;
+            o.px (27, 19, nn); o.px (27, 18, nn); o.px (27, 21, nn);                            // muzzle flash
         }
         return o;
     }
@@ -266,6 +317,7 @@ namespace Monsters
             o.rect (6, 26, 7, 26, wh); o.rect (21, 26, 22, 26, wh);                                  // hands
             o.rect (9, 8, 19, 8, kInk);                                                              // goggle strap
             o.disc (11, 9, 2, kInk); o.disc (17, 9, 2, kInk); o.px (11, 9, nn); o.px (17, 9, nn);    // lenses, pushed up
+            o.eye[9][11] = o.eye[9][17] = true;
             o.rect (9, 12, 12, 12, kInk); o.rect (16, 12, 19, 12, kInk);                             // half-lidded eyes
             if (pose) o.line (9, 13, 12, 13, kInk); else o.rect (10, 13, 11, 14, kInk);              // (a wink)
             o.rect (17, 13, 18, 14, kInk);
@@ -304,7 +356,7 @@ namespace Monsters
         g.tri (9, 12, 3, 11, 5, 15, a);                                                               // bandana tail streaming back
         Sprite o = g.outlined (kInk);
         o.disc (23, 17, 1, nn);                                                                       // neon headlight
-        o.rect (14, 8, 16, 9, kInk); o.px (15, 9, nn);                                                // goggles on, neon lens
+        o.rect (14, 8, 16, 9, kInk); o.px (15, 9, nn); o.eye[9][15] = true;                           // goggles on, neon lens
         o.px (17, 10, pk);
         o.line (7, 25, 3, 27, 0xffb8b8c8);                                                            // exhaust smoke hint
         return o;
@@ -326,6 +378,7 @@ namespace Monsters
         Sprite o = g.outlined (kInk);
         o.rect (10, 15, 12, 17, kPaper); o.rect (16, 15, 18, 17, kPaper);                           // eyes
         o.px (11, 16, nn); o.px (17, 16, nn); o.px (12, 16, kInk); o.px (18, 16, kInk);
+        o.markEye (9, 14, 19, 18, kPaper, nn);
         o.px (12, 5, hi); o.px (15, 8, hi); o.px (13, 11, hi); o.px (16, 4, a);                     // spots
         return o;
     }
@@ -345,6 +398,7 @@ namespace Monsters
         for (int x = 8; x <= 22; ++x) if (o.c[16][x] == body) o.c[16][x] = belly;                   // the pale belly
         for (int x = 20; x <= 25; x += 2) { o.px (x, 15, tooth); o.px (x, 17 + open, tooth); }      // teeth
         o.rect (18, 11, 21, 12, nn); o.px (22, 10, nn);                                             // a blade of an eye
+        o.markEye (17, 9, 23, 13, nn);
         o.px (14, 13, a); o.px (15, 15, a); o.px (16, 13, a);                                       // glowing gill marks
         return o;
     }
@@ -362,6 +416,7 @@ namespace Monsters
         g.tri (15, 5, 17, 1, 18, 5, a); g.tri (19, 3, 22, 0, 22, 4, a);                             // frill
         Sprite o = g.outlined (kInk);
         o.disc (21, 8, 1, nn);                                                                      // the eye
+        o.markEye (19, 6, 23, 10, nn);
         o.px (24, 11, hi); o.px (26, 11, hi); o.px (23, 12, hi);                                    // teeth
         for (int i = 0; i < 7; i += 2) o.px (pts[i][0], pts[i][1] - 1, hi);                         // belly marks
         o.px (5, 4, nn); o.px (6, 5, nn);                                                           // the lure's light
@@ -388,7 +443,7 @@ namespace Monsters
 
     // a sprite as an image, with the neon pixels glowing (the glow is blocky on purpose)
     constexpr int kPad = 12;
-    inline juce::Image render (int which, bool open, unsigned seed, int scale, bool pose = false, bool ride = false)
+    inline juce::Image render (int which, bool open, unsigned seed, int scale, bool pose = false, bool ride = false, float glow = 0.0f)
     {
         const auto sprite = build (which, open, seed, pose, ride);
         const juce::Colour neon (kThemes[(size_t) juce::jlimit (0, kCount - 1, which)].neon);
@@ -415,6 +470,25 @@ namespace Monsters
                         g.setColour (pass == 0 ? neon.withAlpha (0.10f) : (pass == 1 ? neon.withAlpha (0.22f) : neon));
                         g.fillRect (kPad + x * scale - grow, kPad + y * scale - grow, scale + 2 * grow, scale + 2 * grow);
                     }
+
+        if (glow > 0.0f)                                                  // the eyes light up with the sound: a wider halo, a hotter core
+        {
+            for (int pass = 0; pass < 3; ++pass)
+                for (int y = 0; y < N; ++y)
+                    for (int x = 0; x < N; ++x)
+                        if (sprite.eye[y][x])
+                        {
+                            const juce::Colour base (sprite.c[y][x]);
+                            if (pass == 0)      { g.setColour (neon.withAlpha (0.10f + 0.12f * glow)); g.fillRect (kPad + x * scale - 9 - (int) (5.0f * glow), kPad + y * scale - 9 - (int) (5.0f * glow), scale + 18 + (int) (10.0f * glow), scale + 18 + (int) (10.0f * glow)); }
+                            else if (pass == 1) { g.setColour (neon.withAlpha (0.20f + 0.30f * glow)); g.fillRect (kPad + x * scale - 4, kPad + y * scale - 4, scale + 8, scale + 8); }
+                            else
+                            {
+                                g.setColour (base == neon ? neon.interpolatedWith (juce::Colours::white, 0.65f * glow)
+                                                          : base.interpolatedWith (neon.brighter (0.2f), 0.85f * glow));
+                                g.fillRect (kPad + x * scale, kPad + y * scale, scale, scale);
+                            }
+                        }
+        }
         return img;
     }
 
@@ -634,7 +708,7 @@ namespace Monsters
                     if (theme == 2) wantOpen = true;                                                            // yawn
                 }
             }
-            if (theme == 3 && hitAge < 0.15f) wantPose = true;                                                // the crane flaps on a hit
+            if (theme == 3 && hitAge < 0.15f) wantPose = true;                                                // the cog ticks over on a hit
             if (riding) wantPose = ((int) (walkDist * 0.2f)) % 2 == 0;                                       // the wheels turn over
             if (wantPose != pose) { pose = wantPose; redraw = true; }
             if (wantOpen != open) { open = wantOpen; redraw = true; }
@@ -644,6 +718,10 @@ namespace Monsters
                 redraw = true;
             }
             if (riding != drawnRiding) { drawnRiding = riding; redraw = true; }
+            {                                                                   // the eyes glow with the level and flare on a hit
+                const int gs = (int) std::lround (juce::jlimit (0.0f, 1.0f, juce::jmax (lvl, std::exp (-hitAge * 9.0f) * hitStr)) * 4.0f);
+                if (gs != glowStep) { glowStep = gs; redraw = true; }
+            }
             if (riding && frame % 4 == 0)                                         // exhaust puffs
                 puffs.push_back ({ x - (float) facing * 40.0f, (float) getHeight() - 22.0f, 1.0f });
             for (auto& pf : puffs) { pf.x -= (float) facing * 1.0f; pf.y -= 1.0f; pf.life -= 0.06f; }
@@ -690,6 +768,8 @@ namespace Monsters
                 g.setColour (paper.withAlpha (0.20f));
                 Font::outline (g, bm, (w - bm.w * sc) / 2, 14, sc, 1.5f);
             }
+
+            drawRoom (g, w, h, floorH, paper, accent, neon);
 
             // level meter
             {
@@ -744,8 +824,8 @@ namespace Monsters
                     case 0:  dy -= lift * p; rotation = (hitCount % 2 ? 0.19f : -0.19f) * p; sx = 1.0f + 0.05f * s * p; sy = 1.0f - 0.04f * s * p; break;
                     case 1:  dx = std::floor ((rnd.nextFloat() * 2.0f - 1.0f) * 7.0f * p); dy -= 3.0f * p + 3.0f * s * p; shear = (rnd.nextFloat() * 2.0f - 1.0f) * 0.15f * p; break;
                     case 2:  dy -= 2.0f * p; sx = 1.0f - 0.08f * p; sy = 1.0f + 0.14f * p; break;
-                    case 3:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the crane hops and flaps
-                    case 4:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the cat nods along, cool
+                    case 3:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the tiger hops, the cog ticks
+                    case 4:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the agent nods along, cool
                     case 5:  if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
                              else { dy -= (3.0f + 4.0f * s) * p; rotation = (hitCount % 2 ? 0.07f : -0.07f) * p; }       // headbangs
                              break;
@@ -759,7 +839,7 @@ namespace Monsters
                         case 0:  dy -= 4.0f * hop; rotation += 0.05f * tilt; break;                               // scurries
                         case 1:  dx += std::floor ((rnd.nextFloat() - 0.5f) * 4.0f); shear += (rnd.nextFloat() - 0.5f) * 0.12f; break;   // glitches along
                         case 2:  rotation += 0.10f * tilt; sy *= 1.0f - 0.06f * (1.0f - hop); dy -= 2.0f * hop; break;   // waddles
-                        case 3:  dy -= 3.0f * hop; break;                                                         // little crane hops
+                        case 3:  dy -= 3.0f * hop; break;                                                         // little hops
                         case 4:  rotation += 0.03f * tilt; dy -= hop; break;                                      // struts
                         case 5:  if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
                                  else        { rotation += 0.04f * tilt; dy -= 2.0f * hop; }                      // a swagger
@@ -838,13 +918,182 @@ namespace Monsters
     private:
         struct Particle { float x, y, life; };
 
+        // Each character's room: a few props pushed up against the two ends of the stage, where it never walks. Everything
+        // is drawn on a 3 pixel grid in pixel-art blocks and reacts a little to the sound.
+        void drawRoom (juce::Graphics& g, int w, int h, int floorH, juce::Colour paper, juce::Colour accent, juce::Colour neon) const
+        {
+            const int S = 3, base = h - floorH - 2;
+            const float L = lvl, pulse = std::exp (-hitAge * 8.0f) * hitStr;
+            const juce::Colour dark = juce::Colour (0xff17151b), dim = paper.withAlpha (0.55f);
+            // a block at grid (gx, gy) counted from an anchor, gy upwards from the floor
+            auto blk = [&] (int ox, int gx, int gy, int gw, int gh, juce::Colour c)
+            {
+                g.setColour (c);
+                g.fillRect (ox + gx * S, base - (gy + gh) * S, gw * S, gh * S);
+            };
+            const int lx = 14, rx = w - 14 - 14 * S;                       // the left and right props are 14 blocks wide
+            const bool light = kThemes[(size_t) theme].light;
+            const juce::Colour wood = light ? juce::Colour (0xffb08a5a) : juce::Colour (0xff4a3a2c);
+
+            switch (theme)
+            {
+                case 0:     // SKRIM: an amp with a speaker that thumps, and a poster
+                {
+                    blk (lx, 0, 0, 13, 15, dark);  blk (lx, 1, 1, 11, 1, dim);
+                    const int cone = 3 + (int) std::lround (pulse * 1.4f + L * 1.0f);
+                    const int cx = 6, cy = 6;
+                    for (int y = -cone; y <= cone; ++y) for (int x = -cone; x <= cone; ++x)
+                        if (x * x + y * y <= cone * cone) blk (lx, cx + x, cy + y, 1, 1, (x * x + y * y <= 2) ? accent : dim.withAlpha (0.8f));
+                    blk (lx, 2, 12, 2, 1, accent); blk (lx, 5, 12, 2, 1, neon.withAlpha (0.7f)); blk (lx, 9, 12, 2, 1, dim);
+                    blk (rx, 2, 7, 9, 10, dark);                                                   // a skull poster
+                    blk (rx, 3, 8, 7, 8, paper.withAlpha (0.8f)); blk (rx, 4, 9, 2, 2, dark); blk (rx, 7, 9, 2, 2, dark); blk (rx, 5, 8, 3, 1, dark);
+                    blk (rx, 6, 11, 1, 1, dark); blk (rx, 4, 14, 5, 1, accent);
+                    break;
+                }
+                case 1:     // STATIC: a stack of little TVs that flicker, and a VHS pile
+                {
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const int y = k * 8;
+                        blk (lx, 0, y, 12, 8, juce::Colour (0xff2a2a30)); blk (lx, 1, y + 1, 8, 6, juce::Colour (0xff071418));
+                        const int snow = (int) (time * 12.0f + k * 5) % 4;
+                        for (int i = 0; i < 6; ++i)
+                            blk (lx, 1 + ((i * 7 + snow * 3) % 8), y + 1 + ((i * 5 + snow) % 6), 1, 1, (i + snow) % 2 ? neon.withAlpha (0.8f) : accent.withAlpha (0.8f));
+                        blk (lx, 10, y + 3, 1, 1, accent);
+                    }
+                    blk (rx, 1, 0, 11, 2, dim); blk (rx, 2, 2, 10, 2, juce::Colour (0xff2a2a30)); blk (rx, 3, 4, 8, 2, dim);
+                    blk (rx, 4, 6, 5, 1, accent);
+                    const bool tick = ((int) (time * 1.5f)) % 2 == 0;                              // a blinking clock: 00:00
+                    Font::draw (g, tick ? "00:00" : "00 00", rx + 6, base - 13 * S - 6, 2, neon.withAlpha (0.85f));
+                    break;
+                }
+                case 2:     // MAW: a fridge that hums with a hungry light, and a sign
+                {
+                    blk (lx, 0, 0, 11, 17, juce::Colour (0xffd8d2c0)); blk (lx, 0, 10, 11, 1, juce::Colour (0xff8a8a92));
+                    blk (lx, 8, 11, 1, 4, juce::Colour (0xff3d2f4a)); blk (lx, 8, 2, 1, 5, juce::Colour (0xff3d2f4a));
+                    const float f = 0.35f + 0.65f * pulse + 0.4f * L;
+                    blk (lx, 11, 0, 1, 17, neon.withAlpha (juce::jlimit (0.0f, 0.9f, f * 0.5f)));          // light spilling from the door gap
+                    Font::draw (g, "EAT", rx + 6, base - 14 * S, 3, accent.withAlpha (0.85f));
+                    blk (rx, 5, 10, 8, 1, dim); blk (rx, 6, 0, 2, 10, dim); blk (rx, 10, 0, 2, 10, dim);   // a rack hung with ... teeth
+                    for (int k = 0; k < 3; ++k) blk (rx, 7 + k * 2 - 1, 9, 1, 2, paper.withAlpha (0.9f));
+                    break;
+                }
+                case 3:     // BRASS: a pair of meshing cogs, and a pressure gauge on a steaming pipe
+                {
+                    const juce::Colour brass (0xffd2a13f), brassD (0xff8a6420);
+                    auto cog = [&] (int ox, int cx, int cy, int r, float ang, juce::Colour c)
+                    {
+                        for (int y = -r; y <= r; ++y) for (int x = -r; x <= r; ++x)
+                        {
+                            const float d = std::sqrt ((float) (x * x + y * y));
+                            if (d <= (float) r - 1.0f && d >= 1.2f) blk (ox, cx + x, cy + y, 1, 1, c);
+                        }
+                        for (int k = 0; k < 8; ++k)
+                        {
+                            const float a = ang + (float) k * 0.7854f;
+                            blk (ox, cx + (int) std::lround (std::cos (a) * (float) r), cy + (int) std::lround (std::sin (a) * (float) r), 1, 1, c);
+                        }
+                    };
+                    const float spin = time * 0.6f + pulse * 0.5f + L * 1.5f;
+                    cog (lx, 6, 7, 6, spin, brass);
+                    cog (lx, 14, 3, 3, -spin * 2.0f + 0.4f, brassD);
+                    blk (rx, 6, 0, 2, 11, brassD); blk (rx, 6, 10, 7, 2, brassD);                  // the pipe
+                    const int gx = 7, gy = 12;                                                     // the gauge
+                    for (int y = -3; y <= 3; ++y) for (int x = -3; x <= 3; ++x)
+                        if (x * x + y * y <= 9) blk (rx, gx + x, gy + y, 1, 1, x * x + y * y >= 6 ? brass : juce::Colour (0xfff3e6cc));
+                    const float ang = -2.6f + 2.2f * juce::jlimit (0.0f, 1.0f, L + pulse * 0.4f);   // the needle follows the level
+                    for (int k = 0; k <= 2; ++k) blk (rx, gx + (int) std::lround (std::cos (ang) * (float) k), gy + (int) std::lround (std::sin (ang) * (float) k), 1, 1, juce::Colour (kInk));
+                    for (int k = 0; k < 3; ++k)                                                    // steam puffs drifting up from the pipe
+                    {
+                        const float ph = std::fmod (time * 0.5f + (float) k * 0.33f, 1.0f);
+                        blk (rx, 6 + (int) std::lround (std::sin (ph * 6.0f + k) * 1.5f), 12 + (int) (ph * 8.0f), 2, 2, paper.withAlpha ((1.0f - ph) * 0.5f));
+                    }
+                    break;
+                }
+                case 4:     // AGENT: a window with blinds and a flickering light, and a filing cabinet marked SECRET
+                {
+                    blk (lx, 0, 4, 12, 13, dim); blk (lx, 1, 5, 10, 11, juce::Colour (0xff0e0d12));
+                    for (int y = 5; y < 16; y += 2) blk (lx, 1, y, 10, 1, neon.withAlpha (0.25f + 0.35f * pulse + 0.25f * L));       // light between the slats
+                    blk (lx, 0, 4, 12, 1, paper.withAlpha (0.7f));
+                    blk (rx, 1, 0, 9, 12, juce::Colour (0xff3a3a46));
+                    for (int k = 0; k < 3; ++k) { blk (rx, 2, 1 + k * 4, 7, 3, juce::Colour (0xff4a4a56)); blk (rx, 5, 2 + k * 4, 2, 1, paper.withAlpha (0.8f)); }
+                    Font::draw (g, "SECRET", rx - 14, base - 17 * S - 8, 2, neon.withAlpha (0.8f));
+                    break;
+                }
+                case 5:     // LUNA: a moon with stars that twinkle, and a stack of tyres with a wrench
+                {
+                    for (int y = -5; y <= 5; ++y) for (int x = -5; x <= 5; ++x)
+                    {
+                        const int d2 = x * x + y * y, e2 = (x - 3) * (x - 3) + (y - 1) * (y - 1);
+                        if (d2 <= 25 && e2 > 18) blk (lx, 6 + x, 12 + y, 1, 1, juce::Colour (0xffe9e2ff));
+                    }
+                    const int stars[4][2] { { 1, 8 }, { 13, 15 }, { 12, 7 }, { 2, 17 } };
+                    for (int k = 0; k < 4; ++k)
+                        if (((int) (time * 3.0f) + k) % 3 != 0 || L > 0.4f) { blk (lx, stars[k][0], stars[k][1], 1, 1, neon); blk (lx, stars[k][0] - 1, stars[k][1], 3, 1, neon.withAlpha (0.3f)); }
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        blk (rx, 1, k * 4, 9, 4, juce::Colour (0xff222230)); blk (rx, 3, k * 4 + 1, 5, 2, juce::Colour (0xff4a4a62));
+                    }
+                    blk (rx, 11, 0, 1, 9, juce::Colour (0xffb8b8c8)); blk (rx, 10, 9, 3, 2, juce::Colour (0xffb8b8c8)); blk (rx, 11, 10, 1, 1, dark);
+                    break;
+                }
+                case 6:     // KRAKEN: a porthole with bubbles, and a ship's wheel
+                {
+                    for (int y = -7; y <= 7; ++y) for (int x = -7; x <= 7; ++x)
+                    {
+                        const int d2 = x * x + y * y;
+                        if (d2 <= 49) blk (lx, 7 + x, 8 + y, 1, 1, d2 >= 36 ? accent : juce::Colour (0xff0c2a78));
+                    }
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const float ph = std::fmod (time * 0.35f + (float) k * 0.33f, 1.0f);
+                        blk (lx, 4 + k * 3 + (int) std::lround (std::sin (ph * 9.0f + k) * 1.0f), 3 + (int) (ph * 10.0f), 1, 1, paper.withAlpha (0.8f * (1.0f - ph)));
+                    }
+                    const float spin = time * 0.3f + pulse * 0.6f;                                   // the wheel
+                    for (int y = -5; y <= 5; ++y) for (int x = -5; x <= 5; ++x)
+                        { const int d2 = x * x + y * y; if (d2 <= 25 && d2 >= 16) blk (rx, 7 + x, 8 + y, 1, 1, wood); }
+                    for (int k = 0; k < 8; ++k)
+                        for (int r = 0; r <= 5; ++r)
+                            blk (rx, 7 + (int) std::lround (std::cos (spin + (float) k * 0.7854f) * (float) r), 8 + (int) std::lround (std::sin (spin + (float) k * 0.7854f) * (float) r), 1, 1, r == 5 ? accent : wood);
+                    break;
+                }
+                case 7:     // MEGALODON: swaying seaweed, and a rock with a jawbone
+                {
+                    for (int k = 0; k < 3; ++k)
+                        for (int y = 0; y < 14; ++y)
+                            blk (lx, 1 + k * 4 + (int) std::lround (std::sin (time * 1.6f + y * 0.45f + k * 2.0f) * (0.5f + y * 0.1f)), y, 2, 1, juce::Colour (0xff2faa4a).withAlpha (0.55f + 0.1f * (float) (y % 2)));
+                    blk (rx, 0, 0, 13, 5, juce::Colour (0xff5a4a78)); blk (rx, 2, 5, 9, 3, juce::Colour (0xff5a4a78)); blk (rx, 4, 8, 5, 2, juce::Colour (0xff5a4a78));
+                    for (int k = 0; k < 5; ++k) { blk (rx, 2 + k * 2, 10, 1, 3, paper.withAlpha (0.85f)); }       // teeth stuck in the rock
+                    blk (rx, 1, 10, 11, 1, paper.withAlpha (0.4f));
+                    break;
+                }
+                default:    // OUROBOROS: a rune circle that glows with the sound, and a stone pillar
+                {
+                    for (int y = -7; y <= 7; ++y) for (int x = -7; x <= 7; ++x)
+                    {
+                        const int d2 = x * x + y * y;
+                        if (d2 <= 49 && d2 >= 40) blk (lx, 7 + x, 8 + y, 1, 1, dim);
+                    }
+                    for (int k = 0; k < 8; ++k)                                                      // runes that light up one after another
+                    {
+                        const float a = (float) k * 0.7854f;
+                        const bool on = ((int) (time * 2.0f) % 8) == k || L > (float) k * 0.12f;
+                        blk (lx, 7 + (int) std::lround (std::cos (a) * 4.5f), 8 + (int) std::lround (std::sin (a) * 4.5f), 1, 2, on ? neon : dim.withAlpha (0.3f));
+                    }
+                    blk (rx, 3, 0, 8, 2, juce::Colour (0xff4a4a56)); blk (rx, 4, 2, 6, 14, juce::Colour (0xff6a6a78)); blk (rx, 3, 16, 8, 2, juce::Colour (0xff4a4a56));
+                    for (int k = 0; k < 3; ++k) blk (rx, 6, 4 + k * 4, 2, 1, neon.withAlpha (0.35f + 0.5f * pulse));
+                    break;
+                }
+            }
+        }
+
         static float gagLen (int theme)
         {
             static const float len[kCount] { 0.6f, 0.6f, 1.1f, 0.8f, 1.0f, 0.9f, 1.0f, 1.1f, 0.9f };
             return len[juce::jlimit (0, kCount - 1, theme)];
         }
 
-        void rebuild() { img = render (theme, open, seed, 3, pose, riding); }
+        void rebuild() { img = render (theme, open, seed, 3, pose, riding, (float) glowStep * 0.25f); }
 
         void spawnParticle()
         {
@@ -852,7 +1101,7 @@ namespace Monsters
             if (particles.size() > 8) particles.erase (particles.begin());
         }
 
-        int theme = 0;
+        int theme = 0, glowStep = 0;
         bool open = false, pose = false, started = false, walking = false, riding = false, drawnRiding = false;
         unsigned seed = 1, lastNotes = 0;
         int hitCount = 0, frame = 0, facing = 1;
@@ -865,15 +1114,16 @@ namespace Monsters
     };
 
     // ------------------------------------------------------------------------------------------ the critters
-    // Little animals that live in the window. Each character has its own species (SKRIM a bat, STATIC a firefly, MAW the
-    // winged eyeball, ORI a butterfly, SHADE a dragonfly, LUNA a bee),
+    // Little animals that live in the window. Each character has its own species (SKRIM a bat, STATIC a firefly, MAW an
+    // eyeball on spider legs, BRASS a ladybug, AGENT an ant, LUNA a caterpillar). The bugs all crawl; only the bat and the
+    // firefly fly,
     // but any species can turn up on any theme. They wander on their own, panic and bolt when the pointer comes near, and
     // if you click one you swat it: it leaves a splat that reacts to what it died on (a knob, a button, a slider) and
     // slowly fades. Two can live at once, but the second one takes a while to show up. They never take a click themselves.
     class Flyer : public juce::Component, private juce::Timer
     {
     public:
-        enum Species { kFly = 0, kBat, kFirefly, kSalamander, kBeetle, kParrot, kButterfly, kDragonfly, kBee, kSpecies };
+        enum Species { kSpider = 0, kBat, kFirefly, kSalamander, kBeetle, kParrot, kLadybug, kAnt, kCaterpillar, kSpecies };
 
         Flyer()
         {
@@ -886,7 +1136,7 @@ namespace Monsters
         void setTheme (int i)
         {
             theme = juce::jlimit (0, kCount - 1, i);
-            static const int own[kCount] { kBat, kFirefly, kFly, kButterfly, kDragonfly, kBee, kDragonfly, kBat, kBeetle };
+            static const int own[kCount] { kBat, kFirefly, kSpider, kLadybug, kAnt, kCaterpillar, kAnt, kBat, kBeetle };
             ownSpecies = own[theme];
             for (int s = 0; s < kSpecies; ++s)
                 for (int f = 0; f < 2; ++f)
@@ -984,15 +1234,15 @@ namespace Monsters
         static const Spec& spec (int s)
         {
             static const Spec specs[kSpecies] {
-                { false, false,  95.0f, 400.0f, 115.0f, 18.0f, 30.0f },    // the eyeball fly
+                { true,  true,   52.0f, 340.0f,  26.0f,  8.0f, 18.0f },    // the eyeball spider: skitters
                 { false, false, 110.0f, 380.0f, 150.0f, 10.0f, 20.0f },    // bat: erratic
                 { false, false,  55.0f, 330.0f,  90.0f, 12.0f, 24.0f },    // firefly: dreamy, then not
                 { true,  true,   42.0f, 330.0f,  30.0f,  6.0f, 15.0f },    // salamander: scurries
                 { true,  true,   34.0f, 300.0f,  20.0f,  6.0f, 15.0f },    // beetle
                 { false, false,  85.0f, 370.0f,  80.0f, 10.0f, 22.0f },    // parrot
-                { false, false,  70.0f, 350.0f, 160.0f,  6.0f, 12.0f },    // butterfly: flutters
-                { false, true,  140.0f, 430.0f,  40.0f, 24.0f, 30.0f },    // dragonfly: fast and straight
-                { false, false, 100.0f, 390.0f, 110.0f, 22.0f, 30.0f }     // bee
+                { true,  true,   30.0f, 280.0f,  14.0f,  5.0f, 12.0f },    // ladybug: ambles
+                { true,  true,   66.0f, 380.0f,  34.0f, 11.0f, 24.0f },    // ant: quick and busy
+                { true,  true,   22.0f, 240.0f,  10.0f,  4.0f,  9.0f }     // caterpillar: inches along
             };
             return specs[juce::jlimit (0, (int) kSpecies - 1, s)];
         }
@@ -1083,7 +1333,7 @@ namespace Monsters
                 else
                 {
                     desired = dir * sp.wander + side * std::sin (time * 9.0f + c.phase) * (sp.wander * 0.7f);    // loopy flight
-                    if (c.species != kDragonfly) desired.y += std::sin (time * 15.0f) * 30.0f;
+                    desired.y += std::sin (time * 15.0f) * 30.0f;
                 }
             }
 
@@ -1460,81 +1710,76 @@ namespace Monsters
                     o.px (15, 6, nn); o.px (14, 7, nn);                                            // a neon crest
                     return o;
                 }
-                case kButterfly:
+                case kLadybug:
                 {
-                    const juce::uint32 a2 = mix (a, nn, 0.35f);
-                    if (f == 0)                                                                    // open
+                    const juce::uint32 red = 0xffe0301f;
+                    const juce::uint32 leg = P;
+                    for (int i = 0; i < 3; ++i)
                     {
-                        g.tri (13, 14, 4, 5, 12, 8, a);   g.tri (14, 14, 23, 5, 15, 8, a);
-                        g.tri (13, 14, 4, 12, 9, 15, a);  g.tri (14, 14, 23, 12, 18, 15, a);
-                        g.tri (13, 15, 6, 15, 12, 21, a2); g.tri (14, 15, 21, 15, 15, 21, a2);
+                        const int x = 10 + i * 3, sw = ((i + f) % 2) ? 1 : -1;
+                        g.line (x, 10, x + sw, 7, leg); g.line (x, 18, x + sw, 21, leg);
                     }
-                    else                                                                           // closed
-                    {
-                        g.tri (13, 14, 9, 5, 12, 8, a);   g.tri (14, 14, 18, 5, 15, 8, a);
-                        g.tri (13, 14, 9, 12, 11, 15, a); g.tri (14, 14, 18, 12, 16, 15, a);
-                        g.tri (13, 15, 9, 15, 12, 21, a2); g.tri (14, 15, 18, 15, 15, 21, a2);
-                    }
-                    g.rect (13, 9, 14, 20, 0xff3a2f36);
-                    g.line (13, 9, 11, 5, P); g.line (14, 9, 16, 5, P);
+                    g.ell (12.5f, 14.0f, 5.0f, 4.3f, red);
+                    g.disc (18.6f, 14.0f, 1.9f, 0xff6a5a7a);
+                    g.line (19, 12, 22, 9, leg); g.line (19, 16, 22, 19, leg);                     // feelers
                     Sprite o = g.outlined (I);
-                    if (f == 0) { o.px (8, 8, nn); o.px (9, 8, nn); o.px (18, 8, nn); o.px (19, 8, nn); }
-                    else        { o.px (10, 8, nn); o.px (17, 8, nn); }
+                    for (int x = 8; x <= 17; ++x) if (o.c[14][x] == red) o.c[14][x] = I;           // the wing seam, along the back
+                    o.px (10, 12, I); o.px (11, 12, I); o.px (10, 16, I); o.px (14, 11, I); o.px (15, 17, I); o.px (14, 12, I);   // spots
+                    o.px (9, 11, P); o.px (10, 11, P);                                             // a shine
+                    o.px (13, 16, nn); o.px (16, 12, nn);                                          // neon dots
+                    o.px (19, 13, P); o.px (19, 15, P);
                     return o;
                 }
-                case kDragonfly:
+                case kAnt:
                 {
-                    const juce::uint32 wing = 0xffcfe9f2;
-                    if (f == 0) { g.tri (17, 12, 19, 4, 14, 12, wing); g.tri (13, 12, 15, 5, 9, 12, wing);
-                                  g.tri (17, 15, 19, 23, 14, 15, wing); g.tri (13, 15, 15, 22, 9, 15, wing); }
-                    else        { g.tri (17, 12, 14, 4, 12, 12, wing); g.tri (13, 12, 10, 5, 8, 12, wing);
-                                  g.tri (17, 15, 14, 23, 12, 15, wing); g.tri (13, 15, 10, 22, 8, 15, wing); }
-                    g.rect (6, 13, 17, 14, nn);                                                    // long body
-                    g.ell (16.0f, 13.5f, 2.2f, 1.9f, a);
-                    g.disc (19.5f, 13.5f, 1.9f, a);
+                    const juce::uint32 body = a, hi = mix (a, P, 0.55f);
+                    const juce::uint32 leg = P;
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const int x = 12 + i * 2, sw = ((i + f) % 2) ? 2 : -2;
+                        g.line (x, 13, x + sw, 8, leg); g.line (x, 15, x + sw, 20, leg);
+                    }
+                    g.ell (7.5f, 14.0f, 3.4f, 2.7f, body);                                         // abdomen
+                    g.ell (12.5f, 14.0f, 2.0f, 1.7f, body);                                        // thorax
+                    g.ell (16.0f, 14.0f, 0.9f, 0.9f, body);                                        // the waist
+                    g.disc (18.5f, 14.0f, 2.2f, body);                                             // head
+                    g.line (19, 12, 22, 9, leg); g.line (19, 16, 22, 19, leg);                     // feelers
                     Sprite o = g.outlined (I);
-                    for (int x = 7; x <= 15; x += 3) { o.c[13][x] = I; o.c[14][x] = I; }           // dark rings down the tail
-                    o.px (20, 12, P); o.px (20, 15, P);
+                    o.px (6, 12, hi); o.px (7, 12, hi); o.px (12, 13, hi);                         // a shine
+                    o.px (5, 14, nn);                                                              // a neon tip on the abdomen
+                    o.px (19, 13, P); o.px (19, 15, P);
                     return o;
                 }
-                case kBee:
+                case kCaterpillar:
                 {
-                    const juce::uint32 yel = 0xffffc81e, wing = 0xffe6f2ff;
-                    if (f == 0) { g.tri (12, 12, 7, 5, 14, 11, wing); g.tri (15, 12, 12, 4, 17, 11, wing); }
-                    else        { g.tri (12, 12, 4, 11, 13, 14, wing); g.tri (15, 12, 8, 8, 17, 14, wing); }
-                    g.ell (13.0f, 15.5f, 4.4f, 3.2f, yel);
-                    g.disc (19.0f, 15.0f, 2.1f, 0xff5b4a35);
-                    g.line (20, 13, 22, 9, P);
-                    g.line (11, 19, 10, 21, P); g.line (14, 19, 14, 21, P); g.line (17, 19, 18, 21, P);
+                    const juce::uint32 a2 = mix (a, nn, 0.4f), leg = P;
+                    for (int i = 0; i < 5; ++i)
+                    {
+                        const int x = 6 + i * 3;
+                        const int y = 14 + ((i + f) % 2 ? 1 : -1);                                 // a wave runs down the body
+                        g.disc ((float) x, (float) y, i == 4 ? 2.4f : 2.1f, i == 4 ? 0xff4a4252 : (i % 2 ? a2 : a));
+                        g.px (x, y + 3, leg); g.px (x + 1, y + 3, leg);
+                    }
+                    g.line (22, 12, 23, 9, leg); g.line (23, 13, 24, 10, leg);
                     Sprite o = g.outlined (I);
-                    for (int y = 12; y <= 19; ++y)
-                        for (int x : { 11, 14 }) if (o.c[y][x] == yel) o.c[y][x] = I;              // stripes
-                    o.px (8, 16, I); o.px (7, 17, I);                                              // sting
-                    o.px (20, 14, P);
-                    o.px (13, 12, nn);                                                             // a neon fleck
+                    o.px (21, 13, P); o.px (21, 15, P);                                            // eyes
+                    o.px (9, 13, nn); o.px (15, 13, nn);                                           // neon spots down the back
                     return o;
                 }
-                default:                                                                           // the winged eyeball
+                default:                                                                           // the eyeball spider
                 {
-                    const juce::uint32 wing = a;
-                    if (f == 0)
+                    const juce::uint32 leg = a;
+                    for (int i = 0; i < 4; ++i)
                     {
-                        g.tri (10, 14, 4, 5, 9, 10, wing);  g.tri (18, 14, 23, 5, 19, 10, wing);
-                        g.tri (10, 15, 5, 11, 9, 11, wing); g.tri (18, 15, 22, 11, 19, 11, wing);
+                        const int x = 9 + i * 2, sw = ((i + f) % 2) ? 2 : -2;
+                        g.line (x, 12, x + sw, 7, leg); g.line (x + sw, 7, x + sw + 1, 5, leg);
+                        g.line (x, 16, x + sw, 21, leg); g.line (x + sw, 21, x + sw + 1, 23, leg);
                     }
-                    else
-                    {
-                        g.tri (10, 15, 4, 22, 9, 18, wing); g.tri (18, 15, 23, 22, 19, 18, wing);
-                        g.tri (10, 14, 4, 16, 9, 12, wing); g.tri (18, 14, 23, 16, 19, 12, wing);
-                    }
-                    g.disc (14, 15, 4, P);
-                    g.px (12, 10, P); g.px (16, 10, P);                                            // two little horns
-                    g.line (14, 19, 15, 22, P);                                                    // a tail
+                    g.disc (14.0f, 14.0f, 4.6f, P);
                     Sprite o = g.outlined (I);
-                    o.disc (14, 15, 2, nn);                                                        // the neon iris
-                    o.px (14, 15, I); o.px (15, 15, I);
-                    o.line (11, 18, 17, 18, I);                                                    // a tiny grin
-                    o.px (12, 19, P); o.px (14, 19, P); o.px (16, 19, P);
+                    o.disc (16, 14, 2, nn);                                                        // the neon iris, looking ahead
+                    o.px (16, 14, I); o.px (17, 14, I);
+                    o.px (11, 11, I); o.px (12, 10, I);                                            // heavy brow
                     return o;
                 }
             }
@@ -1588,24 +1833,25 @@ namespace Monsters
 
         void resized() override
         {
-            panelBounds = juce::Rectangle<int> (704, 410).withCentre (getLocalBounds().getCentre());
+            // three rows of three, one row for each family: the layout is symmetrical about the panel's centre line
+            panelBounds = juce::Rectangle<int> (704, 506).withCentre (getLocalBounds().getCentre());
             auto area = panelBounds.reduced (24, 20);
             area.removeFromTop (40);
             auto bottom = area.removeFromBottom (34);
-            flyerBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
-            bottom.removeFromLeft (12);
-            shakeBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
-            bottom.removeFromLeft (12);
-            bgBox = bottom.removeFromLeft (150).withHeight (24).withY (bottom.getY() + 6);
+            const int btnW = 150, btnGap = 12, rowW = 3 * btnW + 2 * btnGap;
+            const int bx = panelBounds.getCentreX() - rowW / 2;
+            flyerBox = juce::Rectangle<int> (bx, bottom.getY() + 6, btnW, 24);
+            shakeBox = flyerBox.translated (btnW + btnGap, 0);
+            bgBox = shakeBox.translated (btnW + btnGap, 0);
 
-            const int gap = 12, tw = (area.getWidth() - 5 * gap) / 6, th = (area.getHeight() - 2 * 16 - 14) / 2;
-            for (int row = 0; row < 2; ++row)
+            const int gap = 18, tw = 176, th = 98, rowH = 16 + th + 14;
+            const int x0 = panelBounds.getCentreX() - (3 * tw + 2 * gap) / 2;
+            for (int row = 0; row < 3; ++row)
             {
-                const int y = area.getY() + row * (16 + th + 14);
-                labels[(size_t) row] = juce::Rectangle<int> (area.getX(), y, 200, 14);
-                for (int k = 0; k < 6; ++k)
-                    if (row * 6 + k < kCount)
-                        tiles[(size_t) (row * 6 + k)] = juce::Rectangle<int> (area.getX() + k * (tw + gap), y + 16, tw, th);
+                const int y = area.getY() + row * rowH;
+                labels[(size_t) row] = juce::Rectangle<int> (x0, y, 3 * tw + 2 * gap, 14);
+                for (int k = 0; k < 3; ++k)
+                    tiles[(size_t) (row * 3 + k)] = juce::Rectangle<int> (x0 + k * (tw + gap), y + 18, tw, th);
             }
         }
 
@@ -1621,8 +1867,16 @@ namespace Monsters
             Font::draw (g, "PICK YOUR CHARACTER", panelBounds.getX() + 24, panelBounds.getY() + 20, 3, TE::ink);
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
-            g.drawText ("MONSTERS + COOL ONES", labels[0], juce::Justification::centredLeft, false);
-            g.drawText ("GIANTS", labels[1], juce::Justification::centredLeft, false);
+            static const char* const kFamilies[3] = { "DARK", "LIGHT", "TITANS" };
+            for (int row = 0; row < 3; ++row)
+            {
+                const auto lr = labels[(size_t) row];
+                g.setColour (TE::grey.withAlpha (0.45f));                                      // a rule either side of the family name
+                const int tw2 = Font::width (kFamilies[row], 2);
+                g.fillRect (lr.getX(), lr.getCentreY(), lr.getWidth() / 2 - tw2 / 2 - 10, 2);
+                g.fillRect (lr.getCentreX() + tw2 / 2 + 10, lr.getCentreY(), lr.getWidth() / 2 - tw2 / 2 - 10, 2);
+                Font::draw (g, kFamilies[row], lr.getCentreX() - tw2 / 2, lr.getCentreY() - 7, 2, TE::grey);
+            }
 
             for (int i = 0; i < kCount; ++i)
             {
@@ -1649,7 +1903,7 @@ namespace Monsters
 
                 const auto& im = images[(size_t) i];
                 g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
-                g.drawImageAt (im, r.getCentreX() - im.getWidth() / 2, r.getY() + 2);
+                g.drawImageAt (im, r.getCentreX() - im.getWidth() / 2, r.getY() + 4);
                 const juce::Colour nameCol = on ? (accent.getPerceivedBrightness() > 0.55f ? juce::Colour (kInk) : juce::Colour (kPaper))
                                                 : (th.light ? ink : juce::Colour (kPaper));
                 Font::draw (g, th.name, r.getCentreX() - Font::width (th.name, 2) / 2, r.getBottom() - 19, 2, nameCol);
@@ -1670,7 +1924,7 @@ namespace Monsters
 
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
-            g.drawText ("CLICK OUTSIDE TO CLOSE.", panelBounds.withTrimmedTop (panelBounds.getHeight() - 36).withTrimmedLeft (500).withTrimmedBottom (6).withTrimmedRight (20), juce::Justification::centredRight, false);
+            g.drawText ("CLICK OUTSIDE TO CLOSE.", panelBounds.withTrimmedTop (panelBounds.getHeight() - 22).withTrimmedBottom (4), juce::Justification::centred, false);
         }
 
         void mouseDown (const juce::MouseEvent& e) override
@@ -1710,7 +1964,7 @@ namespace Monsters
     private:
         std::array<juce::Image, kCount> images;
         std::array<juce::Rectangle<int>, kCount> tiles {};
-        std::array<juce::Rectangle<int>, 2> labels {};
+        std::array<juce::Rectangle<int>, 3> labels {};
         juce::Rectangle<int> panelBounds, flyerBox, shakeBox, bgBox;
     };
 }

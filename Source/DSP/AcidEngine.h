@@ -34,6 +34,7 @@ public:
         double swing     = 0.0;     // 0..0.5, delays every second step
         double gateLen   = 0.6;     // fraction of the step the gate stays open
         float  evolve    = 0.0f;    // 0..1: chance per pattern cycle that the pattern mutates itself
+        bool   poly      = false;   // chord mode: with the sequencer off, every key you hold plays its own voice
     };
 
     struct Transport
@@ -49,6 +50,8 @@ public:
         sampleRate = sr;
         pattern    = pat;
         voice.prepare (sr);
+        for (auto& v : pv) v.prepare (sr);
+        pvNote.fill (-1); pvAge.fill (0);
         for (auto& l : lfo) l.prepare (sr);
         delay.prepare (sr, 4.0);
         rack.prepare (sr);
@@ -65,6 +68,7 @@ public:
         gen   = genSettings;
         voice.setParams (sp.voice);
         voice.setSampleSource (sampleSourceFor (sp.voice.sample));
+        for (auto& v : pv) { v.setParams (sp.voice); v.setSampleSource (sampleSourceFor (sp.voice.sample)); }
 
         const bool wasOn = seq.on;
         seq = seqp;
@@ -91,8 +95,18 @@ public:
         const float toneHz = 800.0f * std::pow (15.0f, sp.delay.tone);          // 800 Hz .. 12 kHz
         delay.setParams (delaySamples, sp.delay.feedback, toneHz, sp.delay.mix);
 
+        // chord mode on or off: let go of whatever the other mode was playing
+        if (seq.poly != polyNow)
+        {
+            polyNow = seq.poly;
+            releasePoly();
+            if (polyNow) { if (! seq.on) voice.noteOff(); }
+            else if (! seq.on && numHeld > 0) fire (held[(size_t) (numHeld - 1)], false, false);
+        }
+
         if (seq.on != wasOn)
         {
+            releasePoly();
             stopSequencerNote();
             root = -1;
             if (seq.on)
@@ -119,6 +133,7 @@ public:
 
         if (! seq.on)
         {
+            if (polyNow) { polyNoteOn (note, velocity); return; }
             fire (note, velocity >= 100, otherKeyHeld, (float) velocity / 127.0f);   // legato = slide
             return;
         }
@@ -134,6 +149,7 @@ public:
 
         if (! seq.on)
         {
+            if (polyNow) { polyNoteOff (note); return; }
             if (numHeld == 0) voice.noteOff();
             else              fire (held[(size_t) (numHeld - 1)], false, true);
             return;
@@ -157,6 +173,8 @@ public:
     void flush()
     {
         voice.reset();
+        for (auto& v : pv) v.reset();
+        pvNote.fill (-1);
         stopSequencerNote();
         delay.reset();
         delay.snap();
@@ -171,6 +189,7 @@ public:
         numHeld = 0;
         root = -1;
         voice.noteOff();
+        releasePoly();
         stopSequencerNote();
     }
 
@@ -230,6 +249,13 @@ public:
         }
 
         voice.getNextSample (m, outL, outR);
+        for (auto& v : pv)                                    // the chord voices (only the ones that are sounding cost anything)
+        {
+            if (! v.isSounding()) continue;
+            float pl = 0.0f, pr = 0.0f;
+            v.getNextSample (m, pl, pr);
+            outL += pl * kPolyGain; outR += pr * kPolyGain;
+        }
 
         delay.process (outL, outR);
 
@@ -248,7 +274,9 @@ public:
     {
         uiLfoPhase0.store (lfo[0].getPhase());
         uiLfoPhase1.store (lfo[1].getPhase());
-        uiAmpEnv.store (voice.getAmpLevel());
+        float amp = voice.getAmpLevel();
+        for (auto& v : pv) amp = std::max (amp, v.getAmpLevel());
+        uiAmpEnv.store (amp);
         uiFiltEnv.store (voice.getFilterLevel());
     }
 
@@ -381,6 +409,38 @@ private:
         prevSounding = true;
     }
 
+    // ---- chord mode: a small pool of voices, one per held key; a new key takes a free voice, else the oldest one
+    void polyNoteOn (int note, int velocity)
+    {
+        int idx = -1;
+        for (size_t i = 0; i < pv.size(); ++i) if (pvNote[i] == note) { idx = (int) i; break; }        // the same key again: retrigger its voice
+        if (idx < 0) for (size_t i = 0; i < pv.size(); ++i) if (! pv[i].isSounding()) { idx = (int) i; break; }
+        if (idx < 0)
+        {
+            unsigned oldest = 0xffffffffu;
+            for (size_t i = 0; i < pv.size(); ++i) if (pvAge[i] < oldest) { oldest = pvAge[i]; idx = (int) i; }
+        }
+        auto& v = pv[(size_t) idx];
+        if (! v.isSounding()) v.snapSmoothers();
+        v.noteOn (note, velocity >= 100, false);
+        pvNote[(size_t) idx] = note;
+        pvAge[(size_t) idx] = ++pvClock;
+        uiNote.store (note);
+        uiVel.store ((float) velocity / 127.0f);
+        uiTriggers.fetch_add (1u);
+    }
+
+    void polyNoteOff (int note)
+    {
+        for (size_t i = 0; i < pv.size(); ++i)
+            if (pvNote[i] == note) { pv[i].noteOff(); pvNote[i] = -1; }
+    }
+
+    void releasePoly()
+    {
+        for (size_t i = 0; i < pv.size(); ++i) { pv[i].noteOff(); pvNote[i] = -1; }
+    }
+
     void pushHeld (int note)
     {
         if (numHeld < (int) held.size()) held[(size_t) numHeld++] = note;
@@ -417,7 +477,14 @@ private:
         numHeld = j;
     }
 
+    static constexpr int kPolyVoices = 6;
+    static constexpr float kPolyGain = 0.6f;                 // a chord is louder than one note: keep it in the same ballpark
     AcidVoice voice;
+    std::array<AcidVoice, kPolyVoices> pv;
+    std::array<int, kPolyVoices> pvNote {};
+    std::array<unsigned, kPolyVoices> pvAge {};
+    unsigned pvClock = 0;
+    bool polyNow = false;
     dsp::Lfo lfo[2];
     dsp::PingPongDelay delay;
     dsp::fx::Rack rack;

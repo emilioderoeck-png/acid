@@ -75,6 +75,7 @@ private:
     std::unique_ptr<Monsters::MonsterOverlay> themeOverlay;     // ACIDsquared: pick a monster
     Monsters::MonsterStage stage;                               // the monster that walks, idles and dances in the macro strip
     Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and OUROBOROS swim about behind the whole window
+    void updateCableObstacles();
     Cables::CableField cables;                                  // the small characters: patch cables that light up with the notes
     int giantTick = 0;
     Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse

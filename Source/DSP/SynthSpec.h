@@ -44,6 +44,7 @@ enum P : int
     // ---- globals
     RAND_AMT,
     MACRO1, MACRO2, MACRO3, MACRO4,    // global performance knobs: not part of a scene or a preset
+    POLY,                              // chord mode: play several notes at once (a setting of the plugin, not of a preset)
     P_COUNT
 };
 
@@ -264,7 +265,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (GEN_ACCENT,  "genaccent",  "Gen Accent",  0.0f, 1.0f, 0.25f, 1.0f, "pct"),
     fl (GEN_SLIDE,   "genslide",   "Gen Slide",   0.0f, 1.0f, 0.2f, 1.0f, "pct"),
     fl (GEN_LOCKS,   "genlocks",   "Gen Cutoff Locks", 0.0f, 1.0f, 0.25f, 1.0f, "pct"),
-    ch (GEN_SCALE,   "genscale",   "Gen Scale", "MINOR|PHRYG|PENTA|BLUES|CHROM", 0),
+    ch (GEN_SCALE,   "genscale",   "Gen Scale", "MINOR|PHRYG|PENTA|BLUES|CHROM|MAJOR|DORIAN|LYDIAN|MIXOLYD|HARM MIN|MEL MIN|PHRYG DOM|HUNGARIAN|ARABIC|JAPANESE|WHOLE TONE|MAJ PENTA|LOCRIAN|DIMINISHED", 0),
     ch (GEN_RANGE,   "genrange",   "Gen Range", "1 OCT|2 OCT|3 OCT", 1),
     // ---- globals
     fl (RAND_AMT, "randamt", "Randomise Amount", 0.0f, 1.0f, 1.0f, 1.0f, "pct"),
@@ -272,6 +273,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (MACRO2,   "macro2",  "Macro 2",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    bl (POLY,     "poly",    "Chord Mode (Poly)", false),
 };
 
 #undef ACID_LFO_DESTS

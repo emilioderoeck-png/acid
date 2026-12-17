@@ -494,6 +494,143 @@ def fx_bank():
     return m.lines
 
 # ----------------------------------------------------------------------------------------------- the file
+
+# ----------------------------------------------------------------------------------------------- STAB, second bank (0.16)
+def stab2_bank():
+    m = Maker("STAB", 188)
+    adj = ["CLUB", "WAREHOUSE", "CHICAGO", "DETROIT", "BERLIN", "BALEARIC", "SUNSET", "LASER", "CRYSTAL", "VELVET", "STEEL", "GLASS", "PAINTED", "ROUGH", "SMOOTH", "ELECTRIC", "COSMIC", "MIDNIGHT", "GOLDEN", "TURBO",
+           "UPLIFTING", "CINEMA", "PIANO", "ORGAN", "FUTURE", "RETRO", "SUPER", "MEGA", "JUNGLE", "RIDE"]
+    noun = ["STAB", "CHORD", "HIT", "RAVE", "BLAST", "PUNCH", "SLAM", "STRIKE", "FLASH", "SHOT"]
+    pool = [f"{a} {n}" for a in adj for n in noun]; m.rng.shuffle(pool)
+    kinds = ["organ", "hoover", "brass", "string", "dub", "supersaw", "keys", "acid"]
+    for i in range(48):
+        kind = kinds[i % len(kinds)]
+        p = {}
+        p["unison"] = 1
+        if kind == "organ":                                               # a house organ stab
+            p["o1wave"] = wv(m.c(["SQR"] + W("PULSE", 5, 12) + W("TWIN PULSE", 1, 6))); p["o2wave"] = wv(m.c(["SQR", "SAW"] + W("PULSE", 6, 12))); p["o2level"] = m.r(0.5, 0.9); p["o2oct"] = m.c([0, 1]); p["o2fine"] = m.r(-8, 8, 0)
+            p["o3wave"] = "SINE"; p["o3level"] = m.r(0.2, 0.45); p["o3oct"] = -1
+            p["unison"] = m.c([1, 2, 3]); p["unidetune"] = m.r(0.1, 0.3)
+            p["ftype"] = m.c(["LP24", "LP12"]); p["cutoff"] = m.r(1200, 3200, 0); p["resonance"] = m.r(0.08, 0.3); p["envamt"] = m.r(0.2, 0.5)
+            p["fenvd"] = m.r(0.08, 0.22); p["aenvd"] = m.r(0.1, 0.22); p["aenvs"] = 0.0; p["aenvr"] = m.r(0.06, 0.14)
+        elif kind == "hoover":                                            # the rave hoover: detuned saws dropping in pitch
+            p["o1wave"] = wv(m.c(["SAW"] + W("PD SAW", 3, 10) + W("SYNC SAW", 3, 10))); p["o2wave"] = "SAW"; p["o2level"] = m.r(0.6, 0.9); p["o2fine"] = m.r(8, 22, 0)
+            p["o3wave"] = wv(m.c(["SAW", "SQR"])); p["o3level"] = m.r(0.4, 0.7); p["o3oct"] = -1; p["o3fine"] = m.r(-20, -6, 0)
+            p["unison"] = m.c([3, 5]); p["unidetune"] = m.r(0.35, 0.7)
+            p["penvamt"] = m.r(-12, -5, 1); p["penvtime"] = m.r(0.08, 0.3)
+            p["ftype"] = m.c(["LP24", "LP18_303", "LP12"]); p["cutoff"] = m.r(1500, 4500, 0); p["resonance"] = m.r(0.15, 0.4); p["envamt"] = m.r(0.1, 0.4)
+            p["fenvd"] = m.r(0.2, 0.5); p["aenvd"] = m.r(0.3, 0.7); p["aenvs"] = m.r(0.3, 0.6); p["aenvr"] = m.r(0.15, 0.4)
+            p["dtype"] = m.c(["SOFT", "TUBE", "HARD"]); p["ddrive"] = m.r(0.15, 0.4)
+        elif kind == "brass":                                             # italo / disco brass
+            p["o1wave"] = wv(m.c(W("BRASS", 1, 12) + ["SAW"])); p["o2wave"] = wv(m.c(W("BRASS", 1, 12) + W("SOFT SAW", 5, 12))); p["o2level"] = m.r(0.5, 0.9); p["o2fine"] = m.r(-10, 10, 0)
+            p["unison"] = m.c([2, 3]); p["unidetune"] = m.r(0.12, 0.3)
+            p["ftype"] = "LP12"; p["cutoff"] = m.r(700, 1600, 0); p["resonance"] = m.r(0.1, 0.3); p["envamt"] = m.r(0.45, 0.8)
+            p["fenva"] = m.r(0.01, 0.05); p["fenvd"] = m.r(0.15, 0.3); p["aenva"] = m.r(0.004, 0.02); p["aenvd"] = m.r(0.18, 0.35); p["aenvs"] = m.r(0.05, 0.3); p["aenvr"] = m.r(0.08, 0.2)
+        elif kind == "string":                                            # a Detroit string stab
+            p["o1wave"] = wv(m.c(W("CHORD", 1, 16) + W("SOFT SAW", 5, 12))); p["o2wave"] = wv(m.c(W("SOFT SAW", 5, 12) + ["SAW"])); p["o2level"] = m.r(0.5, 0.9); p["o2fine"] = m.r(-12, 12, 0)
+            p["unison"] = m.c([3, 4, 5]); p["unidetune"] = m.r(0.2, 0.4)
+            p["ftype"] = m.c(["LP24", "LP12"]); p["cutoff"] = m.r(1500, 4000, 0); p["resonance"] = m.r(0.05, 0.25); p["envamt"] = m.r(0.15, 0.4)
+            p["aenva"] = m.r(0.015, 0.06); p["aenvd"] = m.r(0.3, 0.7); p["aenvs"] = m.r(0.1, 0.4); p["aenvr"] = m.r(0.2, 0.5); p["fenvd"] = m.r(0.2, 0.5)
+        elif kind == "dub":                                               # a dub chord: soft, filtered, drenched in echo
+            p["o1wave"] = wv(m.c(["SQR"] + W("PULSE", 5, 10) + W("SOFT SQR", 3, 8))); p["o2wave"] = wv(m.c(["SAW", "TRI"])); p["o2level"] = m.r(0.3, 0.6); p["o2oct"] = m.c([0, 1])
+            p["ftype"] = m.c(["LP12", "LP24", "LP_MS20"]); p["cutoff"] = m.r(400, 1100, 0); p["resonance"] = m.r(0.2, 0.55); p["envamt"] = m.r(0.3, 0.6)
+            p["fenvd"] = m.r(0.15, 0.35); p["aenvd"] = m.r(0.2, 0.4); p["aenvs"] = 0.0; p["aenvr"] = m.r(0.1, 0.3)
+        elif kind == "supersaw":                                          # the trance supersaw stab
+            p["o1wave"] = wv(m.c(["SAW"] + W("SOFT SAW", 5, 12) + W("SYNC SAW", 3, 8))); p["o2wave"] = "SAW"; p["o2level"] = m.r(0.7, 1.0); p["o2fine"] = m.r(-12, 12, 0); p["o2semi"] = m.c([0, 0, 12])
+            p["o3wave"] = "SAW"; p["o3level"] = m.r(0.3, 0.6); p["o3oct"] = m.c([-1, 1]); p["o3fine"] = m.r(-10, 10, 0)
+            p["unison"] = m.c([5, 7]); p["unidetune"] = m.r(0.4, 0.75); p["unispread"] = 1.0
+            p["ftype"] = m.c(["LP24", "LP12", "LP36"]); p["cutoff"] = m.r(1500, 4200, 0); p["resonance"] = m.r(0.08, 0.28); p["envamt"] = m.r(0.3, 0.6)
+            p["fenvd"] = m.r(0.1, 0.25); p["aenvd"] = m.r(0.18, 0.4); p["aenvs"] = m.r(0.0, 0.25); p["aenvr"] = m.r(0.12, 0.35)
+        elif kind == "keys":                                              # an electric-piano or bell stab
+            p["o1wave"] = wv(m.c(["SINE"] + W("BELL", 1, 12) + W("FM", 1, 4))); p["o2wave"] = "SINE"; p["o2level"] = m.r(0.2, 0.5); p["o2oct"] = m.c([0, 1]); p["fm21"] = m.r(0.15, 0.45); p["fmenv"] = m.r(0.5, 0.9)
+            p["ftype"] = "LP24"; p["cutoff"] = m.r(2500, 7000, 0); p["resonance"] = m.r(0.05, 0.2); p["envamt"] = m.r(0.0, 0.3); p["keytrack"] = m.r(0.3, 0.7)
+            p["aenvd"] = m.r(0.25, 0.6); p["aenvs"] = 0.0; p["aenvr"] = m.r(0.15, 0.4); p["fenvd"] = m.r(0.1, 0.3)
+        else:                                                             # acid chord: resonant and short
+            p["o1wave"] = wv(m.c(["SAW", "SQR"] + W("RES SAW", 3, 14) + W("PULSE", 5, 12))); p["o2wave"] = wv(m.c(["SAW", "SQR"])); p["o2level"] = m.r(0.4, 0.8); p["o2semi"] = m.c([0, 7, 12, 5]); p["o2fine"] = m.r(-8, 8, 0)
+            p["ftype"] = m.c(["LP18_303", "LP_MS20", "LP24"]); p["cutoff"] = m.r(350, 900, 0); p["resonance"] = m.r(0.5, 0.8); p["envamt"] = m.r(0.55, 0.9)
+            p["fenvd"] = m.r(0.1, 0.25); p["aenvd"] = m.r(0.12, 0.3); p["aenvs"] = 0.0; p["aenvr"] = m.r(0.06, 0.18); p["accent"] = m.r(0.5, 0.9)
+        p.setdefault("o1pw", m.r(0.3, 0.7)); p.setdefault("o2pw", m.r(0.3, 0.7))
+        p.setdefault("unidetune", m.r(0.15, 0.35)); p.setdefault("unispread", m.r(0.6, 1.0))
+        p.setdefault("keytrack", m.r(0.15, 0.5)); p.setdefault("dtype", m.c(["SOFT", "OFF", "TUBE"])); p.setdefault("ddrive", m.r(0.03, 0.12))
+        p["l1shape"] = "TRI"; p["l1dest"] = m.c(["PW", "CUTOFF"]); p["l1rate"] = m.r(0.3, 2.5); p["l1depth"] = m.r(0.12, 0.35)
+        p["l2shape"] = "SINE"; p["l2dest"] = "PITCH"; p["l2rate"] = m.r(0.1, 0.5); p["l2depth"] = 0.02
+        # space: echo and room, shaped to the kind of stab
+        if kind == "dub":
+            p["dlymix"] = m.r(0.35, 0.55); p["dlytime"] = m.c(["1/8D", "1/4"]); p["dlyfb"] = m.r(0.55, 0.78); p["dlytone"] = m.r(0.25, 0.45)
+            fx(p, 1, "DUB_ECHO", m.r(0.3, 0.5), 0.4, 0.55, 0.45); reverb(p, 2, m.r(0.2, 0.4), m.r(0.5, 0.8), 0.5)
+        elif kind == "supersaw":
+            p["dlymix"] = m.r(0.2, 0.35); p["dlytime"] = m.c(["1/8D", "1/4"]); p["dlyfb"] = m.r(0.35, 0.55); p["dlytone"] = m.r(0.4, 0.65)
+            reverb(p, 1, m.r(0.25, 0.45), m.r(0.6, 0.9), 0.45); fx(p, 2, m.c(["WIDENER", "PUMP", "CHORUS"]), m.r(0.3, 0.6), 0.5, 0.45, 0.5)
+        else:
+            p["dlymix"] = m.r(0.15, 0.35); p["dlytime"] = m.c(["1/8D", "1/4", "1/8"]); p["dlyfb"] = m.r(0.3, 0.55); p["dlytone"] = m.r(0.3, 0.55)
+            reverb(p, 1, m.r(0.15, 0.32), m.r(0.4, 0.75), 0.5)
+            if m.chance(0.6): fx(p, 2, m.c(["CHORUS", "PHASER", "WIDENER", "TAPE", "COMPRESS"]), m.r(0.25, 0.55), 0.3, 0.5, 0.5)
+        p["volume"] = 0.3
+        m2 = m.c([("PUNCH", "F.DEC:0.25,ENV_AMT:0.3"), ("ECHO", "DLY_MIX:0.35,DLY_FB:0.2"), ("WIDTH", "UNI_DET:0.3,UNI_SPR:0.3"), ("WARP", "O1_PW:0.4,O2_PW:0.4"), ("TAIL", "A.DEC:0.3,A.REL:0.25")])
+        m.add(m.name(pool), "-", p, ("CUTOFF", "CUTOFF:0.4"), m2)
+    return m.lines
+
+# ----------------------------------------------------------------------------------------------- BASS, progressive house + trance (0.16)
+def bass2_bank():
+    m = Maker("BASS", 233)
+    adj = ["PROG", "TRANCE", "UPLIFT", "SUNRISE", "ARENA", "NIGHT BUS", "HORIZON", "AURORA", "PULSAR", "LASER", "FESTIVAL", "BALEARIC", "OFFBEAT", "ROLLING", "ORBITAL", "CIRCUIT", "SKYLINE", "EUPHORIC", "DRIVING", "LONG HAUL"]
+    noun = ["ROLL", "PULSE", "BASS", "PLUCK", "DRIVE", "SURGE", "GATE", "RIDE", "SUB", "CHUG", "BOUNCE", "RUNNER"]
+    pool = [f"{a} {n}" for a in adj for n in noun]; m.rng.shuffle(pool)
+    kinds = ["prog", "trance", "pump", "gated", "uplift", "pluck"]
+    for i in range(36):
+        kind = kinds[i % len(kinds)]
+        p = {}
+        p["unison"] = 1
+        if kind == "prog":                                                # a deep progressive house bass: saw + sub, round and moving
+            p["o1wave"] = wv(m.c(["SAW"] + W("SOFT SAW", 5, 12) + W("PD SAW", 2, 8))); p["o2wave"] = "SINE"; p["o2level"] = m.r(0.5, 0.85); p["o2oct"] = -1
+            p["o3wave"] = wv(m.c(["SQR", "SAW"] + W("PULSE", 6, 12))); p["o3level"] = m.r(0.2, 0.45); p["o3fine"] = m.r(-9, 9, 0)
+            p["ftype"] = m.c(["LP24", "LP12", "LP_MS20"]); p["cutoff"] = m.r(260, 650, 0); p["resonance"] = m.r(0.12, 0.4); p["envamt"] = m.r(0.25, 0.55)
+            p["fenvd"] = m.r(0.18, 0.34); p["aenvd"] = m.r(0.3, 0.6); p["aenvs"] = m.r(0.55, 0.9); p["aenvr"] = m.r(0.08, 0.2)
+            p["glide"] = m.r(25, 90, 0)
+            pat = m.c([25, 27, 9, 2])
+        elif kind == "trance":                                            # the rolling offbeat trance bass: tight, 16ths, almost no sustain
+            p["o1wave"] = wv(m.c(["SAW"] + W("SOFT SAW", 6, 12) + W("OCT STACK", 1, 6))); p["o2wave"] = m.c(["SAW", "SQR"]); p["o2level"] = m.r(0.4, 0.7); p["o2oct"] = m.c([-1, 0]); p["o2fine"] = m.r(-8, 8, 0)
+            p["ftype"] = m.c(["LP24", "LP18_303", "LP36"]); p["cutoff"] = m.r(380, 820, 0); p["resonance"] = m.r(0.18, 0.42); p["envamt"] = m.r(0.35, 0.65)
+            p["fenvd"] = m.r(0.09, 0.2); p["aenvd"] = m.r(0.1, 0.2); p["aenvs"] = m.r(0.0, 0.15); p["aenvr"] = m.r(0.04, 0.1)
+            pat = 24
+        elif kind == "pump":                                              # a sidechained sub: ducks on every beat
+            p["o1wave"] = wv(m.c(["SINE", "TRI"] + W("SOFT SAW", 7, 12))); p["o2wave"] = "SAW"; p["o2level"] = m.r(0.25, 0.5); p["o2oct"] = m.c([-1, 0])
+            p["ftype"] = m.c(["LP24", "LP12"]); p["cutoff"] = m.r(180, 420, 0); p["resonance"] = m.r(0.1, 0.3); p["envamt"] = m.r(0.1, 0.35)
+            p["fenvd"] = m.r(0.2, 0.4); p["aenvd"] = m.r(0.4, 0.8); p["aenvs"] = m.r(0.7, 1.0); p["aenvr"] = m.r(0.1, 0.25)
+            pat = m.c([25, 2, 22])
+        elif kind == "gated":                                             # a gated pulse bass chopped by a trance gate
+            p["o1wave"] = wv(m.c(["SQR"] + W("PULSE", 6, 12) + W("TWIN PULSE", 1, 8))); p["o2wave"] = "SAW"; p["o2level"] = m.r(0.4, 0.7); p["o2oct"] = -1
+            p["ftype"] = m.c(["LP24", "LP18_303"]); p["cutoff"] = m.r(300, 700, 0); p["resonance"] = m.r(0.2, 0.45); p["envamt"] = m.r(0.2, 0.5)
+            p["fenvd"] = m.r(0.15, 0.3); p["aenvd"] = m.r(0.3, 0.6); p["aenvs"] = m.r(0.7, 1.0); p["aenvr"] = m.r(0.05, 0.12)
+            pat = m.c([24, 26, 4])
+        elif kind == "uplift":                                            # a big uplifting supersaw bass
+            p["o1wave"] = "SAW"; p["o2wave"] = "SAW"; p["o2level"] = m.r(0.7, 1.0); p["o2fine"] = m.r(-14, 14, 0); p["o3wave"] = "SQR"; p["o3level"] = m.r(0.3, 0.55); p["o3oct"] = -1
+            p["unison"] = m.c([3, 5]); p["unidetune"] = m.r(0.25, 0.5); p["unispread"] = m.r(0.4, 0.8)
+            p["ftype"] = m.c(["LP24", "LP36"]); p["cutoff"] = m.r(500, 1200, 0); p["resonance"] = m.r(0.12, 0.34); p["envamt"] = m.r(0.2, 0.5)
+            p["fenvd"] = m.r(0.2, 0.4); p["aenvd"] = m.r(0.4, 0.8); p["aenvs"] = m.r(0.6, 1.0); p["aenvr"] = m.r(0.1, 0.25)
+            pat = m.c([26, 24, 17])
+        else:                                                             # a short plucked prog bass
+            p["o1wave"] = wv(m.c(["SAW", "SQR"] + W("PLUCK", 1, 14) + W("PD SAW", 3, 10))); p["o2wave"] = "SINE"; p["o2level"] = m.r(0.4, 0.8); p["o2oct"] = -1
+            p["ftype"] = m.c(["LP24", "LP18_303", "LP12"]); p["cutoff"] = m.r(240, 520, 0); p["resonance"] = m.r(0.2, 0.5); p["envamt"] = m.r(0.45, 0.8)
+            p["fenvd"] = m.r(0.12, 0.26); p["aenvd"] = m.r(0.14, 0.3); p["aenvs"] = m.r(0.05, 0.3); p["aenvr"] = m.r(0.05, 0.14)
+            pat = m.c([27, 25, 9, 12])
+        p["o1pw"] = m.r(0.35, 0.65)
+        p["unidetune"] = p.get("unidetune", 0.3)
+        p["l1shape"] = m.c(["SINE", "TRI"]); p["l1rate"] = m.r(0.1, 0.8); p["l1dest"] = m.c(["CUTOFF", "PW"]); p["l1depth"] = m.r(0.1, 0.25)
+        p["l2shape"] = "SINE"; p["l2rate"] = m.r(0.05, 0.3); p["l2dest"] = "PITCH"; p["l2depth"] = 0.02
+        p["dtype"] = m.c(["SOFT", "TUBE", "SOFT"]); p["ddrive"] = m.r(0.05, 0.16)
+        fx(p, 1, "COMPRESS", 1.0, 0.5, 0.45, 0.3)
+        if kind == "pump": fx(p, 2, "PUMP", m.r(0.55, 0.85), 0.55, 0.5, 0.5)
+        elif kind == "gated": fx(p, 2, "TRANCE_GATE", m.r(0.55, 0.9), m.r(0.2, 0.8), m.r(0.5, 0.85), 0.35)
+        elif kind == "prog" and m.chance(0.7): fx(p, 2, "PUMP", m.r(0.35, 0.6), 0.5, 0.5, 0.5)
+        elif m.chance(0.5): chorus(p, 2, m.r(0.1, 0.25), 0.15, 0.4, 0.4)
+        p["seqon"] = 1 if i % 2 == 0 else None
+        p["seqgate"] = m.r(0.5, 0.85); p["seqswing"] = 0
+        p["volume"] = 0.3
+        m2 = m.c([("GRIT", "DRIVE:0.3,DIST_MIX:0.15"), ("SUB", "O2_LVL:0.35,O2_FINE:0.1"), ("PUNCH", "F.DEC:0.25,ENV_AMT:0.3"), ("WIDTH", "UNI_DET:0.3,UNI_SPR:0.3"), ("OPEN", "CUTOFF:0.3,RESO:0.15")])
+        m.add(m.name(pool), pat, p, ("CUTOFF", "CUTOFF:0.4,RESO:0.1"), m2)
+    return m.lines
+
 def main():
     vols = {}
     if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -503,7 +640,7 @@ def main():
     drop = set()
     if len(sys.argv) > 2 and os.path.exists(sys.argv[2]):
         drop = set(l.strip() for l in open(sys.argv[2]) if l.strip())
-    banks = [acid_bank, bass_bank, lead_bank, pad_bank, ambient_bank, pluck_bank, keys_bank, stab_bank, seq_bank, perc_bank, fx_bank]
+    banks = [acid_bank, bass_bank, lead_bank, pad_bank, ambient_bank, pluck_bank, keys_bank, stab_bank, seq_bank, perc_bank, fx_bank, stab2_bank, bass2_bank]
     lines = ["INIT/INIT/-/ddrive=0.12"]
     for b in banks:
         lines += b()

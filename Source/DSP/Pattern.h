@@ -125,14 +125,15 @@ inline PatternData parsePattern (const std::string& text)
     return p;
 }
 
-constexpr int kNumFactoryPatterns = 24;
+constexpr int kNumFactoryPatterns = 28;
 
 inline const char* factoryPatternName (int i)
 {
     static const char* n[kNumFactoryPatterns] = {
         "CLASSIC", "DRIVING", "OFFBEAT", "ARP UP", "ROLLING", "SPARSE", "ZIGZAG", "BOUNCE",
         "ACID TRAIN", "HOUSE JACK", "DETROIT", "EBM DRIVE", "DUB ROOT", "ELECTRO", "BREAK BASS", "MINOR ARP",
-        "PHRYGIAN", "OCTAVES", "STUTTER", "SLIDER", "ACCENT RUN", "LONG TIE", "SYNCOPATED", "ONE DROP" };
+        "PHRYGIAN", "OCTAVES", "STUTTER", "SLIDER", "ACCENT RUN", "LONG TIE", "SYNCOPATED", "ONE DROP",
+        "TRANCE ROLL", "PROG PULSE", "UPLIFT", "PROG BOUNCE" };
     return n[std::clamp (i, 0, kNumFactoryPatterns - 1)];
 }
 
@@ -163,6 +164,10 @@ inline PatternData factoryPattern (int i)
         "0a 0t 0t 0t 7 0t 0t 5 0 0t 0t 12s 10 0t 7 .",
         "0 . . 0a . . 7 . . 0 . 12a . . 10 .",
         "0 . . . 0 . . . 0 . . . 0 . 7 .",
+        ". 0 0 0a . 0 0 0 . 0 0 0a . 0 0 12",
+        ". 0 . 0 . 0a . 0 . 0 . 0a . 0 . 7",
+        "0a 0 0 0 0 0 12 0 3a 3 3 3 5 5 7a 7",
+        "0 . 0 0a . 0 . 0 12 . 0 0a . 0 7 .",
     };
     return parsePattern (text[std::clamp (i, 0, kNumFactoryPatterns - 1)]);
 }
@@ -191,7 +196,21 @@ inline const std::vector<int>& scaleIntervals (int scale)
         { 0, 1, 3, 5, 7, 8, 10 },        // phrygian
         { 0, 3, 5, 7, 10 },              // minor pentatonic
         { 0, 3, 5, 6, 7, 10 },           // blues
-        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }   // chromatic
+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },  // chromatic
+        { 0, 2, 4, 5, 7, 9, 11 },        // major
+        { 0, 2, 3, 5, 7, 9, 10 },        // dorian
+        { 0, 2, 4, 6, 7, 9, 11 },        // lydian
+        { 0, 2, 4, 5, 7, 9, 10 },        // mixolydian
+        { 0, 2, 3, 5, 7, 8, 11 },        // harmonic minor
+        { 0, 2, 3, 5, 7, 9, 11 },        // melodic minor
+        { 0, 1, 4, 5, 7, 8, 10 },        // phrygian dominant
+        { 0, 2, 3, 6, 7, 8, 11 },        // hungarian minor
+        { 0, 1, 4, 5, 7, 8, 11 },        // arabic (double harmonic)
+        { 0, 1, 5, 7, 8 },               // japanese (in sen)
+        { 0, 2, 4, 6, 8, 10 },           // whole tone
+        { 0, 2, 4, 7, 9 },               // major pentatonic
+        { 0, 1, 3, 5, 6, 8, 10 },        // locrian
+        { 0, 2, 3, 5, 6, 8, 9, 11 }      // diminished (whole-half)
     };
     return scales[(size_t) std::clamp (scale, 0, (int) scales.size() - 1)];
 }

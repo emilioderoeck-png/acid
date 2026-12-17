@@ -83,6 +83,7 @@ public:
     // ---- step sequencer
     void randomizePattern();            // a new pattern, the same in every bar
     void mutatePattern();               // varies the bar you are looking at
+    void clearPattern();                // empties the bar you are looking at
     void editStep (int bar, int step, const Step& s);        // one step of one bar (keeps the bars after the loop in step)
     void copyBarToAll (int bar);
     int  getViewBar() const { return viewBar.load(); }

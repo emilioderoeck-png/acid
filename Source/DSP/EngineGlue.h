@@ -20,6 +20,7 @@ inline AcidEngine::SeqParams makeSeqParams (const float* v)
     s.swing     = (double) v[SEQ_SWING] * 0.5;
     s.gateLen   = (double) v[SEQ_GATE];
     s.evolve    = v[SEQ_EVOLVE];
+    s.poly      = v[POLY] > 0.5f;
     return s;
 }
 

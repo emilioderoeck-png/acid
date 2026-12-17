@@ -177,14 +177,16 @@ namespace Giants
             const float a = rot - slant * sd, ca = std::cos (a), sa = std::sin (a);
             auto R = [&] (float x, float y) { const float lx = x * sd; return Pt { cx + lx * ca - y * sa, cy + lx * sa + y * ca }; };
             const u32 hot = mix (P.neon, 0xffffffff, 0.75f);
-            ellDither (cx, cy, len * 1.02f + 2.0f + flare * 2.0f, th * 1.5f + 2.0f + flare * 1.5f, a, P.eyeRing);                // the glow
+            ellDither (cx, cy, len * 1.02f + 2.0f + flare * 4.0f, th * 1.5f + 2.0f + flare * 3.0f, a, P.eyeRing);                // the glow, wider with the sound
+            if (flare > 0.35f) ellDither (cx, cy, len * 1.02f + 6.0f + flare * 4.0f, th * 1.5f + 5.0f + flare * 3.0f, a, P.eyeRing);
             tri (R (-len - 2.5f, 0.0f), R (0.0f, -th - 2.5f), R (len + 2.5f, 0.0f), P.edge);                             // the socket
             tri (R (-len - 2.5f, 0.0f), R (0.0f, th * 0.75f + 2.5f), R (len + 2.5f, 0.0f), P.edge);
             tri (R (len - 2.0f, -th * 0.2f), R (len + 7.0f + flare * 2.0f, -th * 1.5f), R (len + 1.0f, 0.5f), P.neon);   // the swept-back spike
             tri (R (-len, 0.0f), R (0.0f, -th), R (len, 0.0f), P.neon);                                                  // the blade
             tri (R (-len, 0.0f), R (0.0f, th * 0.70f), R (len, 0.0f), P.neon);
-            tri (R (-len * 0.62f, 0.0f), R (0.0f, -th * 0.42f), R (len * 0.62f, 0.0f), hot);                             // the white-hot core
-            tri (R (-len * 0.62f, 0.0f), R (0.0f, th * 0.30f), R (len * 0.62f, 0.0f), hot);
+            const float k = 0.62f + 0.22f * std::min (1.0f, flare);                                                          // the white-hot core grows
+            tri (R (-len * k, 0.0f), R (0.0f, -th * (0.42f + 0.2f * std::min (1.0f, flare))), R (len * k, 0.0f), hot);                // the white-hot core
+            tri (R (-len * k, 0.0f), R (0.0f, th * (0.30f + 0.15f * std::min (1.0f, flare))), R (len * k, 0.0f), hot);
         }
     };
 
@@ -300,8 +302,8 @@ namespace Giants
             const float sd = (float) side;
             c.stroke ({ cx + sd * 3.0f, cy - 3.0f + lower }, { cx + sd * 31.0f, cy - 17.0f + lower }, 3.6f, 3.0f, P.edge);
             c.stroke ({ cx + sd * 3.0f, cy - 5.0f + lower }, { cx + sd * 30.0f, cy - 19.0f + lower }, 1.3f, 1.0f, mark);
-            c.bladeEye (cx + sd * 17.0f, cy + 5.0f + lower, sd, 12.5f, 5.0f - hit * 0.8f, 0.46f, 0.0f, hit * 1.5f, P);
-            c.bladeEye (cx + sd * 32.0f, cy + 15.0f, sd, 6.0f, 2.3f, 0.5f, 0.0f, hit, P);
+            c.bladeEye (cx + sd * 17.0f, cy + 5.0f + lower, sd, 12.5f, 5.0f - hit * 0.8f, 0.46f, 0.0f, std::max (hit * 1.5f, lvl * 1.1f), P);
+            c.bladeEye (cx + sd * 32.0f, cy + 15.0f, sd, 6.0f, 2.3f, 0.5f, 0.0f, std::max (hit, lvl * 0.9f), P);
         }
     }
 
@@ -396,7 +398,7 @@ namespace Giants
             const Pt q { hinge.x + (lowTip.x - hinge.x) * f, hinge.y + (lowTip.y - hinge.y) * f };
             c.tri ({ q.x - 2.4f, q.y }, { q.x + 2.4f, q.y }, { q.x + 0.5f, q.y - 7.0f + 2.0f * f }, tooth);
         }
-        c.bladeEye (h.x - 4.0f, h.y - 5.0f, 1.0f, 8.5f, 3.0f, -0.40f, 0.0f, 0.0f, P);
+        c.bladeEye (h.x - 4.0f, h.y - 5.0f, 1.0f, 8.5f, 3.0f, -0.40f, 0.0f, std::max (hit, lvl * 0.9f), P);
         c.stroke ({ h.x - 14.0f, h.y - 12.0f }, { h.x + 8.0f, h.y - 6.0f }, 2.4f, 1.6f, P.edge);  // a brow
     }
 
@@ -573,8 +575,8 @@ namespace Giants
         c.stroke (at (12.0f, 0.0f), at (24.0f, 0.0f), 1.0f, 0.8f, glowDim);                                // the visor slit
         c.stroke (at (3.0f, 8.0f), at (13.0f, 3.2f), 1.5f, 1.0f, steelDeep);                               // heavy brow plates
         c.stroke (at (3.0f, -8.0f), at (13.0f, -3.2f), 1.5f, 1.0f, steelDeep);
-        c.bladeEye (at (9.0f, 4.6f).x, at (9.0f, 4.6f).y, 1.0f, 4.4f, 1.6f, 0.55f, ang + 3.1416f, hit, P);
-        c.bladeEye (at (9.0f, -4.6f).x, at (9.0f, -4.6f).y, 1.0f, 4.4f, 1.6f, -0.55f, ang + 3.1416f, hit, P);
+        c.bladeEye (at (9.0f, 4.6f).x, at (9.0f, 4.6f).y, 1.0f, 4.4f, 1.6f, 0.55f, ang + 3.1416f, std::max (hit, lvl * 0.9f), P);
+        c.bladeEye (at (9.0f, -4.6f).x, at (9.0f, -4.6f).y, 1.0f, 4.4f, 1.6f, -0.55f, ang + 3.1416f, std::max (hit, lvl * 0.9f), P);
 
         // the antenna: a lamp on a jointed mast that bobs over the snout
         const float bob = std::sin (t * 3.0f) * 4.0f;

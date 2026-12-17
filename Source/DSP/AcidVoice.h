@@ -144,6 +144,15 @@ public:
         fenv.gateOff();
     }
 
+    // let every smoothed control jump to its target (a voice that has been idle is not advanced, so it must catch up before a note)
+    void snapSmoothers()
+    {
+        for (auto& s : sLevel) s.snap();
+        sNoise.snap(); sSmp.snap(); sCutoff.snap(); sReso.snap(); sEnvAmt.snap(); sVolume.snap();
+        sDrive.snap(); sMix.snap(); sFm21.snap(); sFm32.snap(); sTune.snap();
+        sCutoff2.snap(); sReso2.snap(); sMix2.snap(); sEnvAmt2.snap();
+    }
+
     bool  isSounding() const { return gate || aenv.isActive(); }
     float getAmpLevel() const { return aenv.getLevel(); }
     float getFilterLevel() const { return fenv.getLevel(); }

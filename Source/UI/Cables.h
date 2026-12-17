@@ -10,8 +10,9 @@
 // They only ever run horizontally or vertically and turn through 90 degrees, in different thicknesses and lengths, with
 // a few T-junctions that split off short stubs ending in pads. Everything sits on a coarse pixel grid, hard-edged,
 // like the rest of the interface. A note fires a bolt of light along a trace: it eases up to speed, surges and slows as
-// it goes, leaves a fading trail of lit pixels behind it, splits where there is a junction, and flashes the pad at the
-// end. Which trace is chosen follows a fixed pattern (the pitch does not matter); a harder note is faster, with a
+// it goes, leaves a smooth gradient of light behind it (brightest at the front, no leading dot), splits where there is
+// a junction, and lights the pad at the end. The traces are laid out in the gaps between the controls: the editor passes
+// in where the widgets are and each trace takes the candidate route that crosses the fewest of them. Which trace is chosen follows a fixed pattern (the pitch does not matter); a harder note is faster, with a
 // longer trail, and sometimes fires two traces at once.
 namespace Cables
 {
@@ -23,10 +24,18 @@ namespace Cables
         void setTheme (int i)
         {
             theme = juce::jlimit (0, Monsters::kCount - 1, i);
-            build();
             pulses.clear();
             lastTriggers = 0xffffffffu;
             cursor = 0;
+            cacheBounds = {};
+        }
+
+        // where the controls are (in the same coordinates as draw's area): the traces keep to the gaps between them
+        void setObstacles (const std::vector<juce::Rectangle<int>>& r)
+        {
+            if (r == obstacles) return;
+            obstacles = r;
+            pulses.clear();
             cacheBounds = {};
         }
 
@@ -90,7 +99,7 @@ namespace Cables
 
         void draw (juce::Graphics& g, juce::Rectangle<int> area)
         {
-            if (cacheBounds != area) rebuildPaths (area);
+            if (cacheBounds != area) { layout (area); rebuildPaths (area); }
             const auto& th = Monsters::kThemes[(size_t) theme];
             const auto ink = juce::Colour (th.ink), bg = juce::Colour (th.bg);
 
@@ -114,33 +123,30 @@ namespace Cables
                     g.fillRect (c.x - 2, c.y - 2, 4, 4);
                     if (t.padFlash > 0.0f)
                     {
-                        g.setColour (juce::Colour (t.col).withAlpha (0.35f + 0.6f * std::ceil (t.padFlash * 3.0f) / 3.0f));
+                        g.setColour (juce::Colour (t.col).withAlpha (0.15f + 0.8f * t.padFlash * t.padFlash));
                         g.fillRect (c.x - s / 2, c.y - s / 2, s, s);
                     }
                 }
             }
-            for (const auto& t : traces)                                                  // the lit pixels, fading in steps
+            for (const auto& t : traces)                                                  // the light: a soft glow under a smooth gradient
             {
                 const auto col = juce::Colour (t.col);
                 for (size_t i = 0; i < t.cells.size(); ++i)
                 {
                     const float l = t.level[i];
                     if (l <= 0.0f) continue;
-                    const float step = std::ceil (l * 4.0f) / 4.0f;
-                    g.setColour (col.withAlpha (0.20f + 0.75f * step));
+                    const float e = l * l;                                                // eased, so the front is much brighter than the tail
+                    g.setColour (col.withAlpha (0.20f * e));
+                    g.fillRect (t.cells[i].x - t.w / 2 - 3, t.cells[i].y - t.w / 2 - 3, t.w + 6, t.w + 6);
+                }
+                for (size_t i = 0; i < t.cells.size(); ++i)
+                {
+                    const float l = t.level[i];
+                    if (l <= 0.0f) continue;
+                    const float e = l * l;
+                    g.setColour (col.interpolatedWith (juce::Colours::white, 0.55f * e * e).withAlpha (0.12f + 0.85f * e));
                     g.fillRect (t.cells[i].x - t.w / 2, t.cells[i].y - t.w / 2, t.w, t.w);
                 }
-            }
-            for (const auto& p : pulses)                                                  // the head of each bolt is white-hot
-            {
-                const auto& t = traces[(size_t) p.trace];
-                if (p.head < 0 || p.head >= (int) t.cells.size()) continue;
-                const auto c = t.cells[(size_t) p.head];
-                const int s = t.w + 4;
-                g.setColour (juce::Colour (p.col).brighter (0.4f));
-                g.fillRect (c.x - s / 2, c.y - s / 2, s, s);
-                g.setColour (juce::Colours::white.withAlpha (0.9f));
-                g.fillRect (c.x - t.w / 2, c.y - t.w / 2, t.w, t.w);
             }
         }
 
@@ -157,42 +163,78 @@ namespace Cables
             juce::Path path;
             int w = 6;
             bool hasPad = false;
-            float padFlash = 0.0f, decay = 2.6f;
+            float padFlash = 0.0f, decay = 1.8f;
             juce::uint32 col = 0xffffffff;
         };
         struct Pulse { int trace; float pos, speed, age, phase; int head; juce::uint32 col; float decay; bool done; };
 
         static float clamp01 (float v, float lo, float hi) { return std::max (lo, std::min (hi, v)); }
 
-        void build()
+        // a calm trace: long runs, few turns, and every turn only a small step to the next lane
+        static Trace candidate (juce::Random& rnd, bool horiz, float laneLo, float laneHi)
+        {
+            Trace t;
+            t.w = 4 + 2 * rnd.nextInt (3);                                              // 4, 6 or 8 pixels: not uniform
+            float lane = laneLo + (laneHi - laneLo) * rnd.nextFloat();
+            float along = -0.03f;
+            auto put = [&] (float a, float c) { t.corners.push_back (horiz ? juce::Point<float> (a, c) : juce::Point<float> (c, a)); };
+            put (along, lane);
+            int turns = 0;
+            while (along < 1.02f)
+            {
+                along += 0.28f + 0.30f * rnd.nextFloat();
+                if (along >= 1.0f || turns >= 3) { put (1.03f, lane); break; }
+                put (along, lane);                                                      // run, then turn through 90 degrees
+                float next = lane + (rnd.nextBool() ? 1.0f : -1.0f) * (0.05f + 0.12f * rnd.nextFloat());
+                if (next < laneLo || next > laneHi) next = lane + (next < laneLo ? 1.0f : -1.0f) * (0.05f + 0.1f * rnd.nextFloat());
+                lane = clamp01 (next, 0.04f, 0.96f);
+                put (along, lane);
+                ++turns;
+            }
+            return t;
+        }
+
+        // how many pixels of a trace's corner polyline lie inside the obstacles (a little margin round each)
+        float overlap (const std::vector<juce::Point<float>>& corners, juce::Rectangle<int> area) const
+        {
+            float total = 0.0f;
+            for (size_t i = 1; i < corners.size(); ++i)
+            {
+                const auto a = corners[i - 1], b = corners[i];
+                const float ax = (float) area.getX() + a.x * (float) area.getWidth(), ay = (float) area.getY() + a.y * (float) area.getHeight();
+                const float bx = (float) area.getX() + b.x * (float) area.getWidth(), by = (float) area.getY() + b.y * (float) area.getHeight();
+                const int steps = std::max (1, (int) (std::max (std::fabs (bx - ax), std::fabs (by - ay)) / 8.0f));
+                for (int s = 0; s <= steps; ++s)                                         // sampled every 8 px along the segment
+                {
+                    const int x = (int) (ax + (bx - ax) * (float) s / (float) steps), y = (int) (ay + (by - ay) * (float) s / (float) steps);
+                    for (const auto& o : obstacles)
+                        if (o.expanded (5).contains (x, y)) { total += 8.0f; break; }
+                }
+            }
+            return total;
+        }
+
+        void layout (juce::Rectangle<int> area)
         {
             traces.clear(); mains.clear();
+            pulses.clear();
             juce::Random rnd (31000 + theme * 19);
             const int horizontal = 3, vertical = 2;
             for (int k = 0; k < horizontal + vertical; ++k)
             {
                 const bool horiz = k < horizontal;
-                Trace t;
-                t.w = 4 + 2 * rnd.nextInt (3);                                              // 4, 6 or 8 pixels: not uniform
-                const int nLane = horiz ? horizontal : vertical;
-                float lane = 0.10f + 0.80f * ((float) (horiz ? k : k - horizontal) + 0.25f + 0.5f * rnd.nextFloat()) / (float) nLane;
-                float along = -0.03f;
-                auto put = [&] (float a, float c) { t.corners.push_back (horiz ? juce::Point<float> (a, c) : juce::Point<float> (c, a)); };
-                put (along, lane);
-                int guard = 0;
-                while (along < 1.02f && guard++ < 12)
+                const int nLane = horiz ? horizontal : vertical, idx = horiz ? k : k - horizontal;
+                const float lo = 0.06f + 0.88f * (float) idx / (float) nLane, hi = 0.06f + 0.88f * (float) (idx + 1) / (float) nLane;
+                Trace best;
+                float bestScore = 1.0e9f;
+                for (int c = 0; c < 70; ++c)                                            // the best of seventy tries
                 {
-                    along += 0.10f + 0.30f * rnd.nextFloat();
-                    if (along >= 1.0f) { along = 1.03f; put (along, lane); break; }
-                    put (along, lane);                                                      // run, then turn through 90 degrees
-                    float next = lane + (rnd.nextBool() ? 1.0f : -1.0f) * (0.06f + 0.22f * rnd.nextFloat());
-                    if (next < 0.06f || next > 0.94f) next = lane + (lane > 0.5f ? -1.0f : 1.0f) * (0.08f + 0.2f * rnd.nextFloat());
-                    lane = clamp01 (next, 0.05f, 0.95f);
-                    put (along, lane);
+                    auto cand = candidate (rnd, horiz, lo, hi);
+                    const float s = overlap (cand.corners, area) + 14.0f * (float) cand.corners.size();
+                    if (s < bestScore) { bestScore = s; best = std::move (cand); }
                 }
-                t.hasPad = false;                                                           // (the long traces run off the window)
                 mains.push_back ((int) traces.size());
-                traces.push_back (std::move (t));
+                traces.push_back (std::move (best));
             }
             // a couple of T-junctions: a short stub carries on from a bend, turns once and ends in a pad
             for (int b = 0; b < 2; ++b)
@@ -200,26 +242,32 @@ namespace Cables
                 const int parent = mains[(size_t) ((b * 2 + 1) % (int) mains.size())];
                 auto& pt = traces[(size_t) parent];
                 if (pt.corners.size() < 4) continue;
-                const int c = 1 + rnd.nextInt ((int) pt.corners.size() - 2);
-                const auto p0 = pt.corners[(size_t) c], prev = pt.corners[(size_t) c - 1];
-                if (p0.x < 0.04f || p0.x > 0.96f || p0.y < 0.04f || p0.y > 0.96f) continue;
-                juce::Point<float> dir (p0.x > prev.x ? 1.0f : p0.x < prev.x ? -1.0f : 0.0f, p0.y > prev.y ? 1.0f : p0.y < prev.y ? -1.0f : 0.0f);
-                if (dir.x == 0.0f && dir.y == 0.0f) continue;
-                const juce::Point<float> perp (-dir.y, dir.x);
-                Trace s;
-                s.w = 4 + 2 * rnd.nextInt (2);
-                s.hasPad = true;
-                const float l1 = 0.08f + 0.14f * rnd.nextFloat(), l2 = 0.05f + 0.12f * rnd.nextFloat();
-                const float side = rnd.nextBool() ? 1.0f : -1.0f;
-                auto p1 = p0 + dir * l1;
-                auto p2 = p1 + perp * (side * l2);
-                p1 = { clamp01 (p1.x, 0.03f, 0.97f), clamp01 (p1.y, 0.03f, 0.97f) };
-                p2 = { clamp01 (p2.x, 0.03f, 0.97f), clamp01 (p2.y, 0.03f, 0.97f) };
-                // keep it strictly horizontal / vertical after clamping
-                if (std::fabs (dir.x) > 0.0f) { p1.y = p0.y; p2.x = p1.x; } else { p1.x = p0.x; p2.y = p1.y; }
-                s.corners = { p0, p1, p2 };
-                traces.push_back (std::move (s));
-                traces[(size_t) parent].pendingBranch.push_back ({ c, (int) traces.size() - 1 });
+                Trace bestStub; int bestC = -1; float bestScore = 1.0e9f;
+                for (int attempt = 0; attempt < 40; ++attempt)
+                {
+                    const int c = 1 + rnd.nextInt ((int) pt.corners.size() - 2);
+                    const auto p0 = pt.corners[(size_t) c], prev = pt.corners[(size_t) c - 1];
+                    if (p0.x < 0.04f || p0.x > 0.96f || p0.y < 0.04f || p0.y > 0.96f) continue;
+                    juce::Point<float> dir (p0.x > prev.x ? 1.0f : p0.x < prev.x ? -1.0f : 0.0f, p0.y > prev.y ? 1.0f : p0.y < prev.y ? -1.0f : 0.0f);
+                    if (dir.x == 0.0f && dir.y == 0.0f) continue;
+                    const juce::Point<float> perp (-dir.y, dir.x);
+                    Trace s;
+                    s.w = 4 + 2 * rnd.nextInt (2);
+                    s.hasPad = true;
+                    const float l1 = 0.06f + 0.10f * rnd.nextFloat(), l2 = 0.04f + 0.09f * rnd.nextFloat();
+                    const float side = rnd.nextBool() ? 1.0f : -1.0f;
+                    auto p1 = p0 + dir * l1;
+                    auto p2 = p1 + perp * (side * l2);
+                    p1 = { clamp01 (p1.x, 0.03f, 0.97f), clamp01 (p1.y, 0.03f, 0.97f) };
+                    p2 = { clamp01 (p2.x, 0.03f, 0.97f), clamp01 (p2.y, 0.03f, 0.97f) };
+                    if (std::fabs (dir.x) > 0.0f) { p1.y = p0.y; p2.x = p1.x; } else { p1.x = p0.x; p2.y = p1.y; }   // strictly horizontal / vertical
+                    s.corners = { p0, p1, p2 };
+                    const float score = overlap (s.corners, area) + 30.0f;
+                    if (score < bestScore) { bestScore = score; bestStub = std::move (s); bestC = c; }
+                }
+                if (bestC < 0) continue;
+                traces.push_back (std::move (bestStub));
+                traces[(size_t) parent].pendingBranch.push_back ({ bestC, (int) traces.size() - 1 });
             }
             cursor = 0;
         }
@@ -253,6 +301,7 @@ namespace Cables
 
         void launch (float vel)
         {
+            if (mains.empty()) return;
             vel = juce::jlimit (0.0f, 1.0f, vel);
             static const int order[] { 0, 3, 1, 4, 2 };                                    // a fixed pattern over the traces
             const int count = vel > 0.78f ? 2 : 1;                                          // a hard note fires two at once
@@ -261,13 +310,14 @@ namespace Cables
             {
                 const int pick = order[(cursor++) % 5] % (int) mains.size();
                 const juce::uint32 col = (pick & 1) ? th.neon : th.accent;
-                pulses.push_back ({ mains[(size_t) pick], -9.0f * (float) k, 40.0f + 120.0f * vel, 0.0f, (float) pick * 1.3f, -1, col, 3.4f - 1.9f * vel, false });
+                pulses.push_back ({ mains[(size_t) pick], -9.0f * (float) k, 40.0f + 120.0f * vel, 0.0f, (float) pick * 1.3f, -1, col, 2.2f - 1.1f * vel, false });
             }
         }
 
         std::vector<Trace> traces;
         std::vector<int> mains;
         std::vector<Pulse> pulses;
+        std::vector<juce::Rectangle<int>> obstacles;
         juce::Rectangle<int> cacheBounds;
         int theme = 0, cursor = 0;
         unsigned lastTriggers = 0xffffffffu;

@@ -104,7 +104,41 @@ void AcidSynthAudioProcessorEditor::showPage (int index)
     for (int i = 0; i < kNumPages; ++i)
         pages[(size_t) i]->setVisible (i == index);
     pages[(size_t) index]->refresh();
+#if ! ACID_HEARTBREAK
+    updateCableObstacles();
+#endif
 }
+
+#if ! ACID_HEARTBREAK
+// the patch cables run in the gaps: tell them where the controls are (the header, macros, tabs, the stage and every
+// widget on the page that is showing)
+void AcidSynthAudioProcessorEditor::updateCableObstacles()
+{
+    std::vector<juce::Rectangle<int>> r;
+    auto add = [&] (juce::Rectangle<int> b) { if (! b.isEmpty()) r.push_back (b); };
+    add (juce::Rectangle<int> (headerArea.getX(), headerArea.getY(), 250, headerArea.getHeight()));      // the painted logo
+    for (auto* c : { (juce::Component*) &prevBtn, (juce::Component*) &presetBtn, (juce::Component*) &nextBtn, (juce::Component*) &randBtn,
+                     (juce::Component*) randAmount.get(), (juce::Component*) &themeBtn, (juce::Component*) &undoBtn, (juce::Component*) &redoBtn })
+        if (c != nullptr) add (c->getBounds());
+    for (auto& m : macros) if (m != nullptr) add (m->getBounds());
+    for (auto& tab : tabs) add (tab.getBounds());
+    add (stage.getBounds());
+
+    std::function<void (juce::Component&)> collect = [&] (juce::Component& parent)
+    {
+        for (auto* c : parent.getChildren())
+        {
+            if (c == nullptr || ! c->isVisible()) continue;
+            bool hasKids = false;
+            for (auto* k : c->getChildren()) if (k != nullptr && k->isVisible()) { hasKids = true; break; }
+            if (hasKids && (c->getWidth() > 320 || c->getHeight() > 190)) collect (*c);
+            else add (getLocalArea (&parent, c->getBounds()));
+        }
+    };
+    collect (*pages[(size_t) currentPage]);
+    cables.setObstacles (r);
+}
+#endif
 
 bool AcidSynthAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 {
@@ -355,6 +389,7 @@ void AcidSynthAudioProcessorEditor::resized()
 #if ! ACID_HEARTBREAK
     stage.setBounds (macroHint.reduced (0, 2));
     flyer.setBounds (getLocalBounds());
+    updateCableObstacles();
 #endif
 
     if (themeOverlay != nullptr)

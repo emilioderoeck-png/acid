@@ -571,6 +571,21 @@ int main (int argc, char** argv)
         Rig m; m.values[SEQ_ON] = 0; m.block(); m.engine.noteOn (45, 90);
         auto am = m.render (0.25); m.engine.noteOff (45); m.render (0.5); auto t = m.render (0.25);
         CHECK (peakOf (am) > 0.05f && peakOf (t) < 1e-3f, "direct MIDI mode plays and releases to silence");
+
+        // chord mode: several keys sound at once, each on its own voice, and they all let go again
+        {
+            Rig c; c.values[SEQ_ON] = 0; c.values[POLY] = 1; c.values[O1_WAVE] = 3; c.block();
+            c.engine.noteOn (48, 90); auto one = c.render (0.3);
+            c.engine.noteOn (55, 90); c.engine.noteOn (60, 90); c.engine.noteOn (64, 90); auto many = c.render (0.3);
+            CHECK (rmsOf (many) > rmsOf (one) * 1.2f, "chord mode: four held keys are louder than one (they all sound)");
+            c.engine.noteOff (48); c.engine.noteOff (55); auto some = c.render (0.3);
+            CHECK (rmsOf (some) > 0.01f, "chord mode: letting go of two keys leaves the other two sounding");
+            c.engine.noteOff (60); c.engine.noteOff (64); c.render (0.6); auto gone = c.render (0.2);
+            CHECK (peakOf (gone) < 1e-3f, "chord mode: all keys released = silence");
+            Rig s; s.values[SEQ_ON] = 0; s.values[POLY] = 0; s.values[O1_WAVE] = 3; s.block();
+            s.engine.noteOn (48, 90); s.engine.noteOn (55, 90); s.engine.noteOn (60, 90); auto mono = s.render (0.3);
+            CHECK (rmsOf (mono) < rmsOf (many) * 0.95f, "with chord mode off the keyboard stays monophonic");
+        }
     }
 
     // ------------------------------------------------------------ presets

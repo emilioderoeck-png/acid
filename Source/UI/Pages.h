@@ -122,6 +122,7 @@ public:
         smpFine  = knob (SMP_FINE, "FINE", true);
         smpStart = knob (SMP_START, "START");
         smpLoop  = toggle (SMP_LOOP, "LOOP");
+        polyT    = toggle (POLY, "CHORDS");
         loadBtn.onClick = [this] { chooseFile(); };
         addAndMakeVisible (loadBtn);
         clearBtn.onClick = [this] { proc.clearSynthSample(); };
@@ -208,6 +209,13 @@ public:
             for (auto* c : row) c->setBounds (r.removeFromLeft (cw));
         }
         right.removeFromTop (4);
+        {
+            auto pr = right.removeFromTop (26);
+            polyT->setBounds (pr.removeFromLeft (110));
+            pr.removeFromLeft (10);
+            note (pr.withTrimmedTop (6), "CHORDS: HOLD SEVERAL KEYS (SEQ OFF).");
+        }
+        right.removeFromTop (4);
         smpView->setBounds (right.removeFromTop (juce::jmin (right.getHeight(), 86)));
     }
 
@@ -286,6 +294,7 @@ private:
     MenuParamButton* smpSound = nullptr;
     KnobWidget *smpLevel = nullptr, *smpRoot = nullptr, *smpSemi = nullptr, *smpFine = nullptr, *smpStart = nullptr;
     ToggleWidget* smpLoop = nullptr;
+    ToggleWidget* polyT = nullptr;
     juce::TextButton loadBtn { "LOAD" }, clearBtn { "CLEAR" };
     SampleView* smpView = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -676,6 +685,9 @@ public:
         scale = choice (GEN_SCALE, "SCALE");  range = choice (GEN_RANGE, "RANGE");
 
         randomBtn.onClick = [this] { proc.randomizePattern(); syncFromPattern(); };
+        clearBtn.onClick  = [this] { proc.clearPattern();     syncFromPattern(); };
+        clearBtn.setTooltip ("Empty the bar you are looking at: every step off, 0 semitones, no accent, slide, tie or cutoff lock");
+        addAndMakeVisible (clearBtn);
         mutateBtn.onClick = [this] { proc.mutatePattern();    syncFromPattern(); };
         addAndMakeVisible (randomBtn);
         addAndMakeVisible (mutateBtn);
@@ -750,6 +762,8 @@ public:
             midiBtn.setBounds (lr.removeFromRight (100).reduced (0, 1));
             lr.removeFromRight (8);
             copyBtn.setBounds (lr.removeFromRight (84).reduced (0, 1));
+            lr.removeFromRight (6);
+            clearBtn.setBounds (lr.removeFromRight (60).reduced (0, 1));
             lr.removeFromRight (10);
             for (int b = kMaxBars - 1; b >= 0; --b)
                 barBtns[(size_t) b].setBounds (lr.removeFromRight (30).reduced (2, 1));
@@ -921,7 +935,7 @@ private:
     ToggleWidget *seqOn = nullptr, *latch = nullptr, *retrig = nullptr;
     ChoiceWidget *rate = nullptr, *bars = nullptr, *mode = nullptr, *scale = nullptr, *range = nullptr;
     KnobWidget *length, *swing, *gate, *evolve, *hits, *rot, *density, *accents, *slides, *locks;
-    juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" }, copyBtn { "COPY TO ALL" };
+    juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" }, copyBtn { "COPY TO ALL" }, clearBtn { "CLEAR" };
     MidiDragButton midiBtn { proc };
     std::array<juce::TextButton, kMaxBars> barBtns;
 
