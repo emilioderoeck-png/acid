@@ -217,8 +217,8 @@ namespace Cables
             std::vector<float> cuts { 0.0f };
             while (cuts.back() < 1.0f)
             {
-                float n = cuts.back() + 0.15f + 0.17f * rnd.nextFloat();
-                cuts.push_back (n > 0.88f ? 1.0f : n);
+                float n = cuts.back() + 0.10f + 0.12f * rnd.nextFloat();
+                cuts.push_back (n > 0.9f ? 1.0f : n);
             }
             constexpr int LN = 41;
             const int NC = (int) cuts.size() - 1;
@@ -263,7 +263,7 @@ namespace Cables
                         float v = dp[(size_t) j - 1][(size_t) i];
                         if (i != i2)
                         {
-                            v += 70.0f + 260.0f * std::fabs (lane (i) - lane (i2));                       // a bend, and a long one costs more
+                            v += 32.0f + 110.0f * std::fabs (lane (i) - lane (i2));                       // a bend, and a long one costs more
                             for (int k = std::min (i, i2); k <= std::max (i, i2); ++k)
                             {
                                 const auto p = px (cuts[(size_t) j], lane (k));
@@ -315,11 +315,11 @@ namespace Cables
             pulses.clear();
             buildOcc (area);
             juce::Random rnd (31000 + theme * 19);
-            // three across and two down, in an interleaved order; each aims at the middle of its own band, a little off
+            // four across and three down, in an interleaved order; each aims at the middle of its own band, a little off
             struct Slot { bool horiz; float ideal; };
-            const float hj = 0.07f * (rnd.nextFloat() - 0.5f), vj = 0.10f * (rnd.nextFloat() - 0.5f);
-            const Slot slots[5] { { true, 0.17f + hj + 0.03f * rnd.nextFloat() }, { false, 0.25f + vj }, { true, 0.50f + hj }, { false, 0.75f + vj },
-                                  { true, 0.83f + hj - 0.03f * rnd.nextFloat() } };
+            const float hj = 0.05f * (rnd.nextFloat() - 0.5f), vj = 0.07f * (rnd.nextFloat() - 0.5f);
+            const Slot slots[7] { { true, 0.11f + hj + 0.02f * rnd.nextFloat() }, { false, 0.17f + vj }, { true, 0.37f + hj }, { false, 0.50f + vj },
+                                  { true, 0.63f + hj }, { false, 0.83f + vj }, { true, 0.89f + hj - 0.02f * rnd.nextFloat() } };
             for (const auto& s : slots)
             {
                 auto tr = route (rnd, area, s.horiz, s.ideal, traces);
@@ -327,8 +327,8 @@ namespace Cables
                 traces.push_back (std::move (tr));
             }
 
-            // two T-junctions: a branch splits off a trace, steps aside once and runs out to the edge of the window
-            for (int b = 0; b < 2; ++b)
+            // three T-junctions: a branch splits off a trace, steps aside once and runs out to the edge of the window
+            for (int b = 0; b < 3; ++b)
             {
                 const int parent = mains[(size_t) ((b * 2 + 1) % (int) mains.size())];
                 const bool horiz = traces[(size_t) parent].horiz;
@@ -396,12 +396,11 @@ namespace Cables
         {
             if (mains.empty()) return;
             vel = juce::jlimit (0.0f, 1.0f, vel);
-            static const int order[] { 0, 3, 1, 4, 2 };                                    // a fixed pattern over the traces
             const int count = vel > 0.78f ? 2 : 1;                                          // a hard note fires two at once
             const auto& th = Monsters::kThemes[(size_t) theme];
             for (int k = 0; k < count; ++k)
             {
-                const int pick = order[(cursor++) % 5] % (int) mains.size();
+                const int pick = ((cursor++) * 3) % (int) mains.size();                    // a fixed pattern over the traces
                 const juce::uint32 col = (pick & 1) ? th.neon : th.accent;
                 pulses.push_back ({ mains[(size_t) pick], -9.0f * (float) k, 40.0f + 120.0f * vel, 0.0f, (float) pick * 1.3f, -1, col, 2.2f - 1.1f * vel, false });
             }
