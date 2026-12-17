@@ -169,12 +169,22 @@ namespace Giants
             disc (cx + 0.5f, cy + 0.5f, r * 0.42f, 0xff0e0d10);
         }
 
-        // a narrow, slanted, glowing eye with a slit pupil: the evil kind
-        void slitEye (float cx, float cy, float rx, float ry, float ang, float flare, const Pal& P)
+        // A sharp, narrow, glowing blade of an eye: two points, a swept-back spike at the outer tip, a white-hot core, a dark
+        // socket and a dithered glow. `sd` is which side of the face (+1 right, -1 left); `slant` tilts the outer tip up
+        // (angry); `rot` turns the whole thing.
+        void bladeEye (float cx, float cy, float sd, float len, float th, float slant, float rot, float flare, const Pal& P)
         {
-            ell (cx, cy, rx + 2.6f + flare, ry + 2.6f + flare, ang, P.eyeRing);
-            ell (cx, cy, rx, ry, ang, P.neon);
-            ell (cx, cy, rx * 0.16f, ry * 0.95f, ang, 0xff0e0d10);
+            const float a = rot - slant * sd, ca = std::cos (a), sa = std::sin (a);
+            auto R = [&] (float x, float y) { const float lx = x * sd; return Pt { cx + lx * ca - y * sa, cy + lx * sa + y * ca }; };
+            const u32 hot = mix (P.neon, 0xffffffff, 0.75f);
+            ellDither (cx, cy, len * 1.02f + 2.0f + flare * 2.0f, th * 1.5f + 2.0f + flare * 1.5f, a, P.eyeRing);                // the glow
+            tri (R (-len - 2.5f, 0.0f), R (0.0f, -th - 2.5f), R (len + 2.5f, 0.0f), P.edge);                             // the socket
+            tri (R (-len - 2.5f, 0.0f), R (0.0f, th * 0.75f + 2.5f), R (len + 2.5f, 0.0f), P.edge);
+            tri (R (len - 2.0f, -th * 0.2f), R (len + 7.0f + flare * 2.0f, -th * 1.5f), R (len + 1.0f, 0.5f), P.neon);   // the swept-back spike
+            tri (R (-len, 0.0f), R (0.0f, -th), R (len, 0.0f), P.neon);                                                  // the blade
+            tri (R (-len, 0.0f), R (0.0f, th * 0.70f), R (len, 0.0f), P.neon);
+            tri (R (-len * 0.62f, 0.0f), R (0.0f, -th * 0.42f), R (len * 0.62f, 0.0f), hot);                             // the white-hot core
+            tri (R (-len * 0.62f, 0.0f), R (0.0f, th * 0.30f), R (len * 0.62f, 0.0f), hot);
         }
     };
 
@@ -283,14 +293,15 @@ namespace Giants
         for (int k = -3; k <= 3; ++k)
             c.tri ({ cx + (float) k * 3.2f - 1.4f, cy + 11.0f }, { cx + (float) k * 3.2f + 1.4f, cy + 11.0f }, { cx + (float) k * 3.2f, cy + 17.0f - (float) std::abs (k) * 0.6f }, P.hi);
 
-        // the eyes, with heavy angry brows
+        // the eyes, with heavy angry brows: two blades, and two small ones lower down, like a spider's
         const float lower = hit * 1.5f;
         for (int side = -1; side <= 1; side += 2)
         {
             const float sd = (float) side;
-            c.slitEye (cx + sd * 18.0f, cy + 3.0f + lower, 9.5f, 5.6f - hit * 0.8f, -sd * 0.40f, hit * 1.5f, P);
             c.stroke ({ cx + sd * 3.0f, cy - 3.0f + lower }, { cx + sd * 31.0f, cy - 17.0f + lower }, 3.6f, 3.0f, P.edge);
             c.stroke ({ cx + sd * 3.0f, cy - 5.0f + lower }, { cx + sd * 30.0f, cy - 19.0f + lower }, 1.3f, 1.0f, mark);
+            c.bladeEye (cx + sd * 17.0f, cy + 5.0f + lower, sd, 12.5f, 5.0f - hit * 0.8f, 0.46f, 0.0f, hit * 1.5f, P);
+            c.bladeEye (cx + sd * 32.0f, cy + 15.0f, sd, 6.0f, 2.3f, 0.5f, 0.0f, hit, P);
         }
     }
 
@@ -409,7 +420,7 @@ namespace Giants
         for (int side = -1; side <= 1; side += 2)
         {
             const float sd = (float) side;
-            c.slitEye (cx + sd * 13.0f, cy + 0.0f, 8.5f, 4.0f - hit * 0.6f, -sd * 0.40f, hit * 1.5f, P);
+            c.bladeEye (cx + sd * 14.0f, cy + 1.0f, sd, 12.0f, 4.2f - hit * 0.6f, 0.50f, 0.0f, hit * 1.5f, P);
         }
     }
 
@@ -539,8 +550,8 @@ namespace Giants
                 const Pt b { h.x - dx * (4.0f + 4.5f * (float) j) + n.x * (float) k * 8.0f, h.y - dy * (4.0f + 4.5f * (float) j) + n.y * (float) k * 8.0f };
                 c.tri (b, { b.x - dx * 9.0f + n.x * (float) k * 9.0f, b.y - dy * 9.0f + n.y * (float) k * 9.0f }, { b.x - dx * 4.0f, b.y - dy * 4.0f }, mix (P.body, P.accent, 0.55f));
             }
-        c.eye (h.x + dx * 5.0f + n.x * 5.0f, h.y + dy * 5.0f + n.y * 5.0f, 2.2f, P);
-        c.eye (h.x + dx * 5.0f - n.x * 5.0f, h.y + dy * 5.0f - n.y * 5.0f, 2.2f, P);
+        c.bladeEye (h.x + dx * 5.0f + n.x * 5.5f, h.y + dy * 5.0f + n.y * 5.5f, 1.0f, 5.0f, 1.9f, 0.55f, ang + 3.1416f, hit, P);
+        c.bladeEye (h.x + dx * 5.0f - n.x * 5.5f, h.y + dy * 5.0f - n.y * 5.5f, 1.0f, 5.0f, 1.9f, -0.55f, ang + 3.1416f, hit, P);
 
         // the lure: a lantern on a stalk that bobs over the snout
         const float bob = std::sin (t * 3.0f) * 4.0f;
