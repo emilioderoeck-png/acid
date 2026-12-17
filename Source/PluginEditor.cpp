@@ -405,7 +405,7 @@ void AcidSynthAudioProcessorEditor::showPresetMenu()
             menu.addSubMenu (cat, sub);
     }
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn).withMinimumWidth (presetBtn.getWidth()),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn).withParentComponent (getTopLevelComponent()).withMinimumWidth (presetBtn.getWidth()),
                         [safe = juce::Component::SafePointer<AcidSynthAudioProcessorEditor> (this)] (int result)
                         {
                             if (result > 0 && safe != nullptr)

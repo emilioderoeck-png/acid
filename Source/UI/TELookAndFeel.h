@@ -278,6 +278,12 @@ public:
     }
 
     juce::Font getComboBoxFont (juce::ComboBox&) override        { return TE::mono (11.0f, true); }
+
+    // drop-downs open inside the plugin window rather than in a native window of their own
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
+    {
+        return LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (box.getTopLevelComponent());
+    }
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return TE::mono (11.0f, true); }
     juce::Font getPopupMenuFont() override                       { return TE::mono (12.0f, true); }
 

@@ -3,9 +3,9 @@
 #include <map>
 #include "Monsters.h"
 
-// ACIDsquared only. ASSISTANT: the character of the chosen theme breaks the glass of its stage, climbs out and wanders over the
-// synth, turning knobs, stomping on buttons, switching pages and dancing to the music. When the mode is switched off it puts every
-// knob back and walks home, and the glass grows back.
+// ACIDsquared only. ASSISTANT: the character of the chosen theme walks to the exit hatch in the floor of its stage, the hatch slides
+// open, and it goes out and wanders over the synth, turning knobs, stomping on buttons, switching pages and dancing to the music.
+// When the mode is switched off it puts every knob back, walks home through the hatch and the hatch closes.
 //
 // It is one transparent layer over the whole editor that never takes a click. It finds the controls through two hooks that the editor
 // provides, and moves them through the same parameters your mouse does (with host gestures, so they follow the automation rules of the
@@ -81,7 +81,6 @@ namespace Assistant
         {
             setInterceptsMouseClicks (false, false);
             setOpaque (false);
-            buildRays();
         }
 
         void setTheme (int i)
@@ -105,54 +104,54 @@ namespace Assistant
             w = w && theme >= 0 && theme < Monsters::kFirstGiant;
             const bool on = mode == Intro || mode == Out;
             if (w == on) return;
+            doorMoving = false;
             cancelAction();
             queue.clear();
             if (w)
             {
                 if (instant)                                                  // the window was reopened with the mode already on
                 {
-                    glass = 0.0f; teeth = 1.0f; crack = 0.0f; shards.clear();
+                    hatch = 1.0f; door = 0.0f;
                     mode = Out;
                     if (onAway) onAway (true);
                     C = {};
                     C.out = true;
-                    C.x = (float) stageRect.getCentreX(); C.y = (float) floorY() + 44.0f; C.size = 1.0f;
+                    C.x = (float) hatchX(); C.y = (float) floorY() + 52.0f; C.size = 1.0f;
                     return;
                 }
                 mode = Intro;
                 C = {};
-                push (Step::make (Step::GlassFade, 1.0f, 0.5f));
-                push (Step::make (Step::Wait, 1.6f));
+                push (Step::make (Step::HatchFade, 1.0f, 0.4f));
+                push (Step::make (Step::Wait, 1.3f));
                 push (Step::make (Step::TakeOver));
-                push (Step::make (Step::Punch, 0.3f));
-                push (Step::make (Step::Wait, 0.12f));
-                push (Step::make (Step::Punch, 0.6f));
-                push (Step::make (Step::Wait, 0.12f));
-                push (Step::make (Step::Punch, 1.0f));
-                push (Step::make (Step::Break));
-                push (Step::make (Step::Wait, 0.45f));
-                auto h = Step::make (Step::Hop, (float) stageRect.getCentreX() + 20.0f, (float) stageRect.getBottom() + 52.0f, 0.65f, 46.0f);
-                h.i = 1;
-                push (h);
+                push (Step::make (Step::Walk, (float) hatchX(), (float) floorY(), 55.0f));
+                push (Step::make (Step::Wait, 0.25f));
+                push (Step::make (Step::DoorMove, 1.0f, 0.5f));
+                auto o = Step::make (Step::Stroll, (float) hatchX(), (float) floorY() + 52.0f, 0.9f);
+                o.i = 1;
+                push (o);
+                push (Step::make (Step::DoorMove, 0.0f, 0.5f));
                 push (Step::make (Step::SetMode, (float) Out));
             }
-            else if (! C.out)                                                 // still behind the glass: it just fades again
+            else if (! C.out)                                                 // still inside: the hatch just goes away again
             {
                 mode = Outro;
-                push (Step::make (Step::GlassFade, 0.0f, 0.4f));
+                push (Step::make (Step::HatchFade, 0.0f, 0.4f));
                 push (Step::make (Step::SetMode, (float) Off));
             }
             else
             {
                 mode = Outro;
                 push (Step::make (Step::Restore));
-                push (Step::make (Step::Walk, (float) stageRect.getCentreX(), (float) stageRect.getBottom() + 52.0f, 130.0f));
-                auto h = Step::make (Step::Hop, (float) stageRect.getCentreX(), (float) floorY(), 0.65f, 46.0f);
-                h.i = 2;
-                push (h);
+                push (Step::make (Step::Walk, (float) hatchX(), (float) floorY() + 52.0f, 130.0f));
+                push (Step::make (Step::Wait, 0.15f));
+                push (Step::make (Step::DoorMove, 1.0f, 0.5f));
+                auto i = Step::make (Step::Stroll, (float) hatchX(), (float) floorY(), 0.9f);
+                i.i = 2;
+                push (i);
                 push (Step::make (Step::GiveBack));
-                push (Step::make (Step::Heal, 1.1f));
-                push (Step::make (Step::GlassFade, 0.0f, 0.5f));
+                push (Step::make (Step::DoorMove, 0.0f, 0.5f));
+                push (Step::make (Step::HatchFade, 0.0f, 0.4f));
                 push (Step::make (Step::SetMode, (float) Off));
             }
         }
@@ -201,12 +200,6 @@ namespace Assistant
                 pause = 2.0f;
             }
 
-            for (auto& s : shards)
-            {
-                s.vy += 520.0f * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.r += s.vr * dt;
-            }
-            shards.erase (std::remove_if (shards.begin(), shards.end(), [this] (const Shard& s) { return s.y > (float) getHeight() + 30.0f; }), shards.end());
-            flash = juce::jmax (0.0f, flash - dt * 4.0f);
             runTweens (dt);
 
             if (! queue.empty())
@@ -228,8 +221,7 @@ namespace Assistant
         void paint (juce::Graphics& g) override
         {
             if (mode == Off && ! shownAnything()) return;
-            drawGlass (g);
-            drawShards (g);
+            drawHatch (g);
             if (C.out)
             {
                 drawFocus (g);
@@ -239,12 +231,13 @@ namespace Assistant
 
     private:
         static constexpr int kScale = 2;
+        static constexpr int kHatchW = 112;
         static constexpr int kImg = Monsters::N * kScale + 2 * Monsters::kPad;       // the sprite image is square
         enum Mode { Off = 0, Intro, Out, Outro };
 
         struct Step
         {
-            enum T { Wait, GlassFade, TakeOver, Punch, Break, Hop, Walk, Turn, PressParam, PressTab, Dance, SetMode, Heal, Restore, GiveBack };
+            enum T { Wait, HatchFade, DoorMove, TakeOver, Stroll, Walk, Turn, PressParam, PressTab, Dance, SetMode, Restore, GiveBack };
             T type = Wait;
             float a = 0, b = 0, c = 0, d = 0;
             int i = 0, face = 1;
@@ -253,8 +246,7 @@ namespace Assistant
             bool started = false, fired = false;
             static Step make (T ty, float a = 0, float b = 0, float c = 0, float d = 0) { Step s; s.type = ty; s.a = a; s.b = b; s.c = c; s.d = d; return s; }
         };
-        struct Shard { float x, y, vx, vy, r, vr, s; };
-        struct Touched { float orig, last; };
+                struct Touched { float orig, last; };
         struct Tween { int param; float from, to; };
         struct Char
         {
@@ -265,7 +257,9 @@ namespace Assistant
 
         void push (Step s) { queue.push_back (std::move (s)); }
         int floorY() const { return stageRect.getBottom() - 8; }
-        bool shownAnything() const { return glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || ! shards.empty() || C.out; }
+        int hatchX() const { return stageRect.getCentreX(); }
+        juce::Rectangle<int> hatchRect() const { return juce::Rectangle<int> (hatchX() - kHatchW / 2, stageRect.getBottom() - 15, kHatchW, 15); }
+        bool shownAnything() const { return hatch > 0.0f || C.out; }
 
         // ---------------------------------------------------------------------------- what to do next
         void brain()
@@ -332,11 +326,20 @@ namespace Assistant
                     if (mode == Out) C.z = juce::jlimit (0.0f, 1.0f, hitE) * 6.0f;          // a little bounce with the music
                     return s.t >= s.a;
 
-                case Step::GlassFade:
+                case Step::HatchFade:
                 {
-                    if (! s.started) { s.started = true; s.from = glass; }
+                    if (! s.started) { s.started = true; s.from = hatch; }
                     const float u = juce::jmin (1.0f, s.t / s.b);
-                    glass = s.from + (s.a - s.from) * u;
+                    hatch = s.from + (s.a - s.from) * u;
+                    return u >= 1.0f;
+                }
+
+                case Step::DoorMove:
+                {
+                    if (! s.started) { s.started = true; s.from = door; }
+                    const float u = juce::jmin (1.0f, s.t / s.b);
+                    door = s.from + (s.a - s.from) * u;
+                    doorMoving = u < 1.0f;
                     return u >= 1.0f;
                 }
 
@@ -350,36 +353,23 @@ namespace Assistant
                     if (onAway) onAway (true);
                     return true;
 
-                case Step::Punch:
-                {
-                    if (! s.started) { s.started = true; s.from = crack; }
-                    const float u = juce::jmin (1.0f, s.t / 0.3f);
-                    C.z = std::sin (u * juce::MathConstants<float>::pi) * 16.0f;
-                    C.sq = u < 0.2f ? 0.12f : 0.0f;
-                    if (u >= 1.0f) { crack = s.a; flash = 1.0f; C.z = 0.0f; return true; }
-                    return false;
-                }
-
-                case Step::Break:
-                    spawnShards();
-                    glass = 0.0f; crack = 0.0f; teeth = 1.0f; flash = 1.0f;
-                    return true;
-
-                case Step::Hop:
+                case Step::Stroll:                                                         // walks on, in a fixed time (through the hatch)
                 {
                     if (! s.started)
                     {
                         s.started = true; s.fx = C.x; s.fy = C.y;
                         if (s.a > C.x + 1.0f) C.face = 1; else if (s.a < C.x - 1.0f) C.face = -1;
-                        s.from = C.size;
                     }
                     const float u = juce::jmin (1.0f, s.t / s.c);
                     C.x = s.fx + (s.a - s.fx) * u;
                     C.y = s.fy + (s.b - s.fy) * u;
-                    C.z = std::sin (u * juce::MathConstants<float>::pi) * s.d;
+                    C.ph += dt * 11.0f;
+                    C.rot = std::sin (C.ph) * 0.07f;
+                    C.z = std::abs (std::sin (C.ph)) * 2.0f;
+                    C.walking = true;
                     if (s.i == 1) C.size = 1.5f + (1.0f - 1.5f) * u;                     // out of the stage: smaller
                     if (s.i == 2) C.size = 1.0f + (1.5f - 1.0f) * u;                     // back in: bigger
-                    if (u >= 1.0f) { C.z = 0.0f; return true; }
+                    if (u >= 1.0f) { C.z = 0.0f; C.rot = 0.0f; return true; }
                     return false;
                 }
 
@@ -491,16 +481,8 @@ namespace Assistant
 
                 case Step::SetMode:
                     mode = (Mode) juce::roundToInt (s.a);
-                    if (mode == Off) { C.out = false; teeth = 0.0f; }
+                    if (mode == Off) { C.out = false; hatch = 0.0f; door = 0.0f; }
                     return true;
-
-                case Step::Heal:
-                {
-                    const float u = juce::jmin (1.0f, s.t / s.a);
-                    if (! s.started) { s.started = true; shards.clear(); }
-                    glass = u; crack = 0.0f; teeth = 1.0f - u;
-                    return u >= 1.0f;
-                }
 
                 case Step::Restore:
                     startRestore();
@@ -556,120 +538,48 @@ namespace Assistant
             }
         }
 
-        // ---------------------------------------------------------------------------- the glass
-        void buildRays()
+        // ---------------------------------------------------------------------------- the exit hatch in the floor of the stage
+        // two hazard-striped doors that slide apart in whole pixel steps, like a sprite animation
+        void drawHatch (juce::Graphics& g) const
         {
-            juce::Random r (7);
-            for (int i = 0; i < 10; ++i)
-            {
-                std::vector<juce::Point<float>> p;
-                float x = 0, y = 0, a = (float) i / 10.0f * juce::MathConstants<float>::twoPi + r.nextFloat() * 0.4f;
-                p.push_back ({ 0, 0 });
-                for (int j = 0; j < 6; ++j)
-                {
-                    a += (r.nextFloat() - 0.5f) * 0.7f;
-                    const float l = 0.05f + r.nextFloat() * 0.07f;
-                    x += std::cos (a) * l; y += std::sin (a) * l;
-                    p.push_back ({ x, y });
-                }
-                rays.push_back (std::move (p));
-            }
-            for (int i = 0; i < 18; ++i)
-                teethList.push_back ({ i % 4, r.nextFloat(), 0.10f + r.nextFloat() * 0.25f, 0.025f + r.nextFloat() * 0.04f });
-        }
+            if (hatch <= 0.0f || stageRect.isEmpty()) return;
+            const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
+            const auto r = hatchRect();
+            const juce::Colour ink (0xff0e0d10), accent (th.accent), neon (th.neon);
+            auto a = [this] (juce::Colour c) { return c.withMultipliedAlpha (hatch); };
 
-        void spawnShards()
-        {
-            shards.clear();
-            const auto r = stageRect.toFloat();
-            const float cx = r.getCentreX(), cy = r.getCentreY();
-            const int nx = 22, ny = 5;
-            for (int i = 0; i < nx; ++i)
-                for (int j = 0; j < ny; ++j)
-                {
-                    const float px = r.getX() + ((float) i + 0.5f) * r.getWidth() / (float) nx;
-                    const float py = r.getY() + ((float) j + 0.5f) * r.getHeight() / (float) ny;
-                    const float a = std::atan2 (py - cy, px - cx), d = std::hypot (px - cx, py - cy);
-                    shards.push_back ({ px, py, std::cos (a) * (50.0f + d * 0.9f) + (rnd.nextFloat() - 0.5f) * 60.0f,
-                                        std::sin (a) * (30.0f + d * 0.4f) - 80.0f - rnd.nextFloat() * 70.0f,
-                                        rnd.nextFloat() * 6.0f, (rnd.nextFloat() - 0.5f) * 12.0f, 8.0f + rnd.nextFloat() * 9.0f });
-                }
-        }
-
-        void drawGlass (juce::Graphics& g) const
-        {
-            const auto r = stageRect.toFloat();
-            if (r.isEmpty()) return;
-            const juce::Colour white (0xffffffff);
-            if (glass > 0.0f)
+            g.setColour (a (ink));
+            g.fillRect (r);
+            const int half = r.getWidth() / 2 - 3;
+            const int slide = (int) std::lround (juce::jlimit (0.0f, 1.0f, door) * 8.0f) * half / 8;       // 8 steps
+            auto panel = [&] (juce::Rectangle<int> pr)
             {
-                g.setColour (juce::Colour (0xffbee1ff).withAlpha (0.10f * glass));
-                g.fillRect (r);
-                g.setColour (white.withAlpha (0.16f * glass));
-                juce::Path p;
-                p.addQuadrilateral (r.getX() + r.getWidth() * 0.10f, r.getY(), r.getX() + r.getWidth() * 0.16f, r.getY(), r.getX() + r.getWidth() * 0.04f, r.getBottom(), r.getX() + r.getWidth() * 0.0f, r.getBottom());
-                g.fillPath (p);
-                juce::Path q;
-                q.addQuadrilateral (r.getX() + r.getWidth() * 0.22f, r.getY(), r.getX() + r.getWidth() * 0.235f, r.getY(), r.getX() + r.getWidth() * 0.15f, r.getBottom(), r.getX() + r.getWidth() * 0.135f, r.getBottom());
-                g.fillPath (q);
-                g.setColour (white.withAlpha (0.85f * glass));
-                g.drawRect (r.reduced (1.0f), 2.0f);
-            }
-            if (crack > 0.0f && glass > 0.0f)
-            {
-                const float cx = r.getCentreX(), cy = r.getCentreY(), sc = r.getHeight() * 1.5f;
-                g.setColour (white.withAlpha (0.95f));
-                for (const auto& p : rays)
-                {
-                    juce::Path path;
-                    path.startNewSubPath (cx, cy);
-                    const float n = crack * (float) (p.size() - 1);
-                    for (int i = 1; i <= (int) n && i < (int) p.size(); ++i)
-                        path.lineTo (cx + p[(size_t) i].x * sc, cy + p[(size_t) i].y * sc);
-                    const int k = (int) n;
-                    if (k + 1 < (int) p.size())
-                    {
-                        const float f = n - (float) k;
-                        path.lineTo (cx + (p[(size_t) k].x + (p[(size_t) k + 1].x - p[(size_t) k].x) * f) * sc,
-                                     cy + (p[(size_t) k].y + (p[(size_t) k + 1].y - p[(size_t) k].y) * f) * sc);
-                    }
-                    g.strokePath (path, juce::PathStrokeType (1.5f));
-                }
-            }
-            if (teeth > 0.0f)
-            {
-                g.setColour (juce::Colour (0xffebf5ff).withAlpha (0.9f * teeth));
-                for (const auto& t : teethList)
+                if (pr.getWidth() <= 0) return;
+                g.setColour (a (accent));
+                g.fillRect (pr);
+                g.saveState();
+                g.reduceClipRegion (pr);
+                g.setColour (a (ink));
+                for (int sx = pr.getX() - pr.getHeight(); sx < pr.getRight(); sx += 10)
                 {
                     juce::Path p;
-                    const float L = t.len * (t.edge < 2 ? r.getHeight() : r.getHeight()) * 0.55f;
-                    const float W = t.w * (t.edge < 2 ? r.getWidth() : r.getHeight()) * 1.4f;
-                    if (t.edge == 0)      { const float x = r.getX() + t.pos * (r.getWidth() - W);  p.addTriangle (x, r.getY(), x + W, r.getY(), x + W * 0.5f, r.getY() + L); }
-                    else if (t.edge == 1) { const float x = r.getX() + t.pos * (r.getWidth() - W);  p.addTriangle (x, r.getBottom(), x + W, r.getBottom(), x + W * 0.5f, r.getBottom() - L); }
-                    else if (t.edge == 2) { const float y = r.getY() + t.pos * (r.getHeight() - W);  p.addTriangle (r.getX(), y, r.getX(), y + W, r.getX() + L, y + W * 0.5f); }
-                    else                  { const float y = r.getY() + t.pos * (r.getHeight() - W); p.addTriangle (r.getRight(), y, r.getRight(), y + W, r.getRight() - L, y + W * 0.5f); }
+                    p.addQuadrilateral ((float) sx, (float) pr.getBottom(), (float) sx + 5.0f, (float) pr.getBottom(),
+                                        (float) (sx + 5 + pr.getHeight()), (float) pr.getY(), (float) (sx + pr.getHeight()), (float) pr.getY());
                     g.fillPath (p);
                 }
-            }
-            if (flash > 0.0f)
-            {
-                g.setColour (white.withAlpha (0.35f * flash));
-                g.fillRect (r);
-            }
-        }
-
-        void drawShards (juce::Graphics& g) const
-        {
-            for (const auto& s : shards)
-            {
-                juce::Path p;
-                p.addTriangle (-s.s * 0.5f, s.s * 0.5f, s.s * 0.5f, s.s * 0.5f, 0.0f, -s.s * 0.5f);
-                p.applyTransform (juce::AffineTransform::rotation (s.r).translated (s.x, s.y));
-                g.setColour (juce::Colour (0xffbee1ff).withAlpha (0.7f));
-                g.fillPath (p);
-                g.setColour (juce::Colours::white.withAlpha (0.9f));
-                g.strokePath (p, juce::PathStrokeType (1.0f));
-            }
+                g.restoreState();
+                g.setColour (a (ink));
+                g.drawRect (pr, 1);
+            };
+            const auto inner = r.reduced (3, 2);
+            panel (juce::Rectangle<int> (inner.getX(), inner.getY(), half - slide, inner.getHeight()));                      // the left door
+            panel (juce::Rectangle<int> (inner.getRight() - (half - slide), inner.getY(), half - slide, inner.getHeight())); // the right door
+            g.setColour (a (juce::Colour (0xfff1ece0)));
+            g.drawRect (r, 2);
+            const bool lit = doorMoving ? ((int) (time * 12.0f) % 2 == 0) : door > 0.5f;                                      // the lamps blink while it moves
+            g.setColour (a (lit ? neon : neon.withAlpha (0.35f)));
+            g.fillRect (r.getX() - 6, r.getY() + 4, 4, 7);
+            g.fillRect (r.getRight() + 2, r.getY() + 4, 4, 7);
         }
 
         // ---------------------------------------------------------------------------- the character
@@ -691,6 +601,7 @@ namespace Assistant
                           .scaled ((float) C.face * C.size * (1.0f + C.sq * 0.6f), C.size * (1.0f - C.sq))
                           .rotated (C.rot)
                           .translated (x, y);
+            g.setColour (juce::Colours::black);                              // (an image is drawn with the alpha of the current colour)
             g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
             g.drawImageTransformed (im, tf, false);
 
@@ -735,9 +646,8 @@ namespace Assistant
         void repaintDirty()
         {
             juce::Rectangle<int> now;
-            if (C.out) now = charBounds().getUnion (juce::Rectangle<int> (focusPt.x - 90, focusPt.y - 70, 180, 140).getIntersection (focusOn ? getLocalBounds() : juce::Rectangle<int>()));
-            if (glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || mode == Intro || mode == Outro) now = now.getUnion (stageRect.expanded (4));
-            if (! shards.empty()) now = getLocalBounds();
+            if (C.out) now = charBounds();
+            if (hatch > 0.0f) now = now.getUnion (hatchRect().expanded (10, 6));
             if (focusOn) now = now.getUnion (juce::Rectangle<int> (focusPt.x - 120, focusPt.y - 80, 240, 160));
             const auto all = now.getUnion (prevDirty);
             prevDirty = now;
@@ -745,22 +655,17 @@ namespace Assistant
         }
 
         // ---------------------------------------------------------------------------- state
-        struct Teeth { int edge; float pos, len, w; };
-
         Mode mode = Off;
         int theme = -1, glowStep = 0, lastParam = -1, focusParam = -1;
-        bool pose = false, focusOn = false, ignorePage = false;
-        float time = 0.0f, lvl = 0.0f, hitE = 0.0f, glass = 0.0f, crack = 0.0f, teeth = 0.0f, flash = 0.0f, pause = 0.0f, restoreT = 0.0f;
+        bool pose = false, focusOn = false, ignorePage = false, doorMoving = false;
+        float time = 0.0f, lvl = 0.0f, hitE = 0.0f, hatch = 0.0f, door = 0.0f, pause = 0.0f, restoreT = 0.0f;
         float armA = 0.0f, armTy = 0.0f, focusValue = 0.0f;
         juce::Point<int> focusPt;
         Char C;
         juce::Rectangle<int> stageRect, prevDirty;
         std::vector<juce::Rectangle<int>> tabRects;
         std::deque<Step> queue;
-        std::vector<Shard> shards;
         std::vector<Tween> tweens;
-        std::vector<std::vector<juce::Point<float>>> rays;
-        std::vector<Teeth> teethList;
         std::map<int, Touched> touched;
         std::array<std::array<juce::Image, 5>, 2> imgs;
         juce::Random rnd { 2024 };

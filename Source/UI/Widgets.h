@@ -104,6 +104,14 @@ public:
     int getParamIndex() const { return param; }
     void resized() override { slider.setBounds (getLocalBounds()); }
 
+    // the value bubble lives inside the plugin window, not in a window of its own (extra transparent native windows
+    // are fragile inside Logic's plugin host)
+    void parentHierarchyChanged() override
+    {
+        if (auto* top = getTopLevelComponent())
+            if (top != this) slider.setPopupDisplayEnabled (true, true, top);
+    }
+
 private:
     ElectricSlider slider;
     int param = -1;
@@ -142,7 +150,7 @@ private:
         juce::PopupMenu m;
         builder (m, value);
         juce::Component::SafePointer<MenuParamButton> self (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button).withMinimumWidth (juce::jmax (button.getWidth(), 120)),
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button).withParentComponent (getTopLevelComponent()).withMinimumWidth (juce::jmax (button.getWidth(), 120)),
                          [self] (int id)
                          {
                              if (self == nullptr || id <= 0) return;
