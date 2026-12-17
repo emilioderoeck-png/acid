@@ -400,35 +400,59 @@ namespace Giants
         c.stroke ({ h.x - 14.0f, h.y - 12.0f }, { h.x + 8.0f, h.y - 6.0f }, 2.4f, 1.6f, P.edge);  // a brow
     }
 
-    // ------------------------------------------------------------------------------------------------ SERPENT
+    // ------------------------------------------------------------------------------------------------ OUROBOROS
+    // A metallic, robotic serpent: a long chain of steel armour plates with glowing red joints, an angular head with a
+    // visor, metal fangs and an antenna lure. It steers in wide, smooth arcs at a steady speed, so it never doubles back
+    // on itself, and it is free to swim right out of the window and come back round.
     struct Serpent
     {
-        std::vector<Pt> trail;                       // where the head has been, newest last
-        static Pt path (float t)
-        {
-            return { (float) LW * 0.5f + (float) LW * 0.40f * std::sin (t * 0.23f), (float) LH * 0.5f + (float) LH * 0.32f * std::sin (t * 0.37f + 0.8f) };
-        }
+        std::vector<Pt> trail;                       // where the head has been, newest last (one point per step)
+        Pt pos { (float) LW * 0.5f, (float) LH * 0.5f };
+        float heading = 0.4f, tt = 0.0f;
+
         void prime (float t, float dt)
         {
             trail.clear();
-            for (int i = 520; i >= 0; --i) trail.push_back (path (t - (float) i * dt));
+            pos = { (float) LW * 0.5f, (float) LH * 0.5f };
+            heading = t * 0.37f; tt = t;
+            for (int i = 0; i < 560; ++i) advance (dt, 1.3f);
         }
-        void advance (float t)
+
+        // s is how close the creature is (the zoom): the closer, the less of the world is on screen
+        void advance (float dt, float s)
         {
-            trail.push_back (path (t));
+            tt += dt;
+            const float speed = 46.0f / std::pow (std::max (1.0f, s), 0.8f);                                   // (slower when it is up close)
+            float rate = 0.34f * std::sin (tt * 0.21f) + 0.22f * std::sin (tt * 0.113f + 1.0f);               // it wanders
+            const float cx = (float) LW * 0.5f, cy = (float) LH * 0.5f;
+            const float rx = (float) LW * 0.5f / s + 38.0f, ry = (float) LH * 0.5f / s + 38.0f;           // it may go well past the window edge
+            const float px = (pos.x - cx) / rx, py = (pos.y - cy) / ry;
+            const float e = px * px + py * py;
+            if (e > 0.45f)                                                                                 // then it swings back round, smoothly
+            {
+                const float want = std::atan2 (-(pos.y - cy), -(pos.x - cx));
+                const float diff = std::atan2 (std::sin (want - heading), std::cos (want - heading));
+                rate += diff * std::min (1.8f, (e - 0.45f) * 3.5f);
+            }
+            rate = std::max (-0.6f, std::min (0.6f, rate));                                                // never a sharp turn
+            heading += rate * dt;
+            pos.x += std::cos (heading) * speed * dt; pos.y += std::sin (heading) * speed * dt;
+            trail.push_back (pos);
             if (trail.size() > 700) trail.erase (trail.begin(), trail.begin() + 100);
         }
     };
+
+    inline float serpentDepth (float t, float hit, float lvl) { return 0.7f * depth (t, 4.1f, hit, lvl); }      // (a little less close, so it can be seen)
 
     inline void serpent (Canvas& c, const Pal& P, Serpent& s, float t, float lvl, float hit)
     {
         constexpr int N = 66;
         constexpr float spacing = 3.6f;
         if (s.trail.size() < 2) return;
-        {                                                                                       // it comes and goes in depth too
-            const Pt hd = s.trail.back();
-            c.setZoom (depth (t, 4.1f, hit, lvl), { (float) LW * 0.5f + (hd.x - (float) LW * 0.5f) * 0.9f, (float) LH * 0.5f + (hd.y - (float) LH * 0.5f) * 0.9f });
-        }
+        c.setZoom (serpentDepth (t, hit, lvl), { (float) LW * 0.5f, (float) LH * 0.5f });                   // it comes and goes in depth too
+
+        const u32 steel = 0xffa9b4b8, steelLite = 0xfff2f8f8, steelDark = 0xff5b676c, steelDeep = 0xff263034;
+        const u32 glowC = P.neon, glowDim = mix (steelDeep, P.neon, 0.45f);
 
         // points along the trail at equal distances behind the head
         std::vector<Pt> pts;
@@ -448,61 +472,68 @@ namespace Giants
         }
         while ((int) pts.size() < N) pts.push_back (pts.back());
 
-        // sideways undulation, stronger further back
-        std::vector<Pt> nrm (N), body (N);
+        // a gentle sideways undulation, stronger further back
+        std::vector<Pt> nrm (N), body (N), tan (N);
         for (int i = 0; i < N; ++i)
         {
             const Pt a = pts[(size_t) std::max (0, i - 1)], b = pts[(size_t) std::min (N - 1, i + 1)];
             float dx = a.x - b.x, dy = a.y - b.y;
             const float l = std::max (0.001f, std::hypot (dx, dy));
             dx /= l; dy /= l;
+            tan[(size_t) i] = { dx, dy };
             nrm[(size_t) i] = { -dy, dx };
-            const float amp = (0.4f + 3.2f * std::min (1.0f, (float) i / 14.0f)) * (1.0f + lvl * 0.9f);
-            const float off = std::sin (t * 2.6f - (float) i * 0.30f) * amp;
+            const float amp = (0.3f + 2.2f * std::min (1.0f, (float) i / 14.0f)) * (1.0f + lvl * 0.9f);
+            const float off = std::sin (t * 2.2f - (float) i * 0.26f) * amp;
             body[(size_t) i] = { pts[(size_t) i].x + nrm[(size_t) i].x * off, pts[(size_t) i].y + nrm[(size_t) i].y * off };
         }
         auto rad = [&] (int i)
         {
-            if (i < 6) return 7.6f + 2.6f * (float) i / 6.0f;
+            if (i < 6) return 7.4f + 2.4f * (float) i / 6.0f;
             const float f = (float) (i - 6) / (float) (N - 6);
-            return 1.6f + 9.0f * std::pow (1.0f - f, 0.75f);
+            return 1.8f + 8.6f * std::pow (1.0f - f, 0.7f);
         };
 
-        // fins and spikes first, then the body from the tail to the head
+        // blade fins along the back, then the tail blade
         for (int i = 8; i < N - 6; i += 3)
         {
             const float side = (i / 3) % 2 ? 1.0f : -1.0f;
-            const Pt q = body[(size_t) i], n = nrm[(size_t) i];
+            const Pt q = body[(size_t) i], n = nrm[(size_t) i], d = tan[(size_t) i];
             const float r = rad (i);
-            c.tri ({ q.x + n.x * side * (r - 1.0f) - n.y * 1.8f, q.y + n.y * side * (r - 1.0f) + n.x * 1.8f },
-                   { q.x + n.x * side * (r - 1.0f) + n.y * 1.8f, q.y + n.y * side * (r - 1.0f) - n.x * 1.8f },
-                   { q.x + n.x * side * (r + 7.0f + 3.0f * hit), q.y + n.y * side * (r + 7.0f + 3.0f * hit) }, mix (P.body, P.accent, 0.45f));
+            const Pt base { q.x + n.x * side * (r - 1.0f), q.y + n.y * side * (r - 1.0f) };
+            const Pt tip { base.x + n.x * side * (6.0f + 3.0f * hit) - d.x * 4.0f, base.y + n.y * side * (6.0f + 3.0f * hit) - d.y * 4.0f };
+            c.tri ({ base.x - d.x * 2.4f, base.y - d.y * 2.4f }, { base.x + d.x * 2.4f, base.y + d.y * 2.4f }, tip, steelDark);
+            c.dot (tip.x, tip.y, glowC);
         }
-        {                                                                                    // tail flukes
-            const Pt e = body[(size_t) (N - 1)], n = nrm[(size_t) (N - 1)], b2 = body[(size_t) (N - 4)];
-            const float dx = e.x - b2.x, dy = e.y - b2.y, l = std::max (0.001f, std::hypot (dx, dy));
-            const Pt f { e.x + dx / l * 9.0f, e.y + dy / l * 9.0f };
-            c.tri (e, { f.x + n.x * 8.0f, f.y + n.y * 8.0f }, { e.x + dx / l * 2.0f, e.y + dy / l * 2.0f }, P.shade);
-            c.tri (e, { f.x - n.x * 8.0f, f.y - n.y * 8.0f }, { e.x + dx / l * 2.0f, e.y + dy / l * 2.0f }, P.shade);
+        {
+            const Pt e = body[(size_t) (N - 1)], n = nrm[(size_t) (N - 1)], d = tan[(size_t) (N - 1)];
+            const Pt f { e.x - d.x * 12.0f, e.y - d.y * 12.0f };                                      // (the tail points away from the head)
+            c.tri ({ e.x + n.x * 3.0f, e.y + n.y * 3.0f }, { e.x - n.x * 3.0f, e.y - n.y * 3.0f }, f, steel);
+            c.tri ({ e.x + n.x * 2.0f, e.y + n.y * 2.0f }, { e.x - n.x * 5.0f - d.x * 5.0f, e.y - n.y * 5.0f - d.y * 5.0f }, { e.x + d.x * 3.0f, e.y + d.y * 3.0f }, steelDark);
+            c.dot (f.x + d.x * 3.0f, f.y + d.y * 3.0f, glowC);
         }
+
+        // the body: armour plates from the tail to the head, a dark glowing joint every third one
+        const float pulse = 0.35f + 0.65f * std::min (1.0f, lvl * 1.4f + hit);
         for (int i = N - 1; i >= 0; --i)
         {
             const float r = rad (i);
-            c.disc (body[(size_t) i].x, body[(size_t) i].y, r, i % 2 ? P.body : mix (P.body, P.shade, 0.5f));
-        }
-        for (int i = 2; i < N - 2; ++i)                                                       // a dithered shadow along one side
-        {
             const Pt q = body[(size_t) i], n = nrm[(size_t) i];
-            c.ellDither (q.x - n.x * rad (i) * 0.35f, q.y - n.y * rad (i) * 0.35f, rad (i) * 0.62f, rad (i) * 0.62f, 0.0f, P.shade);
-        }
-        for (int i = 4; i < N - 4; i += 2)                                                    // belly marks
-        {
-            const float r = rad (i);
-            const Pt q = body[(size_t) i], n = nrm[(size_t) i];
-            c.disc (q.x + n.x * r * 0.15f, q.y + n.y * r * 0.15f, std::max (0.8f, r * 0.34f), P.hi);
+            const float ang = std::atan2 (tan[(size_t) i].y, tan[(size_t) i].x);
+            const bool joint = (i % 3) == 0;
+            c.ell (q.x, q.y, joint ? 2.0f : 2.9f, r, ang, joint ? steelDeep : steel);
+            if (joint)
+            {
+                c.disc (q.x, q.y, std::max (0.9f, r * 0.22f), mix (glowDim, glowC, pulse));              // a glowing joint
+            }
+            else
+            {
+                c.ellDither (q.x + n.x * r * 0.42f, q.y + n.y * r * 0.42f, 2.6f, r * 0.55f, ang, steelDark);   // shaded underside
+                c.ell (q.x - n.x * r * 0.46f, q.y - n.y * r * 0.46f, 2.2f, std::max (0.9f, r * 0.20f), ang, steelLite);   // a bright edge of light
+                c.dot (q.x - n.x * r * 0.86f, q.y - n.y * r * 0.86f, steelDeep);                          // a rivet
+            }
         }
 
-        // the head (bigger than the neck)
+        // the head: an angular steel wedge
         const Pt h = body[0];
         float dx = pts[0].x - pts[4].x, dy = pts[0].y - pts[4].y;
         const float l = std::max (0.001f, std::hypot (dx, dy));
@@ -510,34 +541,49 @@ namespace Giants
         const Pt n { -dy, dx };
         const float jaw = 0.20f + lvl * 0.4f + hit * 0.55f;
         const float ang = std::atan2 (dy, dx);
-        c.ell (h.x + dx * 3.0f, h.y + dy * 3.0f, 14.0f, 10.0f, ang, P.body);
-        c.tri ({ h.x + n.x * 7.0f + dx * 6.0f, h.y + n.y * 7.0f + dy * 6.0f }, { h.x - n.x * 7.0f + dx * 6.0f, h.y - n.y * 7.0f + dy * 6.0f },
-              { h.x + dx * 27.0f, h.y + dy * 27.0f }, P.body);                                 // the snout
-        {
-            const float ja = ang + jaw;                                                       // the lower jaw hangs open
-            const Pt tip { h.x + std::cos (ja) * 24.0f, h.y + std::sin (ja) * 24.0f };
-            c.tri ({ h.x + n.x * 5.0f, h.y + n.y * 5.0f }, { h.x + n.x * 9.0f + dx * 6.0f, h.y + n.y * 9.0f + dy * 6.0f }, tip, P.shade);
-            for (int k = 0; k < 4; ++k)
-                c.dot (h.x + dx * (13.0f + 3.2f * (float) k) + n.x * 5.0f, h.y + dy * (13.0f + 3.2f * (float) k) + n.y * 5.0f, P.hi);
-        }
-        for (int k = -1; k <= 1; k += 2)                                                      // frill
-            for (int j = 0; j < 3; ++j)
-            {
-                const Pt b { h.x - dx * (4.0f + 4.5f * (float) j) + n.x * (float) k * 8.0f, h.y - dy * (4.0f + 4.5f * (float) j) + n.y * (float) k * 8.0f };
-                c.tri (b, { b.x - dx * 9.0f + n.x * (float) k * 9.0f, b.y - dy * 9.0f + n.y * (float) k * 9.0f }, { b.x - dx * 4.0f, b.y - dy * 4.0f }, mix (P.body, P.accent, 0.55f));
-            }
-        c.bladeEye (h.x + dx * 5.0f + n.x * 5.5f, h.y + dy * 5.0f + n.y * 5.5f, 1.0f, 5.0f, 1.9f, 0.55f, ang + 3.1416f, hit, P);
-        c.bladeEye (h.x + dx * 5.0f - n.x * 5.5f, h.y + dy * 5.0f - n.y * 5.5f, 1.0f, 5.0f, 1.9f, -0.55f, ang + 3.1416f, hit, P);
+        auto at = [&] (float along, float across) { return Pt { h.x + dx * along + n.x * across, h.y + dy * along + n.y * across }; };
 
-        // the lure: a lantern on a stalk that bobs over the snout
+        c.tri (at (-6.0f, 9.5f), at (-12.0f, 16.0f), at (2.0f, 9.0f), steelDark);                          // thruster blades behind the head
+        c.tri (at (-6.0f, -9.5f), at (-12.0f, -16.0f), at (2.0f, -9.0f), steelDark);
+        c.dot (at (-11.0f, 15.0f).x, at (-11.0f, 15.0f).y, glowC); c.dot (at (-11.0f, -15.0f).x, at (-11.0f, -15.0f).y, glowC);
+        c.ell (h.x + dx * 1.0f, h.y + dy * 1.0f, 11.5f, 9.0f, ang, steel);                                 // the skull
+        c.ellDither (h.x + n.x * 3.5f, h.y + n.y * 3.5f, 9.0f, 5.5f, ang, steelDark);
+        c.ell (at (0.0f, -5.0f).x, at (0.0f, -5.0f).y, 6.0f, 1.6f, ang, steelLite);
+        c.stroke (at (-4.0f, 0.0f), at (3.0f, 0.0f), 0.8f, 0.8f, steelDeep);                               // panel lines
+        c.tri (at (4.0f, 8.0f), at (4.0f, -8.0f), at (30.0f, 0.0f), steel);                                // the snout
+        c.tri (at (4.0f, -8.0f), at (30.0f, 0.0f), at (4.0f, 0.0f), steelDark);                            // its shaded half
+        c.stroke (at (6.0f, 0.0f), at (27.0f, 0.0f), 0.8f, 0.6f, steelLite);                               // a ridge down the middle
+        {
+            const float ja = ang + jaw;                                                                    // the lower jaw hangs open on a hinge
+            const Pt hinge = at (2.0f, 6.0f);
+            const Pt tip { hinge.x + std::cos (ja) * 26.0f, hinge.y + std::sin (ja) * 26.0f };
+            c.tri (hinge, at (8.0f, 9.0f), tip, steelDeep);
+            c.stroke (hinge, tip, 2.4f, 1.0f, steelDark);
+            for (int k = 0; k < 4; ++k)                                                                    // metal fangs
+            {
+                const Pt q { hinge.x + (tip.x - hinge.x) * (0.30f + 0.17f * (float) k), hinge.y + (tip.y - hinge.y) * (0.30f + 0.17f * (float) k) };
+                c.tri ({ q.x - dx * 1.6f, q.y - dy * 1.6f }, { q.x + dx * 1.6f, q.y + dy * 1.6f }, { q.x - n.x * 4.5f, q.y - n.y * 4.5f }, steelLite);
+            }
+            for (int k = 0; k < 3; ++k)                                                                    // and upper ones
+            {
+                const Pt q = at (12.0f + 5.5f * (float) k, 5.0f - 1.2f * (float) k);
+                c.tri ({ q.x - dx * 1.7f, q.y - dy * 1.7f }, { q.x + dx * 1.7f, q.y + dy * 1.7f }, { q.x + n.x * 5.5f, q.y + n.y * 5.5f }, steelLite);
+            }
+        }
+        c.stroke (at (12.0f, 0.0f), at (24.0f, 0.0f), 1.0f, 0.8f, glowDim);                                // the visor slit
+        c.stroke (at (3.0f, 8.0f), at (13.0f, 3.2f), 1.5f, 1.0f, steelDeep);                               // heavy brow plates
+        c.stroke (at (3.0f, -8.0f), at (13.0f, -3.2f), 1.5f, 1.0f, steelDeep);
+        c.bladeEye (at (9.0f, 4.6f).x, at (9.0f, 4.6f).y, 1.0f, 4.4f, 1.6f, 0.55f, ang + 3.1416f, hit, P);
+        c.bladeEye (at (9.0f, -4.6f).x, at (9.0f, -4.6f).y, 1.0f, 4.4f, 1.6f, -0.55f, ang + 3.1416f, hit, P);
+
+        // the antenna: a lamp on a jointed mast that bobs over the snout
         const float bob = std::sin (t * 3.0f) * 4.0f;
-        const Pt lureBase { h.x + dx * 6.0f, h.y + dy * 6.0f };
-        const Pt lure { h.x + dx * 40.0f + n.x * bob, h.y + dy * 40.0f + n.y * bob };
-        const Pt mid { (lureBase.x + lure.x) * 0.5f + n.x * 7.0f, (lureBase.y + lure.y) * 0.5f + n.y * 7.0f };
-        c.stroke (lureBase, mid, 1.0f, 1.0f, P.shade);
-        c.stroke (mid, lure, 1.0f, 1.0f, P.shade);
-        c.disc (lure.x, lure.y, 6.0f + hit * 2.5f, P.eyeRing);
-        c.disc (lure.x, lure.y, 3.8f + hit * 1.5f, P.neon);
+        const Pt lureBase = at (6.0f, 0.0f), lure = at (40.0f, bob), mid = at (21.0f, 7.0f);
+        c.stroke (lureBase, mid, 1.0f, 1.0f, steelDark);
+        c.stroke (mid, lure, 1.0f, 1.0f, steelDark);
+        c.disc (mid.x, mid.y, 1.6f, steelLite);
+        c.disc (lure.x, lure.y, 6.0f + hit * 2.5f, steelDeep);
+        c.disc (lure.x, lure.y, 3.8f + hit * 1.5f, glowC);
     }
 
     // ------------------------------------------------------------------------------------------------ the backdrop
@@ -709,7 +755,7 @@ namespace Giants
             {
                 case Monsters::kFirstGiant:     kraken (canvas, pal, time, 0.0f, 0.0f); break;           // the creatures just swim: the background does the dancing
                 case Monsters::kFirstGiant + 1: megalodon (canvas, pal, time, 0.0f, 0.0f); break;
-                default:                        serpentState.advance (time); serpent (canvas, pal, serpentState, time, lvl, hitEnv); break;
+                default:                        serpentState.advance (dt, serpentDepth (time, hitEnv, lvl)); serpent (canvas, pal, serpentState, time, lvl, hitEnv); break;
             }
             canvas.outline (pal.edge, canvas.zs > 2.3f ? 2 : 1);
 
