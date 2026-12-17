@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.16.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.16.1`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -90,8 +90,8 @@ HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TAR
 - **~84 new presets:** 48 more STAB presets (house organ, hoover, brass, Detroit strings, dub chords, trance supersaw, keys, acid chords) and 36 progressive-house and trance BASS presets (rolling offbeats, uplifting supersaw, sidechained subs, gated pulses, plucks). Four new factory patterns go with them: TRANCE ROLL, PROG PULSE, UPLIFT, PROG BOUNCE.
 - **More scales for the sequencer's generator:** MAJOR, DORIAN, LYDIAN, MIXOLYD, HARM MIN, MEL MIN, PHRYG DOM, HUNGARIAN, ARABIC, JAPANESE, WHOLE TONE, MAJ PENTA, LOCRIAN and DIMINISHED (the old five keep their places).
 - **CLEAR** (SEQ page, next to COPY TO ALL) empties the bar you are looking at: every step off, semitones at 0, no accent, slide or tie.
-- **Calmer cables:** fewer bends, laid out in the gaps between the controls (they avoid the controls as far as they can), and the light is a smooth gradient that is brightest at the front, without the leading dots.
-- **Two new characters:** ORI became BRASS, a steampunk tiger in brass goggles with a ticking cog, and SHADE became AGENT, a special agent in a black suit with shades, an earpiece and a pistol.
+- **Calmer cables:** fewer bends, spread out evenly but still random, routed through the gaps between the controls so they stay clear of the knobs and buttons, and every cable runs off the edge of the window at both ends. The light is a smooth gradient that is brightest at the front, without the leading dots.
+- **Two new characters:** ORI became BRASS, a steampunk tiger in brass goggles with a ticking cog, and SHADE became AGENT, a black-and-white cat special agent in a black suit and red tie, with shades, an earpiece and a pistol.
 - **Every character has a room:** props at both ends of the stage (an amp, a stack of TVs, a fridge, meshing cogs and a pressure gauge, blinds and a filing cabinet, a moon and tyres, a porthole, seaweed, a rune circle...) that react to the sound.
 - **Eyes light up with the audio:** every character's eyes glow brighter and flare on hits (the ones that already glowed get a bigger halo and a hotter core), the giants' eyes too.
 - **The critters crawl:** the flying bugs are now crawling ones (a ladybug, an ant, a caterpillar and an eyeball on spider legs); the bat and the firefly keep flying.

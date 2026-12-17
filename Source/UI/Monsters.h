@@ -252,45 +252,47 @@ namespace Monsters
         return o;
     }
 
-    // AGENT: a special agent in a black suit and white shirt, shades, an earpiece and a pistol. The second picture slides
-    // the shades down for a look, and fires a flash.
+    // AGENT: a black-and-white cat who is a special agent: a black suit, white shirt, red tie, shades, an earpiece and a
+    // pistol. The second picture slides the shades up for a look, and fires a flash.
     inline Sprite shade (const Theme& t, bool pose)
     {
-        const juce::uint32 skin = 0xfff0c9a6, hair = 0xff22222a, suit = 0xff17171d, white = 0xfff6f6f6, grey = 0xffb9b9c4,
+        const juce::uint32 fur = 0xfff4f4f4, furD = 0xffd2d2da, suit = 0xff17171d, grey = 0xffb9b9c4, red = 0xffd01f2e,
                            metal = 0xff4a4a56, lens = 0xff0c0c12, nn = t.neon;
         Sprite g;
-        g.disc (14, 9, 5, skin);                                                                    // head
-        g.ell (14, 5.2f, 5.6f, 3.0f, hair); g.rect (8, 5, 9, 8, hair); g.rect (19, 5, 20, 8, hair); // hair
-        g.rect (12, 13, 16, 14, skin);                                                              // neck
-        g.rect (7, 15, 21, 24, suit);                                                               // jacket
-        g.rect (3, 16, 6, 25, suit); g.rect (22, 16, 24, 19, suit);                                 // arms
+        g.tri (5, 10, 6, 1, 12, 6, suit); g.tri (23, 10, 22, 1, 16, 6, suit);                       // black ears
+        g.disc (14, 10, 6.6f, fur);                                                                 // head
+        g.ell (14, 6.0f, 6.0f, 2.2f, suit);                                                         // a black cap of fur
+        g.rect (7, 16, 21, 24, suit);                                                               // jacket
+        g.rect (3, 17, 6, 25, suit); g.rect (22, 17, 24, 20, suit);                                 // arms
         g.rect (9, 25, 13, 27, suit); g.rect (15, 25, 19, 27, suit);                                // trousers
-        g.rect (3, 26, 5, 27, skin);                                                                // a hand
-        g.rect (22, 20, 24, 21, skin);                                                              // the gun hand
+        g.rect (3, 26, 5, 27, fur);                                                                 // a paw
+        g.rect (22, 21, 24, 22, fur);                                                               // the gun paw
+        g.line (20, 26, 24, 27, suit); g.line (24, 27, 26, 24, suit); g.line (25, 27, 27, 24, suit);   // the tail, curling out behind
         Sprite o = g.outlined (kInk);
-        o.tri (10, 14, 18, 14, 14, 22, white);                                                      // the shirt
-        o.tri (7, 15, 11, 15, 9, 21, grey); o.tri (21, 15, 17, 15, 19, 21, grey);                   // lapels
-        o.line (14, 15, 14, 21, kInk); o.px (13, 15, kInk); o.px (15, 15, kInk);                    // a black tie
-        o.px (18, 18, white); o.px (19, 18, white);                                                 // a pocket square
-        o.rect (8, 27, 13, 27, white); o.rect (15, 27, 20, 27, white);                              // shoes
-        o.px (8, 9, white); o.line (7, 10, 7, 13, grey); o.px (7, 14, grey);                        // the earpiece and its coil
-        o.px (13, 12, kInk); o.px (15, 12, kInk); o.line (13, 12, 15, 12, 0xff9a6a58);              // a flat mouth
-        o.px (14, 10, 0xffd4a07c);
+        o.tri (7, 9, 7, 5, 10, 7, red); o.tri (21, 9, 21, 5, 18, 7, red);                           // red inner ears
+        o.tri (11, 16, 17, 16, 14, 22, fur);                                                        // the white shirt
+        o.tri (7, 16, 11, 16, 9, 22, grey); o.tri (21, 16, 17, 16, 19, 22, grey);                   // lapels
+        o.tri (13, 16, 15, 16, 14, 17, red); o.line (14, 17, 14, 21, red); o.px (13, 21, red); o.px (15, 21, red);   // a red tie
+        o.px (18, 19, fur); o.px (19, 19, fur);                                                     // a pocket square
+        o.rect (8, 27, 13, 27, fur); o.rect (15, 27, 20, 27, fur);                                  // shoes
+        o.px (14, 12, red);                                                                         // a red nose
+        o.line (12, 14, 14, 14, kInk); o.line (14, 14, 16, 14, kInk); o.px (13, 13, kInk); o.px (15, 13, kInk);   // the cat's mouth
+        o.line (2, 11, 6, 12, kInk); o.line (2, 14, 6, 13, kInk); o.line (26, 11, 22, 12, kInk); o.line (26, 14, 22, 13, kInk);   // whiskers
+        o.px (8, 12, red); o.line (7, 13, 7, 15, furD);                                             // the earpiece and its wire
         // the pistol, held out to the right
-        o.rect (24, 19, 27, 20, metal); o.rect (24, 21, 25, 22, metal); o.px (27, 19, kInk);
+        o.rect (24, 20, 27, 21, metal); o.rect (24, 22, 25, 23, metal); o.px (27, 20, kInk);
         if (! pose)
         {
-            o.rect (9, 8, 12, 10, lens); o.rect (16, 8, 19, 10, lens); o.rect (13, 8, 15, 8, lens);     // sunglasses
-            o.px (10, 8, nn); o.px (17, 8, nn); o.px (10, 9, 0xff3a3a48); o.px (17, 9, 0xff3a3a48);   // a red glint on each lens
-            o.eye[8][10] = o.eye[8][17] = true;
-            o.eye[9][11] = o.eye[9][18] = true;
+            o.rect (8, 8, 12, 10, lens); o.rect (16, 8, 20, 10, lens); o.rect (13, 8, 15, 8, lens);    // sunglasses
+            o.px (9, 8, nn); o.px (17, 8, nn); o.px (10, 9, 0xff3a3a48); o.px (18, 9, 0xff3a3a48);   // a red glint on each lens
+            o.eye[8][9] = o.eye[8][17] = true; o.eye[9][11] = o.eye[9][19] = true;
         }
         else
         {
-            o.rect (9, 5, 12, 6, lens); o.rect (16, 5, 19, 6, lens);                                // shades pushed up
-            o.rect (10, 9, 11, 9, white); o.rect (17, 9, 18, 9, white);                             // looking over the top
-            o.px (11, 9, nn); o.px (17, 9, nn); o.eye[9][11] = o.eye[9][17] = true;
-            o.px (27, 19, nn); o.px (27, 18, nn); o.px (27, 21, nn);                            // muzzle flash
+            o.rect (8, 4, 12, 5, lens); o.rect (16, 4, 20, 5, lens); o.rect (13, 4, 15, 4, lens);      // shades pushed up
+            o.rect (9, 9, 11, 10, kInk); o.rect (17, 9, 19, 10, kInk);                                 // looking over the top
+            o.px (10, 9, nn); o.px (18, 9, nn); o.eye[9][10] = o.eye[9][18] = true;
+            o.px (27, 20, nn); o.px (27, 19, nn); o.px (27, 22, nn);                                   // muzzle flash
         }
         return o;
     }
