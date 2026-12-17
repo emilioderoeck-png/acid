@@ -69,10 +69,10 @@ namespace Cables
                     b.head = std::max (b.head, upto);
                     if (b.pos >= (float) n) b.arrived = true;
                 }
-                const float k = std::exp (-dt * b.decay);                                        // the trail fades
+                const float k = std::exp (-dt * b.decay * b.hurry);                                        // the trail fades
                 bool lit = false;
                 for (auto& l : b.level)
-                    if (l > 0.0f) { l *= k; if (l < 0.05f) l = 0.0f; else lit = true; }
+                    if (l > 0.0f) { l *= k; if (l < 0.02f) l = 0.0f; else lit = true; }
                 b.dead = b.arrived && ! lit;
             }
             bolts.erase (std::remove_if (bolts.begin(), bolts.end(), [] (const Bolt& b) { return b.dead; }), bolts.end());
@@ -101,7 +101,7 @@ namespace Cables
                     const float l = b.level[i];
                     if (l <= 0.0f) continue;
                     const float e = l * l;
-                    g.setColour (col.interpolatedWith (juce::Colours::white, 0.55f * e * e).withAlpha (0.12f + 0.85f * e));
+                    g.setColour (col.interpolatedWith (juce::Colours::white, 0.55f * e * e).withAlpha (0.97f * l * std::sqrt (l)));
                     g.fillRect (b.cells[i].x - b.w / 2, b.cells[i].y - b.w / 2, b.w, b.w);
                 }
             }
@@ -120,7 +120,7 @@ namespace Cables
             std::vector<float> level;                      // how lit each cell is
             Trace route;                                   // (kept so the next routes keep away from it)
             int w = 6, head = -1;
-            float pos = 0.0f, speed = 100.0f, age = 0.0f, phase = 0.0f, decay = 1.8f, wait = 0.0f;
+            float pos = 0.0f, speed = 100.0f, age = 0.0f, phase = 0.0f, decay = 1.8f, wait = 0.0f, hurry = 1.0f;
             bool arrived = false, dead = false;
             juce::uint32 col = 0xffffffff;
         };
@@ -348,7 +348,7 @@ namespace Cables
                 b.route = tr; b.w = tr.w;
                 b.speed = 70.0f + 170.0f * vel;
                 b.phase = rnd.nextFloat() * 6.0f;
-                b.decay = 2.2f - 1.1f * vel;
+                b.decay = 1.9f - 0.9f * vel;
                 b.col = rnd.nextBool() ? th.neon : th.accent;
                 b.wait = 0.045f * (float) k;
 
@@ -366,7 +366,17 @@ namespace Cables
                 bolts.push_back (std::move (b));
                 if (hasStub) bolts.push_back (std::move (sb));
             }
-            while (bolts.size() > 8) bolts.erase (bolts.begin());
+            // too much light on screen: the oldest cables are never cut off, they just fade out quickly
+            int active = 0;
+            for (const auto& b : bolts) if (b.hurry <= 1.0f) ++active;
+            for (size_t i = 0; i < bolts.size() && active > 14; ++i)
+            {
+                auto& o = bolts[i];
+                if (o.hurry > 1.0f) continue;
+                o.hurry = 8.0f; o.arrived = true; --active;
+                if (o.wait > 0.0f) o.dead = true;                                          // a branch that never started
+            }
+            if (bolts.size() > 40) bolts.erase (bolts.begin());
         }
 
         std::vector<Bolt> bolts;
