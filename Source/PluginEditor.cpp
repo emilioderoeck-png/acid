@@ -77,6 +77,7 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     addAndMakeVisible (electric);                   // over the pages, under the critters
 
 #if ! ACID_HEARTBREAK
+    giants.setTheme (TE::monster);
     flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
     addAndMakeVisible (flyer);
     flyer.setVisible (TE::flyer);
@@ -134,6 +135,11 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 #if ! ACID_HEARTBREAK
     stage.update (proc.takeUiPeak(), proc.getUiNotes(), proc.getUiBpm());
     applyShake();
+    if (giants.active() && (++giantTick % 2) == 0)                // the giants move in steps, 15 times a second
+    {
+        giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit());
+        repaint();
+    }
 #endif
 
     // a colour wheel being dragged: refresh the whole look about ten times a second
@@ -224,6 +230,8 @@ void AcidSynthAudioProcessorEditor::applyMonster (int index)
     TE::setMonster (index);
     laf.applyColours();
     stage.setTheme (TE::monster);
+    giants.setTheme (TE::monster);
+    giants.update (1.0f / 15.0f, 0.0f, 0.0f);
     flyer.setTheme (TE::monster);
     ThemeStore::save();
     refreshTheme();
@@ -343,6 +351,10 @@ void AcidSynthAudioProcessorEditor::resized()
 void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (TE::bg);
+
+#if ! ACID_HEARTBREAK
+    giants.draw (g, getLocalBounds());               // a giant swims about behind everything
+#endif
 
 #if ACID_HEARTBREAK
     // retro: a printed-paper grain over the body colour (redrawn when the colours change), a double hairline frame with corner ticks

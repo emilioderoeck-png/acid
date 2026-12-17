@@ -384,6 +384,66 @@ namespace Monsters
         return o;
     }
 
+    // The three giants as small icons (the big versions swim about behind the window, see Giants.h)
+    inline Sprite kraken (const Theme& t, bool pose)
+    {
+        const juce::uint32 body = 0xffe8493a, hi = 0xffffb36b, a = t.accent, nn = t.neon;
+        Sprite g;
+        g.ell (14, 8, 5, 7, body);                                                                  // the mantle
+        g.tri (14, 0, 6, 8, 14, 7, body); g.tri (14, 0, 22, 8, 14, 7, body);                        // fins
+        g.disc (14, 16, 5, body);                                                                   // head
+        for (int k = 0; k < 6; ++k)                                                                 // arms
+        {
+            const int bx = 9 + k * 2, sway = pose ? ((k % 2) ? 2 : -2) : ((k % 2) ? -2 : 2);
+            g.line (bx, 19, bx + sway / 2, 23, body); g.line (bx + sway / 2, 23, bx + sway, 27, body);
+        }
+        Sprite o = g.outlined (kInk);
+        o.rect (10, 15, 12, 17, kPaper); o.rect (16, 15, 18, 17, kPaper);                           // eyes
+        o.px (11, 16, nn); o.px (17, 16, nn); o.px (12, 16, kInk); o.px (18, 16, kInk);
+        o.px (12, 5, hi); o.px (15, 8, hi); o.px (13, 11, hi); o.px (16, 4, a);                     // spots
+        return o;
+    }
+
+    inline Sprite cthulhu (const Theme& t, bool pose)
+    {
+        const juce::uint32 body = 0xff4c8a52, wing = 0xff7a2c58, a = t.accent, nn = t.neon;
+        Sprite g;
+        const int up = pose ? 2 : 0;
+        g.tri (8, 14, 0, 4 + up, 3, 16, wing);  g.tri (20, 14, 27, 4 + up, 24, 16, wing);           // wings
+        g.tri (8, 13, 4, 2 + up, 1, 10 + up, wing); g.tri (20, 13, 23, 2 + up, 26, 10 + up, wing);
+        g.ell (14, 10, 7, 7, body);                                                                 // head
+        g.rect (9, 16, 19, 24, body);                                                               // shoulders
+        for (int k = 0; k < 5; ++k)                                                                 // the tentacle beard
+        {
+            const int bx = 10 + k * 2, sway = pose ? ((k % 2) ? 1 : -1) : ((k % 2) ? -1 : 1);
+            g.line (bx, 14, bx + sway, 19, body); g.line (bx + sway, 19, bx, 24, body);
+        }
+        Sprite o = g.outlined (kInk);
+        o.rect (9, 8, 12, 9, nn); o.rect (16, 8, 19, 9, nn);                                        // slanted green eyes
+        o.px (12, 9, kInk); o.px (16, 9, kInk);
+        o.px (14, 3, a); o.px (11, 4, a); o.px (17, 4, a);                                          // crown spikes
+        return o;
+    }
+
+    inline Sprite serpent (const Theme& t, bool pose)
+    {
+        const juce::uint32 body = 0xff9a2a1c, hi = 0xffffd27a, a = t.accent, nn = t.neon;
+        Sprite g;
+        const int w = pose ? 1 : -1;
+        const int pts[8][2] { { 6, 24 }, { 5 + w, 19 }, { 8, 15 }, { 12, 14 }, { 17, 16 }, { 19, 20 }, { 16 + w, 24 }, { 22, 25 } };
+        for (int i = 0; i < 7; ++i) { g.line (pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], body); g.line (pts[i][0], pts[i][1] + 1, pts[i + 1][0], pts[i + 1][1] + 1, body); }
+        g.disc (20, 9, 5, body);                                                                    // the head
+        g.tri (22, 8, 27, 10, 22, 12, body);                                                        // snout
+        g.tri (21, 12, 27, 12 + (pose ? 3 : 1), 20, 14, body);                                      // jaw
+        g.tri (15, 5, 17, 1, 18, 5, a); g.tri (19, 3, 22, 0, 22, 4, a);                             // frill
+        Sprite o = g.outlined (kInk);
+        o.disc (21, 8, 1, nn);                                                                      // the eye
+        o.px (24, 11, hi); o.px (26, 11, hi); o.px (23, 12, hi);                                    // teeth
+        for (int i = 0; i < 7; i += 2) o.px (pts[i][0], pts[i][1] - 1, hi);                         // belly marks
+        o.px (5, 4, nn); o.px (6, 5, nn);                                                           // the lure's light
+        return o;
+    }
+
     // `pose` is the second picture of each creature's idle gag (a blink, a glance, the channel flip); MAW yawns with `open`
     inline Sprite build (int which, bool open, unsigned seed, bool pose = false, bool ride = false)
     {
@@ -398,7 +458,10 @@ namespace Monsters
             case 5:  return crate (t, pose);
             case 6:  return ori (t, pose);
             case 7:  return shade (t, pose);
-            default: return luna (t, pose, ride);
+            case 8:  return luna (t, pose, ride);
+            case 9:  return kraken (t, pose);
+            case 10: return cthulhu (t, pose);
+            default: return serpent (t, pose);
         }
     }
 
@@ -599,7 +662,7 @@ namespace Monsters
             const float minX = 64.0f, maxX = juce::jmax (minX + 1.0f, w - 64.0f);
             if (walking)
             {
-                static const float speeds[kCount] { 40.0f, 36.0f, 46.0f, 22.0f, 30.0f, 26.0f, 34.0f, 30.0f, 26.0f };   // pixels per second
+                static const float speeds[kCount] { 40.0f, 36.0f, 46.0f, 22.0f, 30.0f, 26.0f, 34.0f, 30.0f, 26.0f, 24.0f, 20.0f, 30.0f };   // pixels per second
                 float step = speeds[theme] * dt;
                 if (riding) step = 95.0f * dt;                                                   // LUNA on her bike
                 if (theme == 1) step = (frame % 3 == 0) ? step * 3.0f : 0.0f;                     // STATIC moves in glitchy bursts
@@ -645,7 +708,7 @@ namespace Monsters
                 if (gagT > gagLen (theme)) gagT = -1.0f;
                 else
                 {
-                    const bool flicker = theme == 0 || theme == 4 || theme == 5 || theme == 6 || theme == 8;
+                    const bool flicker = theme == 0 || theme == 4 || theme == 5 || theme == 6 || theme == 8 || theme >= kFirstGiant;
                     if (flicker) wantPose = ((int) (gagT * 8.0f) % 2) == 0;                                   // blink, blink (or flap, wiggle, sweep)
                     else wantPose = true;                                                                       // glance, channel flip
                     if (theme == 3) wantOpen = true;                                                            // yawn
@@ -685,6 +748,10 @@ namespace Monsters
 
         // 0..1: how hard the sound is hitting right now (the editor shakes its panels with it)
         float getShake() const { return shakeE; }
+
+        // for the giants swimming behind the window: the output level (0..1) and how hard the latest hit was (0..1, dying away)
+        float getLevel() const { return lvl; }
+        float getHit() const { return std::exp (-hitAge * 6.0f) * hitStr; }
 
         void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
 
@@ -765,9 +832,10 @@ namespace Monsters
                     case 5:  dy -= (7.0f + 9.0f * s) * p; rotation = (hitCount % 2 ? 0.09f : -0.09f) * p; break;
                     case 6:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the crane hops and flaps
                     case 7:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the cat nods along, cool
-                    default: if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
+                    case 8:  if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
                              else { dy -= (3.0f + 4.0f * s) * p; rotation = (hitCount % 2 ? 0.07f : -0.07f) * p; }       // headbangs
                              break;
+                    default: dy -= (4.0f + 5.0f * s) * p; sy = 1.0f - 0.10f * p; sx = 1.0f + 0.06f * p; break;            // the giants squash and bounce
                 }
 
                 // walking: a gait of its own
@@ -782,9 +850,10 @@ namespace Monsters
                         case 5:  rotation += 0.07f * std::sin (walkPhase * 1.2f); dy -= 1.5f * hop; break;        // shuffles, tilting
                         case 6:  dy -= 3.0f * hop; break;                                                         // little crane hops
                         case 7:  rotation += 0.03f * tilt; dy -= hop; break;                                      // struts
-                        default: if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
+                        case 8:  if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
                                  else        { rotation += 0.04f * tilt; dy -= 2.0f * hop; }                      // a swagger
                                  break;
+                        default: dy -= 5.0f * hop; rotation += 0.04f * tilt; break;                               // swims along, bobbing
                     }
                 else if (gag)                                                                                      // its idle gag
                 {
@@ -799,7 +868,8 @@ namespace Monsters
                         case 5:  rotation += 0.06f * std::sin (gagT * 30.0f); dy -= 2.0f * std::abs (std::sin (gagT * 20.0f)); break;   // peeks about
                         case 6:  dy -= 2.0f * std::abs (std::sin (gagT * 12.0f)); break;                          // flaps
                         case 7:  rotation += 0.05f * std::sin (gagT * 8.0f); break;                               // pushes its shades up
-                        default: rotation += 0.06f * std::sin (gagT * 14.0f); break;                              // a wink and a headbang
+                        case 8:  rotation += 0.06f * std::sin (gagT * 14.0f); break;                              // a wink and a headbang
+                        default: dy -= 3.0f * std::abs (std::sin (gagT * 9.0f)); sy *= 1.0f + 0.05f * std::sin (gagT * 18.0f); break;   // ripples and wriggles
                     }
                 }
 
@@ -865,7 +935,7 @@ namespace Monsters
 
         static float gagLen (int theme)
         {
-            static const float len[kCount] { 0.6f, 0.6f, 1.0f, 1.1f, 0.8f, 0.7f, 0.8f, 1.0f, 0.9f };
+            static const float len[kCount] { 0.6f, 0.6f, 1.0f, 1.1f, 0.8f, 0.7f, 0.8f, 1.0f, 0.9f, 1.0f, 1.1f, 0.9f };
             return len[juce::jlimit (0, kCount - 1, theme)];
         }
 
@@ -911,7 +981,7 @@ namespace Monsters
         void setTheme (int i)
         {
             theme = juce::jlimit (0, kCount - 1, i);
-            static const int own[kCount] { kBat, kFirefly, kSalamander, kFly, kBeetle, kParrot, kButterfly, kDragonfly, kBee };
+            static const int own[kCount] { kBat, kFirefly, kSalamander, kFly, kBeetle, kParrot, kButterfly, kDragonfly, kBee, kDragonfly, kBat, kBeetle };
             ownSpecies = own[theme];
             for (int s = 0; s < kSpecies; ++s)
                 for (int f = 0; f < 2; ++f)
@@ -1645,7 +1715,7 @@ namespace Monsters
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
             g.drawText ("DARK / MONSTERS", labels[0], juce::Justification::centredLeft, false);
-            g.drawText ("LIGHT / CUTE AND COOL", labels[1], juce::Justification::centredLeft, false);
+            g.drawText ("LIGHT + GIANTS", labels[1], juce::Justification::centredLeft, false);
 
             for (int i = 0; i < kCount; ++i)
             {

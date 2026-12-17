@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.11.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.12.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,12 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.12.0 (ACIDsquared only)
+
+- **Three giants** with warm, saturated colours, and they use the whole window: **KRAKEN** (a squid with eight arms and two huge feeding tentacles that drifts about), **CTHULHU** (rises from the bottom edge with its wings spread and a beard of tentacles) and **SERPENT** (an original sea serpent that snakes right across the window with a glowing lure). They are drawn in pixels behind the controls, in tones of the theme's body colour, with glowing neon eyes; they thrash with the level of the sound and flare when a note hits. Each also has a small icon in the picker and on the stage strip. The picker now shows twelve characters.
+- **New electric knobs.** The lightning now comes out of the *lit* part of the knob's ring: the more the knob is opened, the more charge it lets out. It only crackles while you move the knob (faster = wilder), settles to a calm fizz while you hold it still, and fades away a moment after you let go.
+- Every character has a critter again; the three giants borrow existing ones.
 
 ## What changed in 0.11.0 (ACIDsquared only)
 
