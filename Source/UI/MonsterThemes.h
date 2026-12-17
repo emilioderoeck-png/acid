@@ -35,7 +35,7 @@ namespace Monsters
         { "SHADE",  0xff7a3cff, 0xffff2e93, 0xfff9e1ea, 0xff2b1b36, true },
         { "LUNA",   0xff5b4bff, 0xff00d1ff, 0xffe9e2ff, 0xff241a4a, true },
         // giants: warm and saturated, they swim about behind the whole window
-        { "KRAKEN",  0xffffc21a, 0xff35ffe0, 0xffc4301c, 0xfffff0d8, false },
+        { "KRAKEN",  0xffffb81c, 0xffffdc5a, 0xff123fb0, 0xfffff2d0, false },
         { "CTHULHU", 0xffff9a1f, 0xff7dff3a, 0xff9e1456, 0xffffe9f2, false },
-        { "SERPENT", 0xffd1162b, 0xff00c8ff, 0xfff5a30a, 0xff2e1200, true } } };
+        { "SERPENT", 0xffff3d2e, 0xffff3030, 0xff0c6b2e, 0xfff4ffe8, false } } };
 }

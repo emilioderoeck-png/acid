@@ -387,7 +387,7 @@ namespace Monsters
     // The three giants as small icons (the big versions swim about behind the window, see Giants.h)
     inline Sprite kraken (const Theme& t, bool pose)
     {
-        const juce::uint32 body = 0xffe8493a, hi = 0xffffb36b, a = t.accent, nn = t.neon;
+        const juce::uint32 body = 0xff2d5fe0, hi = 0xffffc83a, a = t.accent, nn = t.neon;
         Sprite g;
         g.ell (14, 8, 5, 7, body);                                                                  // the mantle
         g.tri (14, 0, 6, 8, 14, 7, body); g.tri (14, 0, 22, 8, 14, 7, body);                        // fins
@@ -427,7 +427,7 @@ namespace Monsters
 
     inline Sprite serpent (const Theme& t, bool pose)
     {
-        const juce::uint32 body = 0xff9a2a1c, hi = 0xffffd27a, a = t.accent, nn = t.neon;
+        const juce::uint32 body = 0xff2faa4a, hi = 0xffff5a4a, a = t.accent, nn = t.neon;
         Sprite g;
         const int w = pose ? 1 : -1;
         const int pts[8][2] { { 6, 24 }, { 5 + w, 19 }, { 8, 15 }, { 12, 14 }, { 17, 16 }, { 19, 20 }, { 16 + w, 24 }, { 22, 25 } };

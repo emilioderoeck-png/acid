@@ -26,7 +26,7 @@ namespace Giants
         return 0xff000000u | (ch (16) << 16) | (ch (8) << 8) | ch (0);
     }
 
-    struct Pal { u32 bg, ink, accent, neon, body, shade, hi, edge, eyeRing; };
+    struct Pal { u32 bg, ink, accent, neon, body, shade, lit, hi, edge, eyeRing; };
 
     inline Pal paletteFor (const Monsters::Theme& t)
     {
@@ -38,21 +38,35 @@ namespace Giants
         }
         else
         {
-            p.body = mix (t.bg, 0xff000000, 0.30f); p.shade = mix (t.bg, 0xff000000, 0.48f); p.edge = mix (t.bg, 0xff000000, 0.72f);
+            p.body = mix (t.bg, 0xff000000, 0.34f); p.shade = mix (t.bg, 0xff000000, 0.52f); p.edge = mix (t.bg, 0xff000000, 0.78f);
         }
-        p.hi = mix (t.bg, t.accent, 0.55f);
+        p.hi = mix (t.bg, t.accent, 0.85f);                       // the bright details: nearly the pure accent colour
+        p.lit = mix (p.body, p.hi, 0.22f);                        // the lit side of a shape
         p.eyeRing = mix (t.neon, 0xff000000, 0.55f);
         return p;
     }
 
+    // How close the creature is: 0.75 (far away) up to about 2.8 (enormous, filling the window). It mostly stays near and
+    // now and then lunges at you; the sound pushes it a little closer.
+    inline float depth (float t, float seed, float hit, float lvl)
+    {
+        const float u = 0.5f + 0.5f * std::sin (t * 0.07f + seed);
+        return (0.75f + 2.05f * u * u) * (1.0f + 0.07f * hit + 0.03f * lvl);
+    }
+
+    // A small pixel canvas. Everything is drawn in "nominal" coordinates and then zoomed about an anchor point, so a
+    // creature can come towards you without any of the drawing code knowing about it.
     struct Canvas
     {
         std::vector<u32> p = std::vector<u32> ((size_t) (W * H), 0u);
+        float zs = 1.0f, zax = 0.0f, zay = 0.0f;
 
-        void clear() { std::fill (p.begin(), p.end(), 0u); }
-        void put (int x, int y, u32 c) { if (x >= 0 && y >= 0 && x < W && y < H) p[(size_t) (y * W + x)] = c; }
+        void clear() { std::fill (p.begin(), p.end(), 0u); zs = 1.0f; }
+        void setZoom (float s, Pt anchor) { zs = s; zax = anchor.x; zay = anchor.y; }
+        Pt M (Pt q) const { return { zax + (q.x - zax) * zs, zay + (q.y - zay) * zs }; }
 
-        void disc (float cx, float cy, float r, u32 c)
+        // ---- raw drawing (already in canvas pixels)
+        void discR (float cx, float cy, float r, u32 c)
         {
             const int x0 = std::max (0, (int) std::floor (cx - r)), x1 = std::min (W - 1, (int) std::ceil (cx + r));
             const int y0 = std::max (0, (int) std::floor (cy - r)), y1 = std::min (H - 1, (int) std::ceil (cy + r));
@@ -64,7 +78,7 @@ namespace Giants
                 }
         }
 
-        void ell (float cx, float cy, float rx, float ry, float ang, u32 c)
+        void ellR (float cx, float cy, float rx, float ry, float ang, u32 c)
         {
             const float m = std::max (rx, ry) + 1.0f, ca = std::cos (ang), sa = std::sin (ang);
             const int x0 = std::max (0, (int) std::floor (cx - m)), x1 = std::min (W - 1, (int) std::ceil (cx + m));
@@ -78,7 +92,7 @@ namespace Giants
                 }
         }
 
-        void tri (Pt a, Pt b, Pt c, u32 col)
+        void triR (Pt a, Pt b, Pt c, u32 col)
         {
             const int x0 = std::max (0, (int) std::floor (std::min ({ a.x, b.x, c.x }))), x1 = std::min (W - 1, (int) std::ceil (std::max ({ a.x, b.x, c.x })));
             const int y0 = std::max (0, (int) std::floor (std::min ({ a.y, b.y, c.y }))), y1 = std::min (H - 1, (int) std::ceil (std::max ({ a.y, b.y, c.y })));
@@ -92,168 +106,298 @@ namespace Giants
                 }
         }
 
-        // a stroke that changes width from one end to the other
-        void stroke (Pt a, Pt b, float r0, float r1, u32 c)
+        void strokeR (Pt a, Pt b, float r0, float r1, u32 c)
         {
             const float len = std::hypot (b.x - a.x, b.y - a.y);
-            const int n = std::max (1, (int) std::ceil (len * 1.2f));
+            const int n = std::max (1, (int) std::ceil (len / std::max (0.8f, std::min (r0, r1) * 0.6f)));
             for (int i = 0; i <= n; ++i)
             {
                 const float t = (float) i / (float) n;
-                disc (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, r0 + (r1 - r0) * t, c);
+                discR (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, r0 + (r1 - r0) * t, c);
             }
         }
 
-        // a one-pixel outline round everything drawn
-        void outline (u32 col)
+        // ---- zoomed drawing (nominal coordinates)
+        void disc (float cx, float cy, float r, u32 c) { const Pt m = M ({ cx, cy }); discR (m.x, m.y, r * zs, c); }
+        void ell (float cx, float cy, float rx, float ry, float ang, u32 c) { const Pt m = M ({ cx, cy }); ellR (m.x, m.y, rx * zs, ry * zs, ang, c); }
+        void tri (Pt a, Pt b, Pt c, u32 col) { triR (M (a), M (b), M (c), col); }
+        void stroke (Pt a, Pt b, float r0, float r1, u32 c) { strokeR (M (a), M (b), r0 * zs, r1 * zs, c); }
+        void dot (float x, float y, u32 c)
         {
-            std::vector<u32> o = p;
-            for (int y = 0; y < H; ++y)
-                for (int x = 0; x < W; ++x)
-                    if (p[(size_t) (y * W + x)] == 0)
-                    {
-                        const bool nb = (x + 1 < W && p[(size_t) (y * W + x + 1)]) || (x > 0 && p[(size_t) (y * W + x - 1)])
-                                     || (y + 1 < H && p[(size_t) ((y + 1) * W + x)]) || (y > 0 && p[(size_t) ((y - 1) * W + x)]);
-                        if (nb) o[(size_t) (y * W + x)] = col;
-                    }
-            p.swap (o);
+            const Pt m = M ({ x, y });
+            const int sz = zs > 1.7f ? 2 : 1;
+            for (int j = 0; j < sz; ++j)
+                for (int i = 0; i < sz; ++i)
+                {
+                    const int px = (int) m.x + i, py = (int) m.y + j;
+                    if (px >= 0 && py >= 0 && px < W && py < H) p[(size_t) (py * W + px)] = c;
+                }
         }
 
+        // a one-pixel (or, when it is huge, two-pixel) outline round everything drawn
+        void outline (u32 col, int passes)
+        {
+            for (int k = 0; k < passes; ++k)
+            {
+                std::vector<u32> o = p;
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                        if (p[(size_t) (y * W + x)] == 0)
+                        {
+                            const bool nb = (x + 1 < W && p[(size_t) (y * W + x + 1)]) || (x > 0 && p[(size_t) (y * W + x - 1)])
+                                         || (y + 1 < H && p[(size_t) ((y + 1) * W + x)]) || (y > 0 && p[(size_t) ((y - 1) * W + x)]);
+                            if (nb) o[(size_t) (y * W + x)] = col;
+                        }
+                p.swap (o);
+            }
+        }
+
+        // a round glowing eye
         void eye (float cx, float cy, float r, const Pal& P)
         {
             disc (cx, cy, r + 2.0f, P.eyeRing);
             disc (cx, cy, r, P.neon);
             disc (cx + 0.5f, cy + 0.5f, r * 0.42f, 0xff0e0d10);
         }
+
+        // a narrow, slanted, glowing eye with a slit pupil: the evil kind
+        void slitEye (float cx, float cy, float rx, float ry, float ang, float flare, const Pal& P)
+        {
+            ell (cx, cy, rx + 2.6f + flare, ry + 2.6f + flare, ang, P.eyeRing);
+            ell (cx, cy, rx, ry, ang, P.neon);
+            ell (cx, cy, rx * 0.16f, ry * 0.95f, ang, 0xff0e0d10);
+        }
     };
 
-    // an arm or tentacle: a wavy chain of discs that tapers, returns the tip position
-    struct Chain
-    {
-        Pt tip; float tipAng;
-    };
+    // an arm or tentacle: a wavy chain of discs that tapers. `lash` sends a ripple down it (a hit makes it snap).
+    // detail: 0 plain, 1 suckers, 2 hooks
+    struct Chain { Pt tip; float tipAng; };
 
     inline Chain tentacle (Canvas& c, const Pal& P, Pt base, float baseAng, float length, int segs, float r0, float r1,
-                           float t, float phase, float amp, float freq, u32 col, bool suckers, float curl = 0.0f)
+                           float t, float phase, float amp, float freq, u32 col, int detail, float curl, float lash, float glow)
     {
         Pt p = base;
         float ang = baseAng;
         const float seg = length / (float) segs;
+        const u32 mark = mix (col, P.hi, glow);
         for (int i = 0; i < segs; ++i)
         {
             const float f = (float) (i + 1) / (float) segs;
-            ang = baseAng + amp * std::sin (t * freq - (float) i * 0.32f + phase) * std::pow (f, 0.8f) + curl * f * f;
+            ang = baseAng + amp * std::sin (t * freq - (float) i * 0.32f + phase) * std::pow (f, 0.8f) + curl * f * f
+                  + lash * std::sin ((float) i * 0.45f - t * 13.0f + phase) * f;
             const Pt q { p.x + std::cos (ang) * seg, p.y + std::sin (ang) * seg };
-            const float ra = r0 + (r1 - r0) * ((float) i / (float) segs), rb = r0 + (r1 - r0) * f;
+            const float ra = r1 + (r0 - r1) * std::pow (1.0f - (float) i / (float) segs, 0.7f), rb = r1 + (r0 - r1) * std::pow (1.0f - f, 0.7f);   // thick at the root, a long taper
             c.stroke (p, q, ra, rb, col);
-            if (suckers && i % 3 == 1 && ra > 1.4f)
-                c.put ((int) (p.x - std::sin (ang) * ra * 0.5f), (int) (p.y + std::cos (ang) * ra * 0.5f), P.hi);
+            const Pt n { -std::sin (ang), std::cos (ang) };
+            if (detail == 1 && i % 2 == 1 && ra > 1.6f)
+                c.dot (p.x + n.x * ra * 0.45f, p.y + n.y * ra * 0.45f, mark);
+            if (detail == 2 && i % 4 == 2 && ra > 1.8f)                                    // a cruel hook
+            {
+                const float sd = (i / 4) % 2 ? 1.0f : -1.0f;
+                const Pt d { std::cos (ang), std::sin (ang) };
+                c.tri ({ p.x + n.x * sd * ra * 0.7f - d.x * 1.5f, p.y + n.y * sd * ra * 0.7f - d.y * 1.5f },
+                       { p.x + n.x * sd * ra * 0.7f + d.x * 1.5f, p.y + n.y * sd * ra * 0.7f + d.y * 1.5f },
+                       { p.x + n.x * sd * (ra + 4.5f) + d.x * 3.0f, p.y + n.y * sd * (ra + 4.5f) + d.y * 3.0f }, P.hi);
+                c.dot (p.x + n.x * ra * 0.35f, p.y + n.y * ra * 0.35f, mark);
+            }
             p = q;
         }
         return { p, ang };
     }
 
     // ------------------------------------------------------------------------------------------------ KRAKEN
+    // Seen head-on: a hooded mantle with glowing markings behind a wide, hard-browed face with a hooked beak, and a great
+    // crown of hooked arms reaching across the window. The sound lights its markings and makes the arms lash.
     inline void kraken (Canvas& c, const Pal& P, float t, float lvl, float hit)
     {
-        const float cx = (float) W * 0.5f + (float) W * 0.30f * std::sin (t * 0.16f);
-        const float cy = (float) H * 0.30f + (float) H * 0.10f * std::sin (t * 0.11f + 1.0f) - hit * 7.0f;
-        const float tilt = 0.16f * std::cos (t * 0.16f);
-        const float ct = std::cos (tilt), st = std::sin (tilt);
-        auto R = [&] (float x, float y) { return Pt { cx + x * ct - y * st, cy + x * st + y * ct }; };
-        const float amp = 0.45f + lvl * 0.9f + hit * 0.5f;
-        const float flare = hit * 0.14f;
+        const float cx = (float) W * 0.5f + (float) W * 0.18f * std::sin (t * 0.13f);
+        const float cy = (float) H * 0.58f + (float) H * 0.05f * std::sin (t * 0.10f + 1.0f) + 3.0f * std::sin (t * 0.9f);
+        const float s = depth (t, 0.0f, hit, lvl);
+        c.setZoom (s, { (float) W * 0.5f + (cx - (float) W * 0.5f) * 0.9f, (float) H * 0.5f + (cy - (float) H * 0.5f) * 0.9f });
 
-        // the long feeding tentacles, behind everything
-        for (int side = -1; side <= 1; side += 2)
-        {
-            const Pt b = R ((float) side * 5.0f, 34.0f);
-            const auto tip = tentacle (c, P, b, 1.5708f + (float) side * (0.30f + flare), 100.0f, 34, 3.0f, 1.5f, t, side > 0 ? 0.0f : 2.0f, amp * 0.9f, 1.15f, P.body, false);
-            c.ell (tip.tip.x, tip.tip.y, 8.0f, 4.4f, tip.tipAng, P.body);                      // the club at the end
-            c.ell (tip.tip.x, tip.tip.y, 4.6f, 2.0f, tip.tipAng, P.hi);
-        }
-        // eight arms
-        for (int k = 0; k < 8; ++k)
-        {
-            const float kk = (float) k - 3.5f;
-            const Pt b = R (kk * 3.0f, 36.0f);
-            tentacle (c, P, b, 1.5708f + kk * (0.30f + flare), 62.0f + 8.0f * std::sin ((float) k * 1.3f), 24, 5.0f, 1.2f,
-                      t, (float) k * 0.9f, amp, 1.7f, k % 2 ? P.body : P.shade, true);
-        }
+        const float glow = 0.30f + 0.70f * std::min (1.0f, lvl * 1.3f + hit);
+        const u32 mark = mix (P.body, P.hi, glow);
+        const float amp = 0.16f + 0.28f * lvl;
+        const float lash = hit * 0.55f;
 
-        // fins, mantle, head
-        c.tri (R (0.0f, -50.0f), R (-27.0f, -20.0f), R (0.0f, -24.0f), P.shade);
-        c.tri (R (0.0f, -50.0f), R (27.0f, -20.0f), R (0.0f, -24.0f), P.shade);
-        c.ell (R (0.0f, -8.0f).x, R (0.0f, -8.0f).y, 17.0f * (1.0f + 0.08f * hit), 35.0f * (1.0f - 0.07f * hit), tilt, P.body);
-        c.ell (R (0.0f, -4.0f).x, R (0.0f, -4.0f).y, 9.0f, 26.0f, tilt, P.shade);                // a darker stripe down the back
-        for (int k = 0; k < 7; ++k)                                                           // spots
-        {
-            const Pt q = R (((k % 2) ? 6.0f : -6.0f), -30.0f + (float) k * 8.0f);
-            c.disc (q.x, q.y, 1.6f, P.hi);
-        }
-        const Pt head = R (0.0f, 26.0f);
-        c.disc (head.x, head.y, 14.0f, P.body);
-        c.eye (R (-10.0f, 25.0f).x, R (-10.0f, 25.0f).y, 3.8f, P);
-        c.eye (R (10.0f, 25.0f).x, R (10.0f, 25.0f).y, 3.8f, P);
-    }
-
-    // ------------------------------------------------------------------------------------------------ CTHULHU
-    inline void cthulhu (Canvas& c, const Pal& P, float t, float lvl, float hit)
-    {
-        const float cx = (float) W * 0.5f + 16.0f * std::sin (t * 0.21f);
-        const float rise = 0.5f + 0.5f * std::sin (t * 0.12f);
-        const float cy = (float) H * (0.64f - 0.20f * rise) + 2.0f * std::sin (t * 1.3f) - hit * 3.0f;
-        const float flap = std::sin (t * 0.9f) * 0.20f + 0.40f * hit + 0.10f * lvl;
-
-        // wings
+        // the two long feeding tentacles, behind everything, reaching for the corners
         for (int side = -1; side <= 1; side += 2)
         {
             const float sd = (float) side;
-            auto X = [&] (float x) { return cx + sd * x; };
-            const Pt root { X (24.0f), cy + 24.0f };
-            const float a1 = -0.95f + flap;
-            const Pt elbow { root.x + sd * std::cos (a1) * 52.0f * 1.0f, root.y + std::sin (a1) * 52.0f };
-            Pt tip[4];
-            const float len[4] { 82.0f, 88.0f, 78.0f, 62.0f };
-            for (int j = 0; j < 4; ++j)
+            const auto tip = tentacle (c, P, { cx + sd * 16.0f, cy + 14.0f }, 1.5708f + sd * 1.05f, 150.0f, 40, 7.0f, 2.4f,
+                                       t, sd > 0 ? 0.0f : 2.0f, amp * 1.2f, 0.9f, P.body, 1, sd * -0.5f, lash, glow);
+            c.ell (tip.tip.x, tip.tip.y, 12.0f, 6.5f, tip.tipAng, P.body);                    // the club, studded with hooks
+            c.ell (tip.tip.x, tip.tip.y, 7.0f, 3.0f, tip.tipAng, mark);
+            for (int k = -1; k <= 1; ++k)
+                c.tri ({ tip.tip.x + std::cos (tip.tipAng + 1.57f) * 5.0f * (float) k - 2.0f, tip.tip.y + std::sin (tip.tipAng + 1.57f) * 5.0f * (float) k },
+                       { tip.tip.x + std::cos (tip.tipAng + 1.57f) * 5.0f * (float) k + 2.0f, tip.tip.y + std::sin (tip.tipAng + 1.57f) * 5.0f * (float) k },
+                       { tip.tip.x + std::cos (tip.tipAng + 1.57f) * 9.0f * (float) k, tip.tip.y + std::sin (tip.tipAng + 1.57f) * 9.0f * (float) k - 6.0f }, P.hi);
+        }
+
+        // ten arms, outermost first so the middle ones sit on top
+        for (int pass = 5; pass >= 0; --pass)
+            for (int side = -1; side <= 1; side += 2)
             {
-                const float fa = -0.40f + flap * 0.9f + (float) j * 0.52f;
+                const int k = side < 0 ? 4 - pass : 5 + pass;
+                if (k < 0 || k > 9 || (pass == 0 && side > 0 && false)) continue;
+                const float kk = (float) k - 4.5f;
+                tentacle (c, P, { cx + kk * 5.0f, cy + 16.0f }, 1.5708f + kk * 0.33f, 82.0f + 14.0f * std::sin ((float) k * 1.7f), 26, 9.0f, 1.2f,
+                          t, (float) k * 0.9f, amp, 1.2f, k % 2 ? P.body : mix (P.body, P.shade, 0.5f), 2, kk * 0.18f, lash, glow);
+            }
+
+        // the arrow-shaped fins at the tip of the hooded mantle
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const float sd = (float) side;
+            c.tri ({ cx, cy - 112.0f }, { cx + sd * 40.0f, cy - 62.0f }, { cx + sd * 6.0f, cy - 70.0f }, P.shade);
+            c.stroke ({ cx + sd * 2.0f, cy - 108.0f }, { cx + sd * 36.0f, cy - 63.0f }, 1.1f, 0.8f, mark);
+        }
+        c.tri ({ cx, cy - 104.0f }, { cx - 25.0f, cy - 32.0f }, { cx + 25.0f, cy - 32.0f }, P.body);
+        c.ell (cx, cy - 32.0f, 27.0f, 17.0f, 0.0f, P.body);
+        c.tri ({ cx - 1.0f, cy - 98.0f }, { cx - 23.0f, cy - 34.0f }, { cx - 10.0f, cy - 34.0f }, P.lit);
+        c.stroke ({ cx, cy - 100.0f }, { cx, cy - 32.0f }, 0.9f, 0.9f, mark);                  // the glowing markings
+        for (int k = 0; k < 6; ++k)
+        {
+            const float y = cy - 40.0f - (float) k * 9.0f, w = 17.0f - (float) k * 2.5f;
+            c.stroke ({ cx, y - 7.0f }, { cx - w, y }, 1.0f, 0.8f, mark);
+            c.stroke ({ cx, y - 7.0f }, { cx + w, y }, 1.0f, 0.8f, mark);
+        }
+
+        // the head: a heavy dome, a hooked beak ringed with teeth
+        c.ell (cx, cy, 35.0f, 26.0f, 0.0f, P.shade);
+        c.ell (cx - 1.0f, cy - 2.0f, 33.0f, 24.0f, 0.0f, P.body);
+        c.ell (cx - 11.0f, cy - 11.0f, 17.0f, 8.0f, -0.35f, P.lit);
+        c.tri ({ cx - 10.0f, cy + 9.0f }, { cx + 10.0f, cy + 9.0f }, { cx + 1.0f, cy + 36.0f }, P.edge);
+        c.tri ({ cx - 10.0f, cy + 9.0f }, { cx, cy + 9.0f }, { cx, cy + 32.0f }, mix (P.edge, P.hi, 0.25f));
+        for (int k = -3; k <= 3; ++k)
+            c.tri ({ cx + (float) k * 3.2f - 1.4f, cy + 11.0f }, { cx + (float) k * 3.2f + 1.4f, cy + 11.0f }, { cx + (float) k * 3.2f, cy + 17.0f - (float) std::abs (k) * 0.6f }, P.hi);
+
+        // the eyes, with heavy angry brows
+        const float lower = hit * 1.5f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const float sd = (float) side;
+            c.slitEye (cx + sd * 18.0f, cy + 3.0f + lower, 9.5f, 5.6f - hit * 0.8f, -sd * 0.40f, hit * 1.5f, P);
+            c.stroke ({ cx + sd * 3.0f, cy - 3.0f + lower }, { cx + sd * 31.0f, cy - 17.0f + lower }, 3.6f, 3.0f, P.edge);
+            c.stroke ({ cx + sd * 3.0f, cy - 5.0f + lower }, { cx + sd * 30.0f, cy - 19.0f + lower }, 1.3f, 1.0f, mark);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ CTHULHU
+    // Rising out of the bottom of the window: huge torn wings spread behind a hunched, clawed body, a domed head with a
+    // brutal brow, burning slit eyes and a writhing beard of tentacles. A hit makes the wings flare wide and the
+    // tentacles whip; the level only makes it tremble.
+    inline void cthulhu (Canvas& c, const Pal& P, float t, float lvl, float hit)
+    {
+        const float cx = (float) W * 0.5f + 14.0f * std::sin (t * 0.17f);
+        const float rise = 0.5f + 0.5f * std::sin (t * 0.10f);
+        const float cy = (float) H * (0.62f - 0.12f * rise) + 2.0f * std::sin (t * 1.1f) - hit * 2.0f;
+        const float s = depth (t, 2.2f, hit, lvl);
+        c.setZoom (s, { (float) W * 0.5f + (cx - (float) W * 0.5f) * 0.9f, cy + 40.0f });
+
+        const float glow = 0.30f + 0.70f * std::min (1.0f, lvl * 1.3f + hit);
+        const u32 mark = mix (P.body, P.hi, glow);
+        const u32 membrane = mix (P.body, P.shade, 0.35f);
+        const float flap = std::sin (t * 0.5f) * 0.07f + 0.34f * hit + lvl * 0.05f * std::sin (t * 9.0f);
+
+        // the wings: long bony fingers, torn membranes, a hooked claw on each wrist
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const float sd = (float) side;
+            const Pt root { cx + sd * 36.0f, cy + 30.0f };
+            const float a1 = -1.10f + flap;
+            const Pt elbow { root.x + sd * std::cos (a1) * 62.0f, root.y + std::sin (a1) * 62.0f };
+            Pt tip[5];
+            const float len[5] { 82.0f, 92.0f, 84.0f, 72.0f, 56.0f };
+            for (int j = 0; j < 5; ++j)
+            {
+                const float fa = -0.62f + flap * 1.1f + (float) j * 0.48f;
                 tip[j] = { elbow.x + sd * std::cos (fa) * len[j], elbow.y + std::sin (fa) * len[j] };
             }
-            c.tri (root, elbow, tip[0], P.body);
-            for (int j = 0; j < 3; ++j)
+            c.tri (root, elbow, tip[0], membrane);
+            for (int j = 0; j < 4; ++j)
             {
                 Pt mid { (tip[j].x + tip[j + 1].x) * 0.5f, (tip[j].y + tip[j + 1].y) * 0.5f };
-                mid.x += (root.x - mid.x) * 0.16f; mid.y += (root.y - mid.y) * 0.16f;     // the scalloped edge
-                c.tri (root, tip[j], mid, P.body);
-                c.tri (root, mid, tip[j + 1], P.body);
+                mid.x += (root.x - mid.x) * 0.24f; mid.y += (root.y - mid.y) * 0.24f;     // deeply scalloped, like torn leather
+                c.tri (root, tip[j], mid, membrane);
+                c.tri (root, mid, tip[j + 1], membrane);
             }
-            c.stroke (root, elbow, 2.4f, 1.8f, P.shade);
-            for (int j = 0; j < 4; ++j) c.stroke (elbow, tip[j], 1.6f, 0.7f, P.shade);
-            for (int j = 0; j < 4; ++j) c.disc (tip[j].x, tip[j].y, 1.6f, P.hi);
+            c.stroke (root, elbow, 3.4f, 2.4f, P.shade);
+            for (int j = 0; j < 5; ++j)
+            {
+                c.stroke (elbow, tip[j], 1.9f, 0.7f, P.shade);
+                c.stroke ({ root.x + (elbow.x - root.x) * 0.2f, root.y + (elbow.y - root.y) * 0.2f }, tip[j], 0.6f, 0.4f, mix (membrane, P.shade, 0.6f));
+            }
+            c.tri ({ elbow.x - 3.0f, elbow.y }, { elbow.x + 3.0f, elbow.y }, { elbow.x + sd * 6.0f, elbow.y - 26.0f }, P.hi);    // the wrist claw
+            for (int j = 0; j < 5; ++j) c.tri ({ tip[j].x - 1.5f, tip[j].y }, { tip[j].x + 1.5f, tip[j].y }, { tip[j].x + sd * 3.0f, tip[j].y + 6.0f }, mark);
         }
 
-        // body and head
-        c.ell (cx, cy + 50.0f, 38.0f, 46.0f, 0.0f, P.body);
-        c.ell (cx, cy + 62.0f, 22.0f, 30.0f, 0.0f, P.shade);
-        for (int k = -2; k <= 2; ++k) c.disc (cx + (float) k * 8.0f, cy + 40.0f + std::abs ((float) k) * 3.0f, 1.4f, P.hi);
-        c.ell (cx, cy, 25.0f, 22.0f, 0.0f, P.body);
-        c.ell (cx, cy - 9.0f, 20.0f, 8.0f, 0.0f, P.shade);                                  // a heavy brow
-        c.tri ({ cx - 14.0f, cy - 18.0f }, { cx - 10.0f, cy - 31.0f }, { cx - 6.0f, cy - 20.0f }, P.shade);   // two small horns
-        c.tri ({ cx + 14.0f, cy - 18.0f }, { cx + 10.0f, cy - 31.0f }, { cx + 6.0f, cy - 20.0f }, P.shade);
-
-        // the tentacles of its face
-        const float amp = 0.40f + lvl * 0.8f + hit * 0.5f;
-        for (int k = 0; k < 7; ++k)
+        // the hunched body, ribbed and scaled
+        c.ell (cx, cy + 70.0f, 56.0f, 52.0f, 0.0f, P.shade);
+        c.ell (cx, cy + 66.0f, 51.0f, 47.0f, 0.0f, P.body);
+        c.ell (cx - 16.0f, cy + 48.0f, 24.0f, 14.0f, -0.4f, P.lit);
+        for (int k = 0; k < 4; ++k)
         {
-            const float kk = (float) k - 3.0f;
-            tentacle (c, P, { cx + kk * 5.5f, cy + 10.0f }, 1.5708f + kk * 0.30f, 58.0f + 9.0f * (float) (k % 3), 22, 5.2f, 1.2f,
-                      t, (float) k * 1.1f, amp, 1.9f, k % 2 ? mix (P.body, P.hi, 0.30f) : mix (P.shade, P.hi, 0.22f), true, kk * 0.22f);
+            const float y = cy + 46.0f + (float) k * 10.0f, w = 34.0f - (float) k * 4.0f;
+            c.stroke ({ cx - w, y }, { cx, y + 5.0f }, 1.2f, 1.0f, P.shade);
+            c.stroke ({ cx + w, y }, { cx, y + 5.0f }, 1.2f, 1.0f, P.shade);
         }
 
-        // the eyes, slanted and glowing
-        c.eye (cx - 11.0f, cy - 3.0f, 3.6f, P);
-        c.eye (cx + 11.0f, cy - 3.0f, 3.6f, P);
+        // the arms, and claws that grip the bottom of the window (they close a little when it is hit)
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const float sd = (float) side;
+            const Pt sh { cx + sd * 44.0f, cy + 40.0f }, el { cx + sd * 66.0f, cy + 58.0f }, hand { cx + sd * 76.0f, cy + 80.0f };
+            c.stroke (sh, el, 12.0f, 9.0f, P.body);
+            c.stroke (el, hand, 9.0f, 7.0f, P.body);
+            c.disc (hand.x, hand.y, 8.0f, P.body);
+            for (int f = 0; f < 4; ++f)
+            {
+                const float fa = 1.5708f + sd * (-0.75f + (float) f * 0.30f) * (1.0f - 0.25f * hit);
+                const Pt mid { hand.x + std::cos (fa) * 11.0f, hand.y + std::sin (fa) * 11.0f };
+                const Pt tp { mid.x + std::cos (fa - sd * 0.9f) * 10.0f, mid.y + std::sin (fa - sd * 0.9f) * 10.0f };
+                c.stroke (hand, mid, 3.0f, 2.4f, P.body);
+                c.stroke (mid, tp, 2.4f, 0.6f, P.hi);
+            }
+        }
+
+        // the head
+        c.tri ({ cx - 18.0f, cy - 16.0f }, { cx - 36.0f, cy - 50.0f }, { cx - 6.0f, cy - 24.0f }, P.shade);       // two curved horns
+        c.tri ({ cx + 18.0f, cy - 16.0f }, { cx + 36.0f, cy - 50.0f }, { cx + 6.0f, cy - 24.0f }, P.shade);
+        c.tri ({ cx - 20.0f, cy - 18.0f }, { cx - 35.0f, cy - 48.0f }, { cx - 16.0f, cy - 22.0f }, P.lit);
+        c.tri ({ cx + 20.0f, cy - 18.0f }, { cx + 35.0f, cy - 48.0f }, { cx + 16.0f, cy - 22.0f }, P.lit);
+        c.ell (cx, cy, 34.0f, 29.0f, 0.0f, P.shade);
+        c.ell (cx - 1.0f, cy - 2.0f, 32.0f, 27.0f, 0.0f, P.body);
+        c.ell (cx - 11.0f, cy - 13.0f, 16.0f, 8.0f, -0.4f, P.lit);
+        c.ell (cx, cy + 14.0f, 14.0f, 7.0f, 0.0f, P.edge);                                                     // the mouth, hidden in the beard
+        for (int side = -1; side <= 1; side += 2)                                                              // a cruel brow and cheek ridge
+        {
+            const float sd = (float) side;
+            c.stroke ({ cx + sd * 2.0f, cy - 5.0f }, { cx + sd * 30.0f, cy - 17.0f }, 4.4f, 3.6f, P.edge);
+            c.stroke ({ cx + sd * 16.0f, cy + 8.0f }, { cx + sd * 31.0f, cy + 2.0f }, 2.0f, 1.2f, P.shade);
+        }
+
+        // the beard: nine thick tentacles, writhing slowly, whipping on a hit
+        const float amp = 0.18f + 0.30f * lvl;
+        for (int pass = 4; pass >= 0; --pass)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                if (pass == 0 && side > 0) continue;
+                const int kk = side * pass;
+                const float f = (float) kk;
+                const bool mandible = pass == 4;
+                tentacle (c, P, { cx + f * 5.0f, cy + 12.0f }, 1.5708f + f * 0.20f, 74.0f + 10.0f * (float) (std::abs (kk) % 3) + (4.0f - (float) pass) * 3.0f, 26,
+                          6.0f, 1.1f, t, (float) kk * 1.1f, amp, 1.4f,
+                          (kk % 2 != 0) ? mix (P.body, P.hi, 0.16f) : mix (P.shade, P.hi, 0.10f), 1,
+                          mandible ? -f * 0.20f : f * 0.10f, hit * 0.6f, glow);
+            }
+
+        // the eyes: narrow, slanted, burning
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const float sd = (float) side;
+            c.slitEye (cx + sd * 13.0f, cy + 0.0f, 8.5f, 4.0f - hit * 0.6f, -sd * 0.40f, hit * 1.5f, P);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ SERPENT
@@ -281,6 +425,10 @@ namespace Giants
         constexpr int N = 66;
         constexpr float spacing = 3.6f;
         if (s.trail.size() < 2) return;
+        {                                                                                       // it comes and goes in depth too
+            const Pt hd = s.trail.back();
+            c.setZoom (depth (t, 4.1f, hit, lvl), { (float) W * 0.5f + (hd.x - (float) W * 0.5f) * 0.9f, (float) H * 0.5f + (hd.y - (float) H * 0.5f) * 0.9f });
+        }
 
         // points along the trail at equal distances behind the head
         std::vector<Pt> pts;
@@ -365,7 +513,7 @@ namespace Giants
             const Pt tip { h.x + std::cos (ja) * 24.0f, h.y + std::sin (ja) * 24.0f };
             c.tri ({ h.x + n.x * 5.0f, h.y + n.y * 5.0f }, { h.x + n.x * 9.0f + dx * 6.0f, h.y + n.y * 9.0f + dy * 6.0f }, tip, P.shade);
             for (int k = 0; k < 4; ++k)
-                c.put ((int) (h.x + dx * (13.0f + 3.2f * (float) k) + n.x * 5.0f), (int) (h.y + dy * (13.0f + 3.2f * (float) k) + n.y * 5.0f), P.hi);
+                c.dot (h.x + dx * (13.0f + 3.2f * (float) k) + n.x * 5.0f, h.y + dy * (13.0f + 3.2f * (float) k) + n.y * 5.0f, P.hi);
         }
         for (int k = -1; k <= 1; k += 2)                                                      // frill
             for (int j = 0; j < 3; ++j)
@@ -416,7 +564,7 @@ namespace Giants
                 case Monsters::kFirstGiant + 1: cthulhu (canvas, pal, time, lvl, hitEnv); break;
                 default:                        serpentState.advance (time); serpent (canvas, pal, serpentState, time, lvl, hitEnv); break;
             }
-            canvas.outline (pal.edge);
+            canvas.outline (pal.edge, canvas.zs > 1.9f ? 2 : 1);
 
             if (! image.isValid()) image = juce::Image (juce::Image::ARGB, W, H, true);
             juce::Image::BitmapData bd (image, juce::Image::BitmapData::writeOnly);
