@@ -89,6 +89,7 @@ HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TAR
 - **KRAKEN and CTHULHU are redrawn from scratch**, evil instead of goofy. KRAKEN is now blue and gold: a hooded, arrow-finned mantle with glowing gold markings, a hard-browed face with burning slit eyes and a toothed beak, ten hooked arms and two huge clubbed tentacles. CTHULHU rises with torn bat wings, a clawed body gripping the bottom of the window, a horned brow, burning green slit eyes and a thick beard of tentacles.
 - **SERPENT is now green and red** (it keeps the movement you liked).
 - **They come at you.** All three also move in depth now: they drift far away, mostly stay at a medium size and every so often lunge close until they are enormous and fill the window. The sound pushes them a little closer.
+- **Arcade pixels.** The giants are drawn on a coarse 163 x 123 grid shown at 6x (big chunky pixels), shaded with checkerboard dithering instead of smooth blends, outlined in thick dark pixels, with faint scanlines.
 - **Calmer with the music.** KRAKEN's markings light up with the level and its arms snap on each hit; CTHULHU's wings flare, its claws close and its tentacles whip on a hit, and it only trembles with the level.
 
 ## What changed in 0.12.0 (ACIDsquared only)

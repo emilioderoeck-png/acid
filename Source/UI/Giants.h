@@ -15,7 +15,11 @@
 
 namespace Giants
 {
-    constexpr int W = 245, H = 185;
+    // The creatures are designed on a 245 x 185 grid (LW x LH) and drawn on a coarser 163 x 123 canvas, shown at 6x:
+    // big, chunky arcade pixels.
+    constexpr int LW = 245, LH = 185;
+    constexpr int W = 163, H = 123;
+    constexpr float GK = (float) W / (float) LW;
     using u32 = std::uint32_t;
 
     struct Pt { float x, y; };
@@ -60,10 +64,12 @@ namespace Giants
     {
         std::vector<u32> p = std::vector<u32> ((size_t) (W * H), 0u);
         float zs = 1.0f, zax = 0.0f, zay = 0.0f;
+        bool ditherOn = false;
+        void px (int x, int y, u32 c) { if (! ditherOn || ((x + y) & 1) == 0) p[(size_t) (y * W + x)] = c; }
 
         void clear() { std::fill (p.begin(), p.end(), 0u); zs = 1.0f; }
         void setZoom (float s, Pt anchor) { zs = s; zax = anchor.x; zay = anchor.y; }
-        Pt M (Pt q) const { return { zax + (q.x - zax) * zs, zay + (q.y - zay) * zs }; }
+        Pt M (Pt q) const { return { (zax + (q.x - zax) * zs) * GK, (zay + (q.y - zay) * zs) * GK }; }
 
         // ---- raw drawing (already in canvas pixels)
         void discR (float cx, float cy, float r, u32 c)
@@ -88,7 +94,7 @@ namespace Giants
                 {
                     const float dx = (float) x - cx, dy = (float) y - cy;
                     const float u = (dx * ca + dy * sa) / rx, v = (-dx * sa + dy * ca) / ry;
-                    if (u * u + v * v <= 1.0f) p[(size_t) (y * W + x)] = c;
+                    if (u * u + v * v <= 1.0f) px (x, y, c);
                 }
         }
 
@@ -102,14 +108,14 @@ namespace Giants
                 {
                     const float fx = (float) x + 0.5f, fy = (float) y + 0.5f;
                     const float d1 = s (fx, fy, a, b), d2 = s (fx, fy, b, c), d3 = s (fx, fy, c, a);
-                    if (! ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) p[(size_t) (y * W + x)] = col;
+                    if (! ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) px (x, y, col);
                 }
         }
 
         void strokeR (Pt a, Pt b, float r0, float r1, u32 c)
         {
             const float len = std::hypot (b.x - a.x, b.y - a.y);
-            const int n = std::max (1, (int) std::ceil (len / std::max (0.8f, std::min (r0, r1) * 0.6f)));
+            const int n = std::max (1, (int) std::ceil (len / std::max (0.7f, std::min (r0, r1) * 0.6f)));
             for (int i = 0; i <= n; ++i)
             {
                 const float t = (float) i / (float) n;
@@ -118,14 +124,17 @@ namespace Giants
         }
 
         // ---- zoomed drawing (nominal coordinates)
-        void disc (float cx, float cy, float r, u32 c) { const Pt m = M ({ cx, cy }); discR (m.x, m.y, r * zs, c); }
-        void ell (float cx, float cy, float rx, float ry, float ang, u32 c) { const Pt m = M ({ cx, cy }); ellR (m.x, m.y, rx * zs, ry * zs, ang, c); }
+        void disc (float cx, float cy, float r, u32 c) { const Pt m = M ({ cx, cy }); discR (m.x, m.y, std::max (0.8f, r * zs * GK), c); }
+        void ell (float cx, float cy, float rx, float ry, float ang, u32 c) { const Pt m = M ({ cx, cy }); ellR (m.x, m.y, std::max (0.9f, rx * zs * GK), std::max (0.9f, ry * zs * GK), ang, c); }
         void tri (Pt a, Pt b, Pt c, u32 col) { triR (M (a), M (b), M (c), col); }
-        void stroke (Pt a, Pt b, float r0, float r1, u32 c) { strokeR (M (a), M (b), r0 * zs, r1 * zs, c); }
+        void stroke (Pt a, Pt b, float r0, float r1, u32 c) { strokeR (M (a), M (b), std::max (0.8f, r0 * zs * GK), std::max (0.8f, r1 * zs * GK), c); }
+        // shading is done with a checkerboard of pixels, like old arcade art, not with smooth blends
+        void ellDither (float cx, float cy, float rx, float ry, float ang, u32 c) { const Pt m = M ({ cx, cy }); ditherOn = true; ellR (m.x, m.y, std::max (0.9f, rx * zs * GK), std::max (0.9f, ry * zs * GK), ang, c); ditherOn = false; }
+        void triDither (Pt a, Pt b, Pt cc, u32 col) { ditherOn = true; triR (M (a), M (b), M (cc), col); ditherOn = false; }
         void dot (float x, float y, u32 c)
         {
             const Pt m = M ({ x, y });
-            const int sz = zs > 1.7f ? 2 : 1;
+            const int sz = zs > 1.9f ? 2 : 1;
             for (int j = 0; j < sz; ++j)
                 for (int i = 0; i < sz; ++i)
                 {
@@ -210,10 +219,10 @@ namespace Giants
     // crown of hooked arms reaching across the window. The sound lights its markings and makes the arms lash.
     inline void kraken (Canvas& c, const Pal& P, float t, float lvl, float hit)
     {
-        const float cx = (float) W * 0.5f + (float) W * 0.18f * std::sin (t * 0.13f);
-        const float cy = (float) H * 0.58f + (float) H * 0.05f * std::sin (t * 0.10f + 1.0f) + 3.0f * std::sin (t * 0.9f);
+        const float cx = (float) LW * 0.5f + (float) LW * 0.18f * std::sin (t * 0.13f);
+        const float cy = (float) LH * 0.58f + (float) LH * 0.05f * std::sin (t * 0.10f + 1.0f) + 3.0f * std::sin (t * 0.9f);
         const float s = depth (t, 0.0f, hit, lvl);
-        c.setZoom (s, { (float) W * 0.5f + (cx - (float) W * 0.5f) * 0.9f, (float) H * 0.5f + (cy - (float) H * 0.5f) * 0.9f });
+        c.setZoom (s, { (float) LW * 0.5f + (cx - (float) LW * 0.5f) * 0.9f, (float) LH * 0.5f + (cy - (float) LH * 0.5f) * 0.9f });
 
         const float glow = 0.30f + 0.70f * std::min (1.0f, lvl * 1.3f + hit);
         const u32 mark = mix (P.body, P.hi, glow);
@@ -254,7 +263,8 @@ namespace Giants
         }
         c.tri ({ cx, cy - 104.0f }, { cx - 25.0f, cy - 32.0f }, { cx + 25.0f, cy - 32.0f }, P.body);
         c.ell (cx, cy - 32.0f, 27.0f, 17.0f, 0.0f, P.body);
-        c.tri ({ cx - 1.0f, cy - 98.0f }, { cx - 23.0f, cy - 34.0f }, { cx - 10.0f, cy - 34.0f }, P.lit);
+        c.triDither ({ cx - 1.0f, cy - 98.0f }, { cx - 23.0f, cy - 34.0f }, { cx - 10.0f, cy - 34.0f }, P.lit);
+        c.triDither ({ cx + 1.0f, cy - 98.0f }, { cx + 23.0f, cy - 34.0f }, { cx + 10.0f, cy - 34.0f }, P.shade);
         c.stroke ({ cx, cy - 100.0f }, { cx, cy - 32.0f }, 0.9f, 0.9f, mark);                  // the glowing markings
         for (int k = 0; k < 6; ++k)
         {
@@ -266,7 +276,8 @@ namespace Giants
         // the head: a heavy dome, a hooked beak ringed with teeth
         c.ell (cx, cy, 35.0f, 26.0f, 0.0f, P.shade);
         c.ell (cx - 1.0f, cy - 2.0f, 33.0f, 24.0f, 0.0f, P.body);
-        c.ell (cx - 11.0f, cy - 11.0f, 17.0f, 8.0f, -0.35f, P.lit);
+        c.ellDither (cx - 11.0f, cy - 11.0f, 17.0f, 8.0f, -0.35f, P.lit);
+        c.ellDither (cx + 9.0f, cy + 9.0f, 26.0f, 14.0f, 0.1f, P.shade);
         c.tri ({ cx - 10.0f, cy + 9.0f }, { cx + 10.0f, cy + 9.0f }, { cx + 1.0f, cy + 36.0f }, P.edge);
         c.tri ({ cx - 10.0f, cy + 9.0f }, { cx, cy + 9.0f }, { cx, cy + 32.0f }, mix (P.edge, P.hi, 0.25f));
         for (int k = -3; k <= 3; ++k)
@@ -289,11 +300,11 @@ namespace Giants
     // tentacles whip; the level only makes it tremble.
     inline void cthulhu (Canvas& c, const Pal& P, float t, float lvl, float hit)
     {
-        const float cx = (float) W * 0.5f + 14.0f * std::sin (t * 0.17f);
+        const float cx = (float) LW * 0.5f + 14.0f * std::sin (t * 0.17f);
         const float rise = 0.5f + 0.5f * std::sin (t * 0.10f);
-        const float cy = (float) H * (0.62f - 0.12f * rise) + 2.0f * std::sin (t * 1.1f) - hit * 2.0f;
+        const float cy = (float) LH * (0.62f - 0.12f * rise) + 2.0f * std::sin (t * 1.1f) - hit * 2.0f;
         const float s = depth (t, 2.2f, hit, lvl);
-        c.setZoom (s, { (float) W * 0.5f + (cx - (float) W * 0.5f) * 0.9f, cy + 40.0f });
+        c.setZoom (s, { (float) LW * 0.5f + (cx - (float) LW * 0.5f) * 0.9f, cy + 40.0f });
 
         const float glow = 0.30f + 0.70f * std::min (1.0f, lvl * 1.3f + hit);
         const u32 mark = mix (P.body, P.hi, glow);
@@ -335,7 +346,8 @@ namespace Giants
         // the hunched body, ribbed and scaled
         c.ell (cx, cy + 70.0f, 56.0f, 52.0f, 0.0f, P.shade);
         c.ell (cx, cy + 66.0f, 51.0f, 47.0f, 0.0f, P.body);
-        c.ell (cx - 16.0f, cy + 48.0f, 24.0f, 14.0f, -0.4f, P.lit);
+        c.ellDither (cx - 16.0f, cy + 48.0f, 24.0f, 14.0f, -0.4f, P.lit);
+        c.ellDither (cx + 18.0f, cy + 84.0f, 40.0f, 30.0f, 0.0f, P.shade);
         for (int k = 0; k < 4; ++k)
         {
             const float y = cy + 46.0f + (float) k * 10.0f, w = 34.0f - (float) k * 4.0f;
@@ -364,11 +376,12 @@ namespace Giants
         // the head
         c.tri ({ cx - 18.0f, cy - 16.0f }, { cx - 36.0f, cy - 50.0f }, { cx - 6.0f, cy - 24.0f }, P.shade);       // two curved horns
         c.tri ({ cx + 18.0f, cy - 16.0f }, { cx + 36.0f, cy - 50.0f }, { cx + 6.0f, cy - 24.0f }, P.shade);
-        c.tri ({ cx - 20.0f, cy - 18.0f }, { cx - 35.0f, cy - 48.0f }, { cx - 16.0f, cy - 22.0f }, P.lit);
-        c.tri ({ cx + 20.0f, cy - 18.0f }, { cx + 35.0f, cy - 48.0f }, { cx + 16.0f, cy - 22.0f }, P.lit);
+        c.triDither ({ cx - 20.0f, cy - 18.0f }, { cx - 35.0f, cy - 48.0f }, { cx - 16.0f, cy - 22.0f }, P.lit);
+        c.triDither ({ cx + 20.0f, cy - 18.0f }, { cx + 35.0f, cy - 48.0f }, { cx + 16.0f, cy - 22.0f }, P.lit);
         c.ell (cx, cy, 34.0f, 29.0f, 0.0f, P.shade);
         c.ell (cx - 1.0f, cy - 2.0f, 32.0f, 27.0f, 0.0f, P.body);
-        c.ell (cx - 11.0f, cy - 13.0f, 16.0f, 8.0f, -0.4f, P.lit);
+        c.ellDither (cx - 11.0f, cy - 13.0f, 16.0f, 8.0f, -0.4f, P.lit);
+        c.ellDither (cx + 8.0f, cy + 7.0f, 26.0f, 22.0f, 0.1f, P.shade);
         c.ell (cx, cy + 14.0f, 14.0f, 7.0f, 0.0f, P.edge);                                                     // the mouth, hidden in the beard
         for (int side = -1; side <= 1; side += 2)                                                              // a cruel brow and cheek ridge
         {
@@ -406,7 +419,7 @@ namespace Giants
         std::vector<Pt> trail;                       // where the head has been, newest last
         static Pt path (float t)
         {
-            return { (float) W * 0.5f + (float) W * 0.40f * std::sin (t * 0.23f), (float) H * 0.5f + (float) H * 0.32f * std::sin (t * 0.37f + 0.8f) };
+            return { (float) LW * 0.5f + (float) LW * 0.40f * std::sin (t * 0.23f), (float) LH * 0.5f + (float) LH * 0.32f * std::sin (t * 0.37f + 0.8f) };
         }
         void prime (float t, float dt)
         {
@@ -427,7 +440,7 @@ namespace Giants
         if (s.trail.size() < 2) return;
         {                                                                                       // it comes and goes in depth too
             const Pt hd = s.trail.back();
-            c.setZoom (depth (t, 4.1f, hit, lvl), { (float) W * 0.5f + (hd.x - (float) W * 0.5f) * 0.9f, (float) H * 0.5f + (hd.y - (float) H * 0.5f) * 0.9f });
+            c.setZoom (depth (t, 4.1f, hit, lvl), { (float) LW * 0.5f + (hd.x - (float) LW * 0.5f) * 0.9f, (float) LH * 0.5f + (hd.y - (float) LH * 0.5f) * 0.9f });
         }
 
         // points along the trail at equal distances behind the head
@@ -489,6 +502,11 @@ namespace Giants
         {
             const float r = rad (i);
             c.disc (body[(size_t) i].x, body[(size_t) i].y, r, i % 2 ? P.body : mix (P.body, P.shade, 0.5f));
+        }
+        for (int i = 2; i < N - 2; ++i)                                                       // a dithered shadow along one side
+        {
+            const Pt q = body[(size_t) i], n = nrm[(size_t) i];
+            c.ellDither (q.x - n.x * rad (i) * 0.35f, q.y - n.y * rad (i) * 0.35f, rad (i) * 0.62f, rad (i) * 0.62f, 0.0f, P.shade);
         }
         for (int i = 4; i < N - 4; i += 2)                                                    // belly marks
         {
@@ -564,13 +582,17 @@ namespace Giants
                 case Monsters::kFirstGiant + 1: cthulhu (canvas, pal, time, lvl, hitEnv); break;
                 default:                        serpentState.advance (time); serpent (canvas, pal, serpentState, time, lvl, hitEnv); break;
             }
-            canvas.outline (pal.edge, canvas.zs > 1.9f ? 2 : 1);
+            canvas.outline (pal.edge, canvas.zs > 2.3f ? 2 : 1);
 
             if (! image.isValid()) image = juce::Image (juce::Image::ARGB, W, H, true);
             juce::Image::BitmapData bd (image, juce::Image::BitmapData::writeOnly);
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x)
-                    bd.setPixelColour (x, y, juce::Colour ((juce::uint32) canvas.p[(size_t) (y * W + x)]));
+                {
+                    auto col = juce::Colour ((juce::uint32) canvas.p[(size_t) (y * W + x)]);
+                    if ((y & 1) && col.getAlpha() > 0) col = col.interpolatedWith (juce::Colours::black, 0.10f);      // faint scanlines
+                    bd.setPixelColour (x, y, col);
+                }
         }
 
         void draw (juce::Graphics& g, juce::Rectangle<int> area) const
