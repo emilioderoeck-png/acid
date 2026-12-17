@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.15.1`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.15.2`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,11 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.15.2 (ACIDsquared only)
+
+- **The cables are now circuit traces**, in the same hard-edged pixel style as the rest of the interface. They only run horizontally or vertically and bend through 90 degrees, in different thicknesses and lengths, and there are fewer of them (five long ones plus two short stubs that split off at a T-junction and end in a pad).
+- **The light is a bolt of lit pixels.** It eases up to speed, surges and slows as it goes, leaves a trail of pixels that fade in steps, ends in a white-hot head, splits where there is a junction and flashes the pad at the end. A harder note is faster with a longer trail. The cables now update 30 times a second so the light flows.
 
 ## What changed in 0.15.1 (ACIDsquared only)
 

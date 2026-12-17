@@ -137,16 +137,16 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 #if ! ACID_HEARTBREAK
     stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm());
     applyShake();
-    if ((++giantTick % 2) == 0)                                   // the giants and the cables move in steps, 15 times a second
+    if (giants.active())
     {
-        if (giants.active())
+        if ((++giantTick % 2) == 0)                                   // the giants move in steps, 15 times a second
         {
             giants.update (1.0f / 15.0f, stage.getLevel(), stage.getHit(), proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
             repaint();
         }
-        else if (TE::background && cables.update (1.0f / 15.0f, stage.getHit(), proc.getUiTriggers(), proc.getUiVel()))
-            repaint();
     }
+    else if (TE::background && cables.update (1.0f / 30.0f, stage.getHit(), proc.getUiTriggers(), proc.getUiVel()))
+        repaint();                                                    // the cables run at the full 30 a second so the light flows
 #endif
 
     // a colour wheel being dragged: refresh the whole look about ten times a second
