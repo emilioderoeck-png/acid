@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AcidLabPlugins VERSION 0.10.0)
+project(AcidLabPlugins VERSION 0.11.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,7 @@ set(ACID_SOURCES
     Source/UI/ThemePanel.h
     Source/UI/MonsterThemes.h
     Source/UI/Monsters.h
+    Source/UI/Electric.h
     Source/DSP/ParamSpec.h
     Source/DSP/SpecCommon.h
     Source/DSP/SynthSpec.h

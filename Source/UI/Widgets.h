@@ -1,6 +1,7 @@
 #pragma once
 #include "../PluginProcessor.h"
 #include "TELookAndFeel.h"
+#include "Electric.h"
 
 // Small reusable controls: a caption plus a control, bound to one parameter of the shared table.
 
@@ -74,7 +75,7 @@ public:
     bool isCaptionBeingEdited() const { return caption.isBeingEdited(); }
 
 private:
-    juce::Slider slider;
+    ElectricSlider slider;
     juce::Label caption;
     std::function<void (const juce::String&)> renameCallback;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
@@ -98,7 +99,7 @@ public:
     void resized() override { slider.setBounds (getLocalBounds()); }
 
 private:
-    juce::Slider slider;
+    ElectricSlider slider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 

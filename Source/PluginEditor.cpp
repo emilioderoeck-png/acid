@@ -74,6 +74,8 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     }
     tabs[0].setToggleState (true, juce::dontSendNotification);
 
+    addAndMakeVisible (electric);                   // over the pages, under the critters
+
 #if ! ACID_HEARTBREAK
     flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
     addAndMakeVisible (flyer);
@@ -324,6 +326,8 @@ void AcidSynthAudioProcessorEditor::resized()
     pageArea = area;
     for (auto& page : pages)
         page->setBounds (pageArea);
+
+    electric.setBounds (getLocalBounds());
 
 #if ! ACID_HEARTBREAK
     stage.setBounds (macroHint.reduced (0, 2));

@@ -111,6 +111,50 @@ namespace TE
         return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), height,
                                               bold ? juce::Font::bold : juce::Font::plain));
     }
+
+    // ACIDsquared draws its controls like a retro game: hard pixels, notched corners, offset shadows. HEARTBREAK does not.
+    inline constexpr bool pixelUi = ! ACID_HEARTBREAK;
+
+    inline float luma (juce::Colour c) { return 0.299f * c.getFloatRed() + 0.587f * c.getFloatGreen() + 0.114f * c.getFloatBlue(); }
+    inline juce::Colour contrastOn (juce::Colour c) { return luma (c) > 0.55f ? juce::Colour (0xff0e0d10) : juce::Colour (0xfff1ece0); }
+
+    namespace Pixel
+    {
+        // a disc made of whole pixels
+        inline void disc (juce::Graphics& g, int cx, int cy, int r, juce::Colour col)
+        {
+            g.setColour (col);
+            for (int dy = -r; dy <= r; ++dy)
+            {
+                const int half = (int) std::floor (std::sqrt ((float) (r * r - dy * dy) + (float) r * 0.6f));
+                g.fillRect (cx - half, cy + dy, 2 * half + 1, 1);
+            }
+        }
+
+        // a rectangle with its four corners cut off
+        inline void notched (juce::Graphics& g, juce::Rectangle<int> r, int n, juce::Colour col)
+        {
+            if (r.getWidth() <= 2 * n || r.getHeight() <= 2 * n) { g.setColour (col); g.fillRect (r); return; }
+            g.setColour (col);
+            g.fillRect (r.getX() + n, r.getY(), r.getWidth() - 2 * n, r.getHeight());
+            g.fillRect (r.getX(), r.getY() + n, r.getWidth(), r.getHeight() - 2 * n);
+        }
+
+        // notched box with a 2 px outline
+        inline void box (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill, juce::Colour outline)
+        {
+            notched (g, r, 2, outline);
+            notched (g, r.reduced (2), 0, fill);
+        }
+
+        // a little stepped triangle pointing down, centred on cx, with its top at y
+        inline void arrowDown (juce::Graphics& g, int cx, int y, juce::Colour col)
+        {
+            g.setColour (col);
+            for (int i = 0; i < 4; ++i)
+                g.fillRect (cx - 3 + i, y + i, 7 - 2 * i, 1);
+        }
+    }
 }
 
 
@@ -236,6 +280,8 @@ public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                            float startAngle, float endAngle, juce::Slider& s) override
     {
+        if (TE::pixelUi) { drawRotaryPixel (g, x, y, w, h, pos, startAngle, endAngle, s); return; }
+
         auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
         const float d = juce::jmin (bounds.getWidth(), bounds.getHeight());
         const auto c  = bounds.getCentre();
@@ -278,6 +324,8 @@ public:
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float sliderPos, float, float,
                            juce::Slider::SliderStyle style, juce::Slider& s) override
     {
+        if (TE::pixelUi) { drawLinearPixel (g, x, y, w, h, sliderPos, style, s); return; }
+
         const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
         const double lo = s.getMinimum(), hi = s.getMaximum();
         const bool bipolar = lo < 0.0 && hi > 0.0;
@@ -321,6 +369,8 @@ public:
 
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down) override
     {
+        if (TE::pixelUi) { drawTogglePixel (g, b, highlighted, down); return; }
+
         const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
         const bool on = b.getToggleState();
 
@@ -354,6 +404,8 @@ public:
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down) override
     {
+        if (TE::pixelUi) { drawButtonPixel (g, b, highlighted, down); return; }
+
         const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
 
         // the preset title in the header: a dark input-style field with a drop arrow
@@ -387,11 +439,28 @@ public:
             g.drawText (b.getButtonText(), r, title ? juce::Justification::centred : juce::Justification::centredLeft, true);
             return;
         }
+        if (TE::pixelUi)
+        {
+            auto r = b.getLocalBounds().withTrimmedRight (2).withTrimmedBottom (2);
+            if (down) r.translate (2, 2);
+            g.setFont (getTextButtonFont (b, b.getHeight()));
+            g.setColour (b.findColour (b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId)
+                             .withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+            g.drawText (b.getButtonText(), r.reduced (3, 1), juce::Justification::centred, true);
+            return;
+        }
         juce::LookAndFeel_V4::drawButtonText (g, b, highlighted, down);
     }
 
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox&) override
     {
+        if (TE::pixelUi)
+        {
+            TE::Pixel::box (g, juce::Rectangle<int> (0, 0, w, h), TE::panel, TE::panelLine);
+            TE::Pixel::arrowDown (g, w - 12, h / 2 - 2, TE::onPanel);
+            return;
+        }
+
         const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
         g.setColour (TE::panel);
         g.fillRoundedRectangle (r, TE::radius);
@@ -401,5 +470,163 @@ public:
         p.addTriangle (cx - 3.5f, cy - 2.0f, cx + 3.5f, cy - 2.0f, cx, cy + 3.0f);
         g.setColour (TE::onPanel);
         g.fillPath (p);
+    }
+private:
+    // ---------------------------------------------------------------- the retro versions (ACIDsquared)
+    void drawRotaryPixel (juce::Graphics& g, int x, int y, int w, int h, float pos, float startAngle, float endAngle, juce::Slider& s)
+    {
+        const int d = juce::jmin (w, h) - 6;
+        const juce::Point<int> c (x + w / 2, y + h / 2);
+        const int r = juce::jmax (8, d / 2);
+        const float a = startAngle + pos * (endAngle - startAngle);
+        const bool bipolar = (bool) s.getProperties()["bipolar"];
+        const float from = bipolar ? startAngle + 0.5f * (endAngle - startAngle) : startAngle;
+        const float lo = juce::jmin (from, a), hi = juce::jmax (from, a);
+
+        // a ring of LED segments: lit ones in the accent colour, unlit ones as dim dots
+        const int n = 24, seg = r >= 22 ? 4 : 3;
+        const float step = (endAngle - startAngle) / (float) (n - 1);
+        const float rr = (float) r - 1.5f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float ang = startAngle + (float) i * step;
+            const bool lit = bipolar ? (ang >= lo - step * 0.5f && ang <= hi + step * 0.5f && std::abs (a - from) > step * 0.4f)
+                                     : ang <= a + step * 0.5f && pos > 0.001f;
+            const int px = c.x + juce::roundToInt (std::cos (ang) * rr), py = c.y + juce::roundToInt (std::sin (ang) * rr);
+            if (lit)
+            {
+                g.setColour (TE::accent);
+                g.fillRect (px - seg / 2, py - seg / 2, seg, seg);
+            }
+            else
+            {
+                g.setColour (TE::line);
+                g.fillRect (px - 1, py - 1, 2, 2);
+            }
+        }
+
+        // the cap: a chunky pixel disc with a hard shadow, a bevel glint and a blocky pointer
+        const int kr = juce::jmax (5, r - 7);
+        TE::Pixel::disc (g, c.x + 2, c.y + 2, kr + 1, TE::line);
+        TE::Pixel::disc (g, c.x, c.y, kr + 1, TE::ink);
+        TE::Pixel::disc (g, c.x, c.y, kr, TE::panel);
+        g.setColour (TE::panelGrey.withAlpha (0.8f));
+        const int gx = c.x - (int) (kr * 0.55f) - 1, gy = c.y - (int) (kr * 0.55f) - 1;
+        g.fillRect (gx, gy, 3, 2);
+        g.fillRect (gx - 1, gy + 2, 2, 2);
+
+        const float t0 = (float) kr * 0.25f, t1 = (float) kr - 1.0f;
+        g.setColour (TE::glow);
+        for (float t = t0; t <= t1; t += 1.0f)
+            g.fillRect (c.x + juce::roundToInt (std::cos (a) * t) - 1, c.y + juce::roundToInt (std::sin (a) * t) - 1, 2, 2);
+        g.setColour (TE::onPanel);
+        g.fillRect (c.x + juce::roundToInt (std::cos (a) * t1) - 1, c.y + juce::roundToInt (std::sin (a) * t1) - 1, 2, 2);
+    }
+
+    void drawLinearPixel (juce::Graphics& g, int x, int y, int w, int h, float sliderPos, juce::Slider::SliderStyle style, juce::Slider& s)
+    {
+        const double lo = s.getMinimum(), hi = s.getMaximum();
+        const bool bipolar = lo < 0.0 && hi > 0.0;
+        const bool horizontal = style == juce::Slider::LinearHorizontal;
+        const float len = horizontal ? (float) w : (float) h;
+        const float zeroF = bipolar ? (float) ((0.0 - lo) / (hi - lo)) : 0.0f;
+        const int pos = juce::roundToInt (sliderPos);
+
+        // a dashed track, filled with accent dashes from the zero point to the thumb
+        const int zero = horizontal ? x + juce::roundToInt (zeroF * len) : y + h - juce::roundToInt (zeroF * len);
+        const int a = juce::jmin (zero, pos), b = juce::jmax (zero, pos);
+        if (horizontal)
+        {
+            const int cy = y + h / 2;
+            for (int xx = x; xx + 4 <= x + w; xx += 6)
+            {
+                g.setColour (xx + 4 > a && xx < b ? TE::accent : TE::line);
+                g.fillRect (xx, cy - 1, 4, 3);
+            }
+            if (bipolar) { g.setColour (TE::grey); g.fillRect (zero - 1, cy - 5, 2, 10); }
+            const int th = juce::jmin (18, h - 2);
+            const juce::Rectangle<int> thumb (pos - 4, cy - th / 2, 8, th);
+            g.setColour (TE::line);
+            g.fillRect (thumb.translated (2, 2));
+            g.setColour (TE::ink);
+            g.fillRect (thumb);
+            g.setColour (TE::bg.withAlpha (0.55f));
+            g.fillRect (thumb.getX() + 2, thumb.getY() + 3, 2, th - 6);
+        }
+        else
+        {
+            const int cx = x + w / 2;
+            for (int yy = y; yy + 4 <= y + h; yy += 6)
+            {
+                g.setColour (yy + 4 > a && yy < b ? TE::accent : TE::line);
+                g.fillRect (cx - 1, yy, 3, 4);
+            }
+            const int tw = juce::jmin (22, w - 4);
+            const juce::Rectangle<int> thumb (cx - tw / 2, pos - 4, tw, 8);
+            g.setColour (TE::line);
+            g.fillRect (thumb.translated (2, 2));
+            g.setColour (TE::ink);
+            g.fillRect (thumb);
+            g.setColour (TE::bg.withAlpha (0.55f));
+            g.fillRect (thumb.getX() + 3, thumb.getY() + 3, tw - 6, 2);
+        }
+    }
+
+    void drawTogglePixel (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down)
+    {
+        const auto full = b.getLocalBounds();
+        const bool on = b.getToggleState();
+
+        // page tabs: real keys you can see and press. The open page is lit in the accent colour, the others are plain keys
+        // that light up under the pointer, each with a small stepped arrow so they read as something to click.
+        if ((bool) b.getProperties()["tab"])
+        {
+            auto body = full.withTrimmedRight (6).withTrimmedBottom (4).withTrimmedTop (1);
+            if (down) body.translate (2, 2);
+            else      TE::Pixel::notched (g, body.translated (3, 3), 2, on ? TE::ink : TE::line);
+            const auto fill = on ? TE::accent : (highlighted ? TE::keyHi : TE::key);
+            TE::Pixel::box (g, body, fill, TE::ink);
+
+            const auto text = on ? TE::contrastOn (TE::accent) : (highlighted ? TE::ink : TE::num);
+            g.setColour (text);
+            g.setFont (TE::mono (12.0f, true));
+            g.drawText (b.getButtonText(), body.withTrimmedLeft (16).withTrimmedRight (4), juce::Justification::centredLeft, false);
+
+            // a stepped arrow on the left: pointing right when it is closed, down when it is the open page
+            const int ax = body.getX() + 7, ay = body.getCentreY();
+            g.setColour (text);
+            if (on) for (int i = 0; i < 3; ++i) g.fillRect (ax - 3 + i, ay - 1 + i, 7 - 2 * i, 1);
+            else    for (int i = 0; i < 3; ++i) g.fillRect (ax - 1 + i, ay - 3 + i, 1, 7 - 2 * i);
+            return;
+        }
+
+        // switches: a notched key. Lit = filled with the accent colour. It sinks 2 px when pressed.
+        auto body = full.withTrimmedRight (2).withTrimmedBottom (2);
+        if (down) body.translate (2, 2);
+        else      TE::Pixel::notched (g, body.translated (2, 2), 2, on ? TE::ink : TE::line);
+        const auto fill = on ? TE::accent : (highlighted ? TE::keyHi : TE::key);
+        TE::Pixel::box (g, body, fill, TE::ink);
+
+        g.setColour (on ? TE::contrastOn (TE::accent) : TE::num);
+        g.setFont (TE::mono (10.0f, true));
+        g.drawText (b.getButtonText(), body.reduced (2), juce::Justification::centred, false);
+    }
+
+    void drawButtonPixel (juce::Graphics& g, juce::Button& b, bool highlighted, bool down)
+    {
+        const auto full = b.getLocalBounds();
+
+        // the preset title and the menu buttons: a dark field with a stepped drop arrow
+        if ((bool) b.getProperties()["presetTitle"] || (bool) b.getProperties()["menuButton"])
+        {
+            TE::Pixel::box (g, full, down ? TE::onPanel : (highlighted ? TE::panelLine : TE::panel), down ? TE::onPanel : TE::panelLine);
+            TE::Pixel::arrowDown (g, full.getRight() - 14, full.getCentreY() - 2, down ? TE::panel : TE::onPanel);
+            return;
+        }
+
+        auto body = full.withTrimmedRight (2).withTrimmedBottom (2);
+        if (down) body.translate (2, 2);
+        else      TE::Pixel::notched (g, body.translated (2, 2), 2, TE::line);
+        TE::Pixel::box (g, body, down ? TE::keyHi : (highlighted ? TE::keyHi : TE::key), TE::ink);
     }
 };

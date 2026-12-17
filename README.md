@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.10.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.11.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -84,12 +84,20 @@ tests/                                       offline tests: test_engine (synth),
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
 
+## What changed in 0.11.0 (ACIDsquared only)
+
+- **Nine characters.** NIMBUS, SPROUT and DIAL are gone. LUNA is now a cool biker bunny (goggles pushed up, bandana, leather jacket) who sometimes hops on her chopper and rides across the stage, with exhaust puffs and turning wheels.
+- **A different critter for every character**, not only the fly: SKRIM a bat, STATIC a firefly with a glowing tail, TANGLE a salamander, MAW the winged eyeball, MOLAR a beetle, CRATE a parrot, ORI a butterfly, SHADE a dragonfly, LUNA a bee. Your character's own animal shows up most of the time, but any of them can turn up. Two can be in the window at once; the second one takes a while to arrive, and a replacement comes a few seconds after you swat one. The crawlers (salamander, beetle) run along the window and turn to face where they are going. They run away a little slower than before.
+- **Blood obeys what it lands on.** A critter swatted over a knob bleeds into the knob: the splat is clipped to the round cap, the blood spreads to the rim, runs round to the bottom and drips off. Over a button, a menu or a slider it runs down the face and drips off the bottom. Fireflies bleed neon.
+- **Electric knobs.** Turning a knob makes it crackle: a neon ring and pixel lightning jump off the rim, and the faster you pull, the bigger it gets.
+- **Retro pixel controls.** Knobs are an LED ring around a chunky pixel cap with a hard shadow, sliders have a dashed track and a blocky thumb, buttons are notched keys that sink when pressed (lit keys fill with the accent colour), and the combo box and preset menu get pixel borders and stepped arrows. The page tabs (FILTER, MOD, FX, SEQ ...) are now real keys with an arrow, so it is clear where to press.
+
 ## What changed in 0.10.0 (ACIDsquared only)
 
 - **Six light themes**, cute and cool instead of monstrous: NIMBUS (a sleepy cloud), ORI (a paper crane), SHADE (a cat in sunglasses), SPROUT (a seedling in a pot), DIAL (a retro radio) and LUNA (an astronaut bunny). They have a pastel body with dark ink; the displays stay dark so the scopes and curves keep their glow. Each has its own walk, idle gag and dance, and its own accent and neon colour.
 - **The fly now lives its own life.** It flies about on its own, loops and perches, and when the pointer comes near it freezes for a beat, shows a "!" and bolts away, fast and zig-zagging. Click on it and you swat it: it dies and leaves a blood splatter that stays for a while and then fades. A new fly comes in from the edge a few seconds later.
 - **The sound shakes the synth.** Every hit knocks the header buttons, macros, tabs and pages about by a pixel or two, each in its own direction, and the logo and the dotted corner get a bigger knock with a split-colour ghost. Whole pixels only, so everything stays sharp and clickable. SHAKE ON/OFF is in the picker.
-- The picker now shows all twelve characters, dark ones on top and light ones below.
+- The picker shows the characters, dark ones on top and light ones below (0.11.0 trimmed the light ones to three).
 
 ## What changed in 0.9.0 (ACIDsquared only)
 

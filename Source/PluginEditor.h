@@ -64,6 +64,7 @@ private:
     std::array<juce::ToggleButton, kNumPages> tabs;
     std::array<std::unique_ptr<PageBase>, kNumPages> pages;
     int currentPage = 0;
+    ElectricLayer electric;                                     // the crackle that jumps off a knob while you turn it
 
     // colour theme: the panel is an overlay inside this window
 #if ACID_HEARTBREAK
