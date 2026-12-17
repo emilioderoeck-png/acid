@@ -41,28 +41,40 @@ namespace TE
     // ACIDsquared: the colours come from the chosen monster. Near-black body, paper-coloured ink, dark display panels,
     // the monster's flat accent for knobs and sliders (glow) and its neon for the few lit details (neon).
     inline int monster = 0;
-    inline bool flyer = true;          // the little winged eyeball that follows the mouse pointer
+    inline bool flyer = true;          // the little winged eyeball that flies about (and runs from the mouse pointer)
+    inline bool shake = true;          // the window rattles a little with the sound
 
     inline void setMonster (int index)
     {
         monster = juce::jlimit (0, Monsters::kCount - 1, index);
         const auto& t = Monsters::kThemes[(size_t) monster];
-        const juce::Colour paper (0xffe9e4d8), back (t.bg);
+        const juce::Colour back (t.bg), inkColour (t.ink);
 
-        orange = back;  indigo = paper;
-        bg = back;  ink = paper;  num = paper;  accent = juce::Colour (t.accent);
-        grey  = back.interpolatedWith (paper, 0.62f);
-        line  = back.interpolatedWith (paper, 0.20f);
-        key   = back.interpolatedWith (paper, 0.07f);
-        keyHi = back.interpolatedWith (paper, 0.17f);
+        orange = back;  indigo = inkColour;
+        bg = back;  ink = inkColour;  num = inkColour;  accent = juce::Colour (t.accent);
+        grey  = back.interpolatedWith (inkColour, t.light ? 0.80f : 0.62f);
+        line  = back.interpolatedWith (inkColour, t.light ? 0.30f : 0.20f);
+        key   = back.interpolatedWith (inkColour, t.light ? 0.10f : 0.07f);
+        keyHi = back.interpolatedWith (inkColour, t.light ? 0.20f : 0.17f);
 
-        panel     = juce::Colour (0xff050506);
-        onPanel   = paper;
-        panelLine = back.interpolatedWith (paper, 0.18f);
-        panelGrey = back.interpolatedWith (paper, 0.58f);
-
-        neon = juce::Colour (t.neon);
-        glow = accent;
+        if (t.light)                                    // light body, but the displays stay dark with pastel writing on them
+        {
+            panel     = inkColour.interpolatedWith (juce::Colours::black, 0.45f);
+            onPanel   = back;
+            panelLine = panel.interpolatedWith (back, 0.28f);
+            panelGrey = panel.interpolatedWith (back, 0.72f);
+            neon = juce::Colour (t.neon);
+            glow = neon;                                // lit things on the dark displays are neon
+        }
+        else
+        {
+            panel     = juce::Colour (0xff050506);
+            onPanel   = inkColour;
+            panelLine = back.interpolatedWith (inkColour, 0.18f);
+            panelGrey = back.interpolatedWith (inkColour, 0.58f);
+            neon = juce::Colour (t.neon);
+            glow = accent;
+        }
     }
 
     inline void setTheme (juce::Colour body, juce::Colour inkColour)
@@ -129,6 +141,7 @@ namespace ThemeStore
         if (f.containsKey ("monster"))
             TE::setMonster (f.getIntValue ("monster", 0));
         TE::flyer = f.getBoolValue ("flyer", true);
+        TE::shake = f.getBoolValue ("shake", true);
         return;
 #endif
         if (f.containsKey ("body") && f.containsKey ("ink"))
@@ -148,6 +161,7 @@ namespace ThemeStore
 #if ! ACID_HEARTBREAK
         f.setValue ("monster", TE::monster);
         f.setValue ("flyer", TE::flyer);
+        f.setValue ("shake", TE::shake);
         f.saveIfNeeded();
         return;
 #endif

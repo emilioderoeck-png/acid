@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.9.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.10.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,13 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.10.0 (ACIDsquared only)
+
+- **Six light themes**, cute and cool instead of monstrous: NIMBUS (a sleepy cloud), ORI (a paper crane), SHADE (a cat in sunglasses), SPROUT (a seedling in a pot), DIAL (a retro radio) and LUNA (an astronaut bunny). They have a pastel body with dark ink; the displays stay dark so the scopes and curves keep their glow. Each has its own walk, idle gag and dance, and its own accent and neon colour.
+- **The fly now lives its own life.** It flies about on its own, loops and perches, and when the pointer comes near it freezes for a beat, shows a "!" and bolts away, fast and zig-zagging. Click on it and you swat it: it dies and leaves a blood splatter that stays for a while and then fades. A new fly comes in from the edge a few seconds later.
+- **The sound shakes the synth.** Every hit knocks the header buttons, macros, tabs and pages about by a pixel or two, each in its own direction, and the logo and the dotted corner get a bigger knock with a split-colour ghost. Whole pixels only, so everything stays sharp and clickable. SHAKE ON/OFF is in the picker.
+- The picker now shows all twelve characters, dark ones on top and light ones below.
 
 ## What changed in 0.9.0 (ACIDsquared only)
 

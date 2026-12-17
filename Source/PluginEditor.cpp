@@ -131,6 +131,7 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 
 #if ! ACID_HEARTBREAK
     stage.update (proc.takeUiPeak(), proc.getUiNotes(), proc.getUiBpm());
+    applyShake();
 #endif
 
     // a colour wheel being dragged: refresh the whole look about ten times a second
@@ -183,6 +184,39 @@ void AcidSynthAudioProcessorEditor::applyTheme (juce::Colour body, juce::Colour 
 }
 
 #if ! ACID_HEARTBREAK
+// The sound shakes the synth. How hard it hits (0..1) knocks each group of controls about by a pixel or two, every
+// group in its own direction; the logo and the dotted corner get a bigger knock. Whole pixels only, so text stays sharp
+// and everything can still be read and clicked. The page you are working in moves least.
+void AcidSynthAudioProcessorEditor::applyShake()
+{
+    const float e = TE::shake ? stage.getShake() : 0.0f;
+    const bool active = e > 0.16f;
+    if (! active && ! shaking) return;
+    shaking = active;
+
+    auto jit = [this, e, active] (float amp)
+    {
+        if (! active) return juce::AffineTransform();
+        auto j = [this, e, amp] { return (float) juce::roundToInt ((shakeRnd.nextFloat() * 2.0f - 1.0f) * amp * e); };
+        const float dx = j(), dy = j();
+        return juce::AffineTransform::translation (dx, dy);
+    };
+
+    for (auto* b : { &prevBtn, &nextBtn, &randBtn, &themeBtn, &undoBtn, &redoBtn, &presetBtn })
+        b->setTransform (jit (2.0f));
+    for (auto& m : macros)
+        m->setTransform (jit (2.0f));
+    for (auto& t : tabs)
+        t.setTransform (jit (2.0f));
+    const auto pageJitter = jit (1.5f);
+    for (auto& page : pages)
+        page->setTransform (pageJitter);
+
+    decoDx = active ? juce::roundToInt ((shakeRnd.nextFloat() * 2.0f - 1.0f) * 5.0f * e) : 0;
+    decoDy = active ? juce::roundToInt ((shakeRnd.nextFloat() * 2.0f - 1.0f) * 4.0f * e) : 0;
+    repaint (0, 0, getWidth(), 200);
+}
+
 void AcidSynthAudioProcessorEditor::applyMonster (int index)
 {
     TE::setMonster (index);
@@ -358,13 +392,24 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
                     hg.fillEllipse ((float) x - 1.6f, (float) y - 1.6f, 3.2f, 3.2f);
                 }
         }
-        g.drawImageAt (halftone, getWidth() - halftone.getWidth(), 0);
+        g.drawImageAt (halftone, getWidth() - halftone.getWidth() + decoDx * 2, decoDy * 2);
 
-        g.setColour (juce::Colour (Monsters::kPaper));
+        g.setColour (TE::ink);
         g.drawRect (getLocalBounds(), 3);
 
         auto h = headerArea;
-        Monsters::drawLogo (g, h.removeFromLeft (128));
+        const auto logoArea = h.removeFromLeft (128);
+        if (shaking)                                                                        // a split image while it is being hit
+        {
+            g.saveState();
+            g.addTransform (juce::AffineTransform::translation ((float) (-decoDx * 2), (float) (-decoDy * 2)));
+            Monsters::drawLogo (g, logoArea, TE::neon.withAlpha (0.5f), TE::neon.withAlpha (0.5f));
+            g.restoreState();
+        }
+        g.saveState();
+        g.addTransform (juce::AffineTransform::translation ((float) decoDx, (float) decoDy));
+        Monsters::drawLogo (g, logoArea, TE::accent);
+        g.restoreState();
         g.setColour (TE::grey);
         g.setFont (TE::mono (8.0f, true));
         auto sub = h.removeFromLeft (120).withSizeKeepingCentre (118, 24);

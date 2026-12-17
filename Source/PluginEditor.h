@@ -31,6 +31,7 @@ private:
     void applyTheme (juce::Colour body, juce::Colour ink, bool finished);
 #if ! ACID_HEARTBREAK
     void applyMonster (int index);
+    void applyShake();              // the sound rattles the panels (whole pixels only, so text stays sharp)
 #endif
     void refreshTheme();
 
@@ -73,6 +74,9 @@ private:
     Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse
     juce::Image halftone;                                       // the dotted corner, rebuilt when the theme changes
     juce::String halftoneKey;
+    juce::Random shakeRnd { 99 };
+    bool shaking = false;
+    int decoDx = 0, decoDy = 0;                                 // how far the logo and the halftone corner are knocked about
 #endif
     bool themeDirty = false;
     int themeTicks = 0;
