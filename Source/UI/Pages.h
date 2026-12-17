@@ -805,7 +805,9 @@ public:
             else if (i == shownStep)
             {
                 // the playing step: a ring round a dot, so it reads differently from the filled gate dots
-                g.setColour (TE::accent);
+                g.setColour (TE::neon.withAlpha (0.22f));                                   // a soft neon glow round it
+                g.fillEllipse (c.x - d * 0.5f - 5.0f, c.y - d * 0.5f - 5.0f, d + 10.0f, d + 10.0f);
+                g.setColour (TE::neon);
                 g.drawEllipse (c.x - d * 0.5f - 2.5f, c.y - d * 0.5f - 2.5f, d + 5.0f, d + 5.0f, 2.0f);
                 g.fillEllipse (c.x - d * 0.5f, c.y - d * 0.5f, d, d);
             }

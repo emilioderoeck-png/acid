@@ -7,6 +7,9 @@
  #include "UI/DrumsPage.h"
 #endif
 #include "UI/ThemePanel.h"
+#if ! ACID_HEARTBREAK
+ #include "UI/Monsters.h"
+#endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
                                       private juce::Timer
@@ -26,6 +29,9 @@ private:
     void openTheme();
     void closeTheme();
     void applyTheme (juce::Colour body, juce::Colour ink, bool finished);
+#if ! ACID_HEARTBREAK
+    void applyMonster (int index);
+#endif
     void refreshTheme();
 
     AcidSynthAudioProcessor& proc;
@@ -59,7 +65,15 @@ private:
     int currentPage = 0;
 
     // colour theme: the panel is an overlay inside this window
+#if ACID_HEARTBREAK
     std::unique_ptr<ThemeOverlay> themeOverlay;
+#else
+    std::unique_ptr<Monsters::MonsterOverlay> themeOverlay;     // ACIDsquared: pick a monster
+    Monsters::MonsterStage stage;                               // the monster that walks, idles and dances in the macro strip
+    Monsters::Flyer flyer;                                      // the winged eyeball that follows the mouse
+    juce::Image halftone;                                       // the dotted corner, rebuilt when the theme changes
+    juce::String halftoneKey;
+#endif
     bool themeDirty = false;
     int themeTicks = 0;
 

@@ -86,6 +86,11 @@ public:
     void editStep (int bar, int step, const Step& s);        // one step of one bar (keeps the bars after the loop in step)
     void copyBarToAll (int bar);
     int  getViewBar() const { return viewBar.load(); }
+
+    // ---- what the editor's monster dances to (written by the audio thread, read by the editor ~30 times a second)
+    float    takeUiPeak()   { return uiPeak.exchange (0.0f); }       // the loudest sample since the last call
+    unsigned getUiNotes() const { return uiNotes.load(); }           // counts every note played from the keyboard
+    float    getUiBpm()   const { return uiBpm.load(); }             // 0 when the host does not say
     void setViewBar (int bar) { viewBar.store (juce::jlimit (0, kMaxBars - 1, bar)); }
     int  getBars() const { return 1 << juce::jlimit (0, 3, juce::roundToInt (getParam (SEQ_BARS))); }
 
@@ -115,6 +120,9 @@ private:
 #if ! ACID_HEARTBREAK
     GenSettings currentGenSettings() const;
     std::atomic<int> viewBar { 0 };
+    std::atomic<float> uiPeak { 0.0f };
+    std::atomic<unsigned> uiNotes { 0 };
+    std::atomic<float> uiBpm { 0.0f };
 #endif
 
     // undo: whole snapshots of the parameters, the names and the pattern

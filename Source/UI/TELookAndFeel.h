@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "MonsterThemes.h"
 
 // Teenage Engineering-inspired look, strictly two colours chosen by the user (default orange + indigo):
 //   the BODY colour is the background
@@ -31,11 +32,38 @@ namespace TE
 #if ACID_HEARTBREAK
         glow = neon;
 #else
-        glow = onPanel;
+        glow = accent;
 #endif
     }
 
     inline void setNeon (juce::Colour c) { neon = c.withAlpha (1.0f); updateGlow(); }
+
+    // ACIDsquared: the colours come from the chosen monster. Near-black body, paper-coloured ink, dark display panels,
+    // the monster's flat accent for knobs and sliders (glow) and its neon for the few lit details (neon).
+    inline int monster = 0;
+    inline bool flyer = true;          // the little winged eyeball that follows the mouse pointer
+
+    inline void setMonster (int index)
+    {
+        monster = juce::jlimit (0, Monsters::kCount - 1, index);
+        const auto& t = Monsters::kThemes[(size_t) monster];
+        const juce::Colour paper (0xffe9e4d8), back (t.bg);
+
+        orange = back;  indigo = paper;
+        bg = back;  ink = paper;  num = paper;  accent = juce::Colour (t.accent);
+        grey  = back.interpolatedWith (paper, 0.62f);
+        line  = back.interpolatedWith (paper, 0.20f);
+        key   = back.interpolatedWith (paper, 0.07f);
+        keyHi = back.interpolatedWith (paper, 0.17f);
+
+        panel     = juce::Colour (0xff050506);
+        onPanel   = paper;
+        panelLine = back.interpolatedWith (paper, 0.18f);
+        panelGrey = back.interpolatedWith (paper, 0.58f);
+
+        neon = juce::Colour (t.neon);
+        glow = accent;
+    }
 
     inline void setTheme (juce::Colour body, juce::Colour inkColour)
     {
@@ -56,7 +84,15 @@ namespace TE
     }
 
     inline void resetTheme() { setTheme (defaultBody, defaultInk); }
+#if ACID_HEARTBREAK
     inline const bool themeInitialised = (resetTheme(), true);
+#else
+    inline const bool themeInitialised = (setMonster (0), true);
+#endif
+
+    // HEARTBREAK keeps softly rounded keys; the monsters are hard-edged, like cut paper
+    inline constexpr float radius = ACID_HEARTBREAK ? 3.0f : 0.0f;
+    inline constexpr float radiusBig = ACID_HEARTBREAK ? 4.0f : 0.0f;
 
     inline juce::Font mono (float height, bool bold = false)
     {
@@ -89,6 +125,12 @@ namespace ThemeStore
     inline void load()
     {
         juce::PropertiesFile f (options());
+#if ! ACID_HEARTBREAK
+        if (f.containsKey ("monster"))
+            TE::setMonster (f.getIntValue ("monster", 0));
+        TE::flyer = f.getBoolValue ("flyer", true);
+        return;
+#endif
         if (f.containsKey ("body") && f.containsKey ("ink"))
         {
             const auto body = juce::Colour::fromString (f.getValue ("body"));
@@ -103,6 +145,12 @@ namespace ThemeStore
     inline void save()
     {
         juce::PropertiesFile f (options());
+#if ! ACID_HEARTBREAK
+        f.setValue ("monster", TE::monster);
+        f.setValue ("flyer", TE::flyer);
+        f.saveIfNeeded();
+        return;
+#endif
         f.setValue ("body", TE::orange.toString());
         f.setValue ("ink",  TE::indigo.toString());
         f.setValue ("neon", TE::neon.toString());
@@ -239,7 +287,7 @@ public:
 
             const float th = juce::jmin (16.0f, b.getHeight() - 2.0f);
             g.setColour (TE::ink);
-            g.fillRoundedRectangle (sliderPos - 4.0f, cy - th * 0.5f, 8.0f, th, 1.5f);
+            g.fillRoundedRectangle (sliderPos - 4.0f, cy - th * 0.5f, 8.0f, th, TE::radius * 0.5f);
             return;
         }
 
@@ -254,7 +302,7 @@ public:
 
         const float tw = juce::jmin (20.0f, b.getWidth() - 4.0f);
         g.setColour (TE::ink);
-        g.fillRoundedRectangle (cx - tw * 0.5f, sliderPos - 4.0f, tw, 8.0f, 1.5f);
+        g.fillRoundedRectangle (cx - tw * 0.5f, sliderPos - 4.0f, tw, 8.0f, TE::radius * 0.5f);
     }
 
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down) override
@@ -278,11 +326,11 @@ public:
 
         // lit keys are solid indigo with orange text; idle keys are tinted and outlined
         g.setColour (on ? TE::ink : (highlighted || down ? TE::keyHi : TE::key));
-        g.fillRoundedRectangle (r, 3.0f);
+        g.fillRoundedRectangle (r, TE::radius);
         if (! on)
         {
             g.setColour (TE::ink.withAlpha (0.85f));
-            g.drawRoundedRectangle (r, 3.0f, 1.0f);
+            g.drawRoundedRectangle (r, TE::radius, 1.0f);
         }
 
         g.setColour (on ? TE::bg : TE::num);
@@ -298,7 +346,7 @@ public:
         if ((bool) b.getProperties()["presetTitle"] || (bool) b.getProperties()["menuButton"])
         {
             g.setColour (down ? TE::onPanel : (highlighted ? TE::panelLine : TE::panel));
-            g.fillRoundedRectangle (r, 4.0f);
+            g.fillRoundedRectangle (r, TE::radiusBig);
             juce::Path p;
             const float cx = r.getRight() - 14.0f, cy = r.getCentreY();
             p.addTriangle (cx - 4.0f, cy - 2.5f, cx + 4.0f, cy - 2.5f, cx, cy + 3.0f);
@@ -308,9 +356,9 @@ public:
         }
 
         g.setColour (down ? TE::ink : (highlighted ? TE::keyHi : TE::key));
-        g.fillRoundedRectangle (r, 3.0f);
+        g.fillRoundedRectangle (r, TE::radius);
         g.setColour (TE::ink.withAlpha (0.85f));
-        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        g.drawRoundedRectangle (r, TE::radius, 1.0f);
     }
 
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool highlighted, bool down) override
@@ -332,7 +380,7 @@ public:
     {
         const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
         g.setColour (TE::panel);
-        g.fillRoundedRectangle (r, 3.0f);
+        g.fillRoundedRectangle (r, TE::radius);
 
         juce::Path p;
         const float cx = (float) w - 11.0f, cy = (float) h * 0.5f;

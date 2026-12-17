@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.8.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.9.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,16 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.9.0 (ACIDsquared only)
+
+A new look: punk and zine-like instead of Teenage Engineering. HEARTBREAK keeps its own look and colour wheels.
+
+- **Monster themes.** THEME (or a click on the stage) opens a picker with six original monsters: SKRIM, STATIC, TANGLE, MAW, MOLAR and CRATE. Each one sets the whole palette: a near-black body, paper-coloured text, one flat accent colour and one neon colour. The neon is only used for the monster's eyes, the playing step in the sequencer, the stage corners and the glow round the chosen theme.
+- **The stage** sits in the macro strip. The monster walks around it in its own way, plays its own idle gag when it stands still (a blink, a glance, a channel flip, a yawn, chattering teeth, a peek), and reacts to the sound: every note you play and every jump in the output level is a hit, and the level meter behind it follows the output.
+- **The flyer:** a small winged eyeball that flies after the mouse pointer inside the plugin window. It never takes a click. Switch it off in the picker (FLYER: ON/OFF).
+- The ACID-squared logo is drawn in pixel letters. Corners are square everywhere.
+- The macro hint line is gone: macros 1 and 2 are set up by presets, macros 3 and 4 are always free, double-click a macro name to rename it.
 
 ## What changed in 0.8.0
 

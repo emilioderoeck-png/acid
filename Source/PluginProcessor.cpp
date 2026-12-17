@@ -68,7 +68,13 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     {
         if (auto pos = ph->getPosition())
         {
-            if (auto bpm = pos->getBpm()) tr.bpm = *bpm;
+            if (auto bpm = pos->getBpm())
+            {
+                tr.bpm = *bpm;
+#if ! ACID_HEARTBREAK
+                uiBpm.store ((float) *bpm);
+#endif
+            }
             tr.playing = pos->getIsPlaying();
             if (auto ppq = pos->getPpqPosition()) { tr.ppq = *ppq; tr.havePpq = true; }
         }
@@ -108,7 +114,7 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 #if ACID_HEARTBREAK
         if (msg.isNoteOn())                                     engine.noteOn (msg.getNoteNumber(), msg.getVelocity());   // C1..G1 play the pads; other keys are ignored
 #else
-        if (msg.isNoteOn())                                     engine.noteOn (msg.getNoteNumber(), msg.getVelocity());
+        if (msg.isNoteOn())                                   { engine.noteOn (msg.getNoteNumber(), msg.getVelocity()); uiNotes.fetch_add (1u); }
         else if (msg.isNoteOff())                               engine.noteOff (msg.getNoteNumber());
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())    engine.allNotesOff();
 #endif
@@ -117,6 +123,12 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     renderTo (numSamples);
 #if ! ACID_HEARTBREAK
     engine.endBlock();
+
+    // the loudest sample of this block, for the monster on the editor's stage
+    {
+        const float peak = buffer.getMagnitude (0, numSamples);          // all channels
+        if (peak > uiPeak.load()) uiPeak.store (peak);
+    }
 #endif
 }
 

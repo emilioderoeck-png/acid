@@ -18,6 +18,12 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     themeBtn.onClick = [this] { openTheme(); };
     addAndMakeVisible (themeBtn);
 
+#if ! ACID_HEARTBREAK
+    stage.setTheme (TE::monster);
+    stage.onClick = [this] { openTheme(); };
+    addAndMakeVisible (stage);
+#endif
+
     undoBtn.onClick = [this] { proc.undo(); pages[(size_t) currentPage]->refresh(); };
     redoBtn.onClick = [this] { proc.redo(); pages[(size_t) currentPage]->refresh(); };
     addAndMakeVisible (undoBtn);
@@ -68,6 +74,12 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     }
     tabs[0].setToggleState (true, juce::dontSendNotification);
 
+#if ! ACID_HEARTBREAK
+    flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
+    addAndMakeVisible (flyer);
+    flyer.setVisible (TE::flyer);
+#endif
+
     setResizable (false, false);
     setSize (980, 740);
     showPage (0);
@@ -117,6 +129,10 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 
     pages[(size_t) currentPage]->refresh();
 
+#if ! ACID_HEARTBREAK
+    stage.update (proc.takeUiPeak(), proc.getUiNotes(), proc.getUiBpm());
+#endif
+
     // a colour wheel being dragged: refresh the whole look about ten times a second
     if (themeDirty && ++themeTicks >= 3)
         refreshTheme();
@@ -128,9 +144,15 @@ void AcidSynthAudioProcessorEditor::openTheme()
 {
     if (themeOverlay != nullptr) { closeTheme(); return; }
 
+#if ACID_HEARTBREAK
     themeOverlay = std::make_unique<ThemeOverlay>();
     themeOverlay->panel.showColours (TE::orange, TE::indigo);
     themeOverlay->panel.onTheme = [this] (juce::Colour body, juce::Colour ink, bool finished) { applyTheme (body, ink, finished); };
+#else
+    themeOverlay = std::make_unique<Monsters::MonsterOverlay>();
+    themeOverlay->onPick = [this] (int index) { applyMonster (index); };
+    themeOverlay->onFlyer = [this] (bool on) { flyer.setVisible (on); ThemeStore::save(); };
+#endif
     themeOverlay->onClose = [safe = juce::Component::SafePointer<AcidSynthAudioProcessorEditor> (this)]
     {
         juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->closeTheme(); });
@@ -159,6 +181,18 @@ void AcidSynthAudioProcessorEditor::applyTheme (juce::Colour body, juce::Colour 
         refreshTheme();
     }
 }
+
+#if ! ACID_HEARTBREAK
+void AcidSynthAudioProcessorEditor::applyMonster (int index)
+{
+    TE::setMonster (index);
+    laf.applyColours();
+    stage.setTheme (TE::monster);
+    flyer.setTheme (TE::monster);
+    ThemeStore::save();
+    refreshTheme();
+}
+#endif
 
 // the stock controls cache a few colours (slider read-outs, captions): tell them the look changed
 void AcidSynthAudioProcessorEditor::refreshTheme()
@@ -257,6 +291,11 @@ void AcidSynthAudioProcessorEditor::resized()
     for (auto& page : pages)
         page->setBounds (pageArea);
 
+#if ! ACID_HEARTBREAK
+    stage.setBounds (macroHint.reduced (0, 2));
+    flyer.setBounds (getLocalBounds());
+#endif
+
     if (themeOverlay != nullptr)
         themeOverlay->setBounds (getLocalBounds());
 }
@@ -300,6 +339,39 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
     }
 #endif
 
+#if ! ACID_HEARTBREAK
+    // the monsters' look: a halftone corner in the theme's accent, a paper-coloured frame, the pixel ACID-squared logo
+    {
+        const auto key = TE::accent.toString();
+        if (! halftone.isValid() || halftoneKey != key)
+        {
+            halftoneKey = key;
+            constexpr int size = 190;
+            halftone = juce::Image (juce::Image::ARGB, size, size, true);
+            juce::Graphics hg (halftone);
+            for (int y = 4; y < size; y += 9)
+                for (int x = 4; x < size; x += 9)
+                {
+                    const float dist = std::hypot ((float) (size - x), (float) y) / (float) size;      // from the top-right corner
+                    if (dist >= 1.0f) continue;
+                    hg.setColour (TE::accent.withAlpha (0.34f * (1.0f - dist)));
+                    hg.fillEllipse ((float) x - 1.6f, (float) y - 1.6f, 3.2f, 3.2f);
+                }
+        }
+        g.drawImageAt (halftone, getWidth() - halftone.getWidth(), 0);
+
+        g.setColour (juce::Colour (Monsters::kPaper));
+        g.drawRect (getLocalBounds(), 3);
+
+        auto h = headerArea;
+        Monsters::drawLogo (g, h.removeFromLeft (128));
+        g.setColour (TE::grey);
+        g.setFont (TE::mono (8.0f, true));
+        auto sub = h.removeFromLeft (120).withSizeKeepingCentre (118, 24);
+        g.drawText ("ACID SYNTH / 3 OSC", sub.removeFromTop (12), juce::Justification::centredLeft, false);
+        g.drawText ("SAMPLER + SEQUENCER", sub, juce::Justification::centredLeft, false);
+    }
+#else
     // mark + wordmark, with a one-line description under it. The two plugins share this shape and differ in the mark.
     {
         auto h = headerArea;
@@ -336,6 +408,8 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText (sub, wordArea.withTrimmedTop (1), juce::Justification::topLeft, false);
     }
 
+#endif
+
     g.setColour (TE::grey);
     g.setFont (TE::mono (10.0f, true));
     g.drawText ("AMT", randCaption, juce::Justification::centredRight, false);
@@ -344,6 +418,7 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
     for (const auto& l : lines)
         g.fillRect (l);
 
+#if ACID_HEARTBREAK
     // the macro strip's hint
     {
         g.setColour (TE::grey);
@@ -352,4 +427,5 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText ("PRESETS SET UP MACROS 1 AND 2. MACROS 3 AND 4 ARE ALWAYS YOURS. DOUBLE-CLICK A NAME TO RENAME IT.", h.removeFromTop (30).withTrimmedTop (14), juce::Justification::centredLeft, false);
         g.drawText ("CONNECT ANY MACRO TO ANYTHING ON THE MOD PAGE: IT USES A FREE SLOT AND NEVER TOUCHES THE PRESET'S.", h.removeFromTop (16), juce::Justification::centredLeft, false);
     }
+#endif
 }
