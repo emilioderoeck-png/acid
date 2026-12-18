@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.23.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.24.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,17 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.24.0: meaner gremlins
+
+They use their special moves about twice as often now, and the big ones really get in your way: goo, tape, snow, paint and slime **block the mouse** over what they cover. Click it a few times (or drag over it) to scrub it off; it also goes away by itself after a few seconds.
+
+* **SKRIM:** *Riot* (his helpers each wreck a part of the window), *Stage dive* (smashes a row of switches), *Spray lockdown* (paints over a group of controls).
+* **STATIC:** *Connected* is longer and wilder and flips the page under you; *Signal jam* (snow over where you were working), *Channel flood* (5 tab flips, values shuffled), *TV off*, plus vertical hold and the test card.
+* **MAW:** *Slime flood* (the lower half of the window fills with slime), *Goo bombs* (6 knobs stuck and scrambled), *Blob swarm* (little slimes sit on knobs and turn them; click one to squash it), *Eat*.
+* **RAZOR:** *Heist* (steals a control: taped, changed, locked), *Photobomb* (keeps teleporting onto your cursor and poking what is under it), a bigger *blink barrage*.
+* **AGENT:** *Lockdown* (tape over a whole area), *Audit* (DENIED on five switches), *Confiscate* (for 12 s whatever you touch gets taken), *Scan* with six targets.
+* **LUNA:** *Biker gang* (five variants of her ride across and wreck sections), *Drive-by* (everything on one row is hit), *Donuts*, a stunt jump that lands on a group of switches.
 
 ## What changed in 0.23.0: more moves, a new CONNECTED look, per-drum drag
 

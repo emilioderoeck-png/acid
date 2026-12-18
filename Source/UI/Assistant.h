@@ -192,13 +192,27 @@ namespace Assistant
         // ---- picking him up
         bool hitTest (int x, int y) override
         {
-            return mode == Out && C.out && ! C.hidden && ! inLogo && (held || bodyRect().contains (x, y));
+            if (held) return true;
+            if (blockAt ({ x, y }) >= 0 || blobAt ({ x, y }) >= 0) return true;
+            return mode == Out && C.out && ! C.hidden && ! inLogo && bodyRect().contains (x, y);
         }
 
         juce::MouseCursor getMouseCursor() override { return held ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::PointingHandCursor; }
 
         void mouseDown (const juce::MouseEvent& e) override
         {
+            wiping = false;
+            const bool onChar = mode == Out && C.out && ! C.hidden && ! inLogo && bodyRect().contains (e.getPosition());
+            if (! onChar)
+            {
+                if (const int bl = blobAt (e.getPosition()); bl >= 0) { popBlob (bl, true); return; }
+                if (const int bi = blockAt (e.getPosition()); bi >= 0)
+                {
+                    wiping = true; wipeAcc = 0.0f; lastWipe = e.getPosition();
+                    wipe (bi);
+                    return;
+                }
+            }
             if (mode != Out || ! C.out || e.mods.isPopupMenu()) return;
             cancelAction();
             queue.clear();
@@ -212,11 +226,24 @@ namespace Assistant
 
         void mouseDrag (const juce::MouseEvent& e) override
         {
+            if (wiping)
+            {
+                const auto p = e.getPosition();
+                wipeAcc += (float) p.getDistanceFrom (lastWipe);
+                lastWipe = p;
+                if (wipeAcc > 34.0f)
+                {
+                    wipeAcc = 0.0f;
+                    if (const int bi = blockAt (p); bi >= 0) wipe (bi);
+                }
+                return;
+            }
             if (held) grabbed = e.getEventRelativeTo (this).getPosition();
         }
 
         void mouseUp (const juce::MouseEvent& e) override
         {
+            if (wiping) { wiping = false; return; }
             if (! held) return;
             const auto p = e.getEventRelativeTo (this).getPosition();
             held = false;
@@ -286,7 +313,7 @@ namespace Assistant
             else if (mode == Out)
             {
                 // someone is dragging a control: keep out of the way, and remember where, to go and mess with it afterwards
-                const bool dragging = ms.isDragging() && inside;
+                const bool dragging = ms.isDragging() && inside && ! wiping;
                 if (dragging)
                 {
                     if (! userWasDragging) dragStart = mouseP;
@@ -298,7 +325,8 @@ namespace Assistant
                 else if (userWasDragging)
                 {
                     userWasDragging = false;
-                    if (rnd.nextFloat() < 0.75f) sabotageAt (dragStart);
+                    if (theme == 4 && confiscateT > 0.0f) confiscateAt (dragStart);
+                    else if (rnd.nextFloat() < 0.75f) sabotageAt (dragStart);
                 }
                 else
                 {
@@ -328,6 +356,7 @@ namespace Assistant
             if (shake > 0.0f) { shakeX = juce::roundToInt ((rnd.nextFloat() - 0.5f) * 10.0f * shake); shakeY = juce::roundToInt ((rnd.nextFloat() - 0.5f) * 6.0f * shake); }
             else shakeX = shakeY = 0;
             runTweens (dt);
+            confiscateT = juce::jmax (0.0f, confiscateT - dt);
 
             logoTarget = 0.0f;
             if (! held)
@@ -361,6 +390,8 @@ namespace Assistant
             // blinking, and the second picture while walking
             pose = C.walking ? ((int) (C.ph / 3.14159f) % 2 == 0) : (std::fmod (time, 3.7f) < 0.16f);
             if (! helper) wasWalking = C.walking;
+            if (theme == 5 && C.out && ! C.hidden && C.walking && ((int) (time * 30.0f)) % 3 == 0 && mode == Out)
+                emit (C.x - (float) C.face * 26.0f * C.size, C.y - 5.0f, -(float) C.face * (20.0f + rnd.nextFloat() * 20.0f), -6.0f - rnd.nextFloat() * 8.0f, 0.7f, 5.0f, 0xff8c8c96, 0);
             C.walking = false;
         }
 
@@ -442,6 +473,155 @@ namespace Assistant
             }
         }
 
+        // LUNA's biker gang: variations of her, from both edges of the window
+        void summonGang()
+        {
+            minions.clear();
+            static const juce::uint32 tints[] = { 0xffe62a2a, 0xff2ad8e6, 0xff8cff2e, 0xffffb02e, 0xffb02ae6 };
+            const float W = (float) getWidth(), H = (float) getHeight();
+            for (int k = 0; k < 5; ++k)
+            {
+                Minion m;
+                m.b.C = C;
+                const bool fromLeft = k % 2 == 0;
+                m.b.C.x = fromLeft ? 20.0f : W - 20.0f;
+                m.b.C.y = 250.0f + (H - 330.0f) * (float) k / 4.0f;
+                m.b.C.z = 0.0f; m.b.C.rot = 0.0f; m.b.C.sq = 0.0f; m.b.C.prop = 0; m.b.C.nocig = false;
+                m.b.C.size = 0.8f + 0.15f * (float) (k % 3);
+                m.b.C.face = fromLeft ? 1 : -1;
+                m.b.C.tint = tints[k]; m.b.C.hat = 1 + k % 4;
+                m.spawn = 1.0f; m.life = 15.0f;
+                m.b.nextChat = 2.0f + rnd.nextFloat() * 3.0f;
+                m.b.pause = 0.0f;
+                m.b.q.push_back (Step::make (Step::Walk, fromLeft ? W - 60.0f : 60.0f, m.b.C.y, 420.0f, 105.0f));       // first they ride across in formation
+                rings.push_back ({ m.b.C.x, m.b.C.y, 0.0f, 1 });
+                minions.push_back (std::move (m));
+            }
+        }
+
+        // ---------------------------------------------------------------------------- things in your way
+        // something that is in your way: it blocks the mouse over its area until you scrub it off (a few clicks, or drag over it), or it goes away by itself
+        enum BlockKind { bGoo = 0, bTape, bSnow, bPaint, bFlood, bBlack };
+        struct Block { int kind = 0; juce::Rectangle<int> r; float age = 0, life = 8; int hits = 0, need = 4; int param = -1; juce::String text; };
+        // MAW's little slimes: they crawl to a knob, sit on it and turn it; a click squashes one
+        struct Blob  { float x = 0, y = 0, z = 0, tx = 0, ty = 0, age = 0, sit = 0, from = 0, to = 0; int param = -1; int state = 0; juce::Rectangle<int> box; };
+        Block& addBlock (int kind, juce::Rectangle<int> r, float life, int need, const juce::String& text = {}, int param = -1)
+        {
+            if (blocks.size() > 24) blocks.erase (blocks.begin());
+            Block b;
+            b.kind = kind; b.r = r; b.life = life; b.need = need; b.text = text; b.param = param;
+            blocks.push_back (std::move (b));
+            return blocks.back();
+        }
+
+        int blockAt (juce::Point<int> p) const
+        {
+            for (int i = (int) blocks.size() - 1; i >= 0; --i)
+                if (blocks[(size_t) i].age < blocks[(size_t) i].life && blocks[(size_t) i].r.contains (p)) return i;
+            return -1;
+        }
+
+        void wipe (int i)
+        {
+            auto& b = blocks[(size_t) i];
+            if (b.need >= 999) return;
+            const auto c = b.r.getCentre();
+            const juce::uint32 col = b.kind == bGoo ? 0xffa6ff2e : (b.kind == bTape ? 0xffe6d82a : (b.kind == bSnow ? 0xfff1ece0 : neonOf()));
+            if (++b.hits >= b.need)
+            {
+                b.age = b.life;
+                for (int k = 0; k < 16; ++k) emit ((float) c.x + (rnd.nextFloat() - 0.5f) * (float) b.r.getWidth(), (float) c.y + (rnd.nextFloat() - 0.5f) * (float) b.r.getHeight(),
+                                                   (rnd.nextFloat() - 0.5f) * 240.0f, -40.0f - rnd.nextFloat() * 120.0f, 0.6f, 5.0f, col, 1);
+            }
+            else
+                for (int k = 0; k < 5; ++k) emit ((float) c.x + (rnd.nextFloat() - 0.5f) * (float) b.r.getWidth(), (float) c.y + (rnd.nextFloat() - 0.5f) * (float) b.r.getHeight(),
+                                                  (rnd.nextFloat() - 0.5f) * 120.0f, -20.0f - rnd.nextFloat() * 60.0f, 0.4f, 4.0f, col, 1);
+        }
+
+        float floodLevel (float age, float life) const
+        {
+            const float maxL = 0.42f * (float) getHeight();
+            auto sm = [] (float x) { x = juce::jlimit (0.0f, 1.0f, x); return x * x * (3.0f - 2.0f * x); };
+            return maxL * (sm (age / 1.6f) * (1.0f - sm ((age - (life - 2.5f)) / 2.5f)));
+        }
+
+        void updateBlocks (float dt)
+        {
+            for (auto& b : blocks)
+            {
+                b.age += dt;
+                if (b.kind == bFlood) { const int h = (int) floodLevel (b.age, b.life); b.r = { 0, getHeight() - h, getWidth(), h }; }
+                if (b.kind == bBlack) b.r = getLocalBounds();
+            }
+            blocks.erase (std::remove_if (blocks.begin(), blocks.end(), [] (const Block& b) { return b.age >= b.life; }), blocks.end());
+        }
+
+        // ---- the little slimes
+        int blobAt (juce::Point<int> p) const
+        {
+            for (int i = (int) blobs.size() - 1; i >= 0; --i)
+                if (juce::Rectangle<int> ((int) blobs[(size_t) i].x - 16, (int) (blobs[(size_t) i].y - blobs[(size_t) i].z) - 26, 32, 30).contains (p)) return i;
+            return -1;
+        }
+
+        void popBlob (int i, bool byUser)
+        {
+            auto b = blobs[(size_t) i];
+            if (b.state == 1)
+            {
+                if (gesture) gesture (b.param, false);
+                inUse.erase (b.param);
+            }
+            blobs.erase (blobs.begin() + i);
+            splats.push_back ({ b.x, b.y, 0.0f, (unsigned) rnd.nextInt (100000) });
+            for (int k = 0; k < 10; ++k) emit (b.x, b.y - 8.0f, (rnd.nextFloat() - 0.5f) * 200.0f, -30.0f - rnd.nextFloat() * 140.0f, 0.6f, 5.0f, 0xffa6ff2e, 1);
+            if (byUser) say2 ("SPLORT!", 0.6f);
+        }
+
+        void clearBlobs()
+        {
+            while (! blobs.empty()) popBlob ((int) blobs.size() - 1, false);
+        }
+
+        void updateBlobs (float dt)
+        {
+            for (int i = (int) blobs.size() - 1; i >= 0; --i)
+            {
+                auto& b = blobs[(size_t) i];
+                b.age += dt;
+                if (b.state == 0)
+                {
+                    const float dx = b.tx - b.x, dy = b.ty - b.y, d = std::hypot (dx, dy);
+                    if (d < 5.0f)
+                    {
+                        if (inUse.count (b.param) != 0 || ! mayTouch (b.param, getReal)) { popBlob (i, false); continue; }
+                        b.state = 1; b.sit = 0.0f; b.z = 0.0f;
+                        b.from = getNorm (b.param);
+                        const float lo = b.param == AE_S ? 0.35f : 0.04f, hi = 0.96f;
+                        b.to = b.from < 0.5f ? hi - rnd.nextFloat() * 0.15f : lo + rnd.nextFloat() * 0.15f;
+                        inUse.insert (b.param);
+                        if (touched.find (b.param) == touched.end()) touched[b.param] = { b.from, b.from };
+                        if (gesture) gesture (b.param, true);
+                    }
+                    else
+                    {
+                        const float st = juce::jmin (d, 95.0f * dt);
+                        b.x += dx / d * st; b.y += dy / d * st;
+                        b.z = std::abs (std::sin (b.age * 9.0f)) * 8.0f;
+                    }
+                }
+                else
+                {
+                    b.sit += dt;
+                    b.z = std::abs (std::sin (b.sit * 7.0f)) * 2.0f;
+                    const float k = juce::jmin (1.0f, b.sit / 6.5f), v = b.from + (b.to - b.from) * k * k * (3.0f - 2.0f * k);
+                    setNorm (b.param, v);
+                    touched[b.param].last = v;
+                    if (b.sit >= 8.5f) popBlob (i, false);
+                }
+            }
+        }
+
         // ---------------------------------------------------------------------------- the lasting things
         // things that stay on the screen for a while: tags, stamps, tire marks, goo, a test of patience
         enum DecoKind { dTag = 0, dStamp, dTire, dCover, dReticle, dLaser, dRoll, dSnow, dBox, dSlime, dGhost, dRadio, dButt, dRamp };
@@ -468,6 +648,8 @@ namespace Assistant
         {
             for (auto& d : decos) if (d.kind == dButt) inUse.erase (d.param);
             decos.clear();
+            blocks.clear();
+            clearBlobs();
         }
 
         // one instant change of a parameter, as one gesture
@@ -520,8 +702,6 @@ namespace Assistant
                     const auto tip = cigaretteTip();
                     emit (tip.x, tip.y, (rnd.nextFloat() - 0.4f) * 8.0f * (float) C.face, -16.0f - rnd.nextFloat() * 10.0f, 1.8f, 4.0f, 0xffd8d8e0, 0);
                 }
-                if (wasWalking && ((int) (time * 30.0f)) % 3 == 0)
-                    emit (C.x - (float) C.face * 26.0f * C.size, C.y - 5.0f, -(float) C.face * (20.0f + rnd.nextFloat() * 20.0f), -6.0f - rnd.nextFloat() * 8.0f, 0.7f, 5.0f, 0xff8c8c96, 0);
             }
             for (auto& p : parts)
             {
@@ -531,6 +711,8 @@ namespace Assistant
             parts.erase (std::remove_if (parts.begin(), parts.end(), [] (const Part& p) { return p.age >= p.life; }), parts.end());
 
             updateDecos (dt);
+            updateBlocks (dt);
+            updateBlobs (dt);
             if (unplugT > 0.0f) { unplugT -= dt; if (unplugT <= 0.0f) ghost.clear(); }
             if (theme == 2 && C.out && ! C.hidden && mode == Out && wasWalking)               // MAW leaves slime behind him
             {
@@ -546,7 +728,16 @@ namespace Assistant
                 gx.age += dt; gx.vy += 900.0f * dt; gx.x += gx.vx * dt; gx.y += gx.vy * dt;
             }
             for (auto it = goos.begin(); it != goos.end();)
-                if (it->age >= it->life) { splats.push_back ({ it->tx, it->ty, 0.0f, (unsigned) rnd.nextInt (100000) }); it = goos.erase (it); }
+                if (it->age >= it->life)
+                {
+                    splats.push_back ({ it->tx, it->ty, 0.0f, (unsigned) rnd.nextInt (100000) });
+                    if (it->block)                                                    // it landed on a knob: stuck, and turned
+                    {
+                        addBlock (bGoo, it->box.expanded (6), 10.0f, 4, {}, it->param);
+                        if (it->param >= 0 && inUse.count (it->param) == 0 && mayTouch (it->param, getReal)) setInstant (it->param, farValue (it->param));
+                    }
+                    it = goos.erase (it);
+                }
                 else ++it;
             for (auto& sp : splats) sp.age += dt;
             splats.erase (std::remove_if (splats.begin(), splats.end(), [] (const Splat& sp) { return sp.age > 8.0f; }), splats.end());
@@ -573,6 +764,7 @@ namespace Assistant
             if (held && stageRect.contains (grabbed)) drawDropZone (g);
             drawSplats (g);
             drawDecos (g, false);
+            drawBlocks (g);
             drawLogoFx (g);
             drawLinks (g);
             helperDrawing = true;
@@ -589,6 +781,7 @@ namespace Assistant
                 drawChar (g);
                 drawBubble (g);
             }
+            drawBlobs (g);
             drawParts (g);
             drawGoos (g);
             drawRings (g);
@@ -604,11 +797,13 @@ namespace Assistant
         {
             enum T { Wait, GlassFade, TakeOver, Punch, Break, Hop, Walk, Turn, PressParam, PressTab, Dance, SetMode, Heal, Restore, GiveBack, Say, Land, DropIn,
                      Teleport, Vomit, Summon, Merge, Connected, Unmerge,
-                     Graffiti, Mosh, Surf, ChannelSurf, VHold, TestCard, Eat, Burp, Mime, Baguette, Zap, Scan, Stamp, Comms, Donut, Stunt, Flick };
+                     Graffiti, Mosh, Surf, ChannelSurf, VHold, TestCard, Eat, Burp, Mime, Baguette, Zap, Scan, Stamp, Comms, Donut, Stunt, Flick,
+                     Flood, GooBomb, Swarm, Jam, TvOff, Heist, Photobomb, Lockdown, Confiscate, Dive, Gang, DriveBy };
             T type = Wait;
             float a = 0, b = 0, c = 0, d = 0;
             int i = 0, face = 1;
             juce::Point<int> aim;
+            juce::Rectangle<int> rect;
             juce::String text;
             float t = 0, from = 0, fx = 0, fy = 0;
             bool started = false, fired = false;
@@ -626,6 +821,7 @@ namespace Assistant
             int prop = 0;                                   // in hand: 1 baguette, 2 a broken one, 3 a lighter, 5 a remote, 6 a stamp
             float propA = 0.0f;
             bool card = false, nocig = false;               // STATIC as a test card; LUNA without her cigarette
+            juce::uint32 tint = 0; int hat = 0;             // the biker gang: another colour, another hat
         };
 
         // one character's own state: the main one lives in the members of the layer, helpers (SKRIM's) are swapped in and out of them
@@ -641,7 +837,7 @@ namespace Assistant
         };
         struct Minion { Body b; float spawn = 0.0f, life = 24.0f, vanish = 0.0f; };
         struct Part  { float x, y, vx, vy, age, life, size; juce::uint32 col; int kind; };      // smoke (0), sparks (1), dust (2)
-        struct Goo   { float x, y, vx, vy, age, life, tx, ty; };
+        struct Goo   { float x, y, vx, vy, age, life, tx, ty; int param = -1; juce::Rectangle<int> box; bool block = false; };
         struct Splat { float x, y, age; unsigned seed; };
         struct Ring  { float x, y, age; int kind; };                                              // a teleport flash (0), a portal (1)
         struct Link  { int param = -1; bool toggle = false; float base = 0, off = 0, amp = 0, f = 0, ph = 0, flipAt = -1; bool flipped = false; juce::Point<int> aim;
@@ -741,14 +937,14 @@ namespace Assistant
                   "SMOOTH.|WHATEVER.|NOT COOL.",
                   "SEE YA.|BACK TO THE GARAGE.",
                   "*PUFF*|VROOM VROOM.|NICE NIGHT.|LIVE FAST.|*SIGH*",
-                  "", "", "", "", "LATER." } };
+                  "RIDE OR DIE!|GANG'S HERE.|WE RIDE!", "", "", "", "LATER." } };
             const int th = juce::jlimit (0, 5, theme);
             if (th == 2 && (kind == kTwist || kind == kPress || kind == kTab || kind == kIdle)) return gibberish();
             const auto sa = juce::StringArray::fromTokens (juce::String (L[th][juce::jlimit (0, (int) kLines - 1, kind)]), "|", "");
             return sa.isEmpty() ? juce::String() : sa[rnd.nextInt (sa.size())];
         }
         int floorY() const { return stageRect.getBottom() - 8; }
-        bool shownAnything() const { return ! decos.empty() || ! ghost.empty() || ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
+        bool shownAnything() const { return ! blocks.empty() || ! blobs.empty() || ! decos.empty() || ! ghost.empty() || ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
 
         // ---------------------------------------------------------------------------- what to do next
         // get to a place the way this character does it
@@ -779,6 +975,45 @@ namespace Assistant
         {
             if (rnd.nextFloat() > chance) return;
             push (say (line (kind), kind == kTwist && theme == 4 ? 1.8f : 1.3f));
+        }
+
+        // walk up to a knob and set it to a value
+        void twistTo (const Target& t, float to, bool careful)
+        {
+            const bool left = t.aim.x > 90;
+            const float sx = (float) (left ? t.aim.x - 40 : t.aim.x + 40), sy = (float) juce::jmax (80, t.aim.y + 24);
+            go (sx, sy);
+            auto s = Step::make (Step::Turn, to, 0.0f, 0.0f, careful ? 0.0f : 1.0f);
+            s.i = t.param; s.aim = t.aim; s.face = left ? 1 : -1;
+            push (s);
+            lastParam = t.param;
+        }
+
+        // the controls around a target, as one area (to cover it)
+        juce::Rectangle<int> groupRect (const Target& t)
+        {
+            auto r = t.b;
+            if (findTargets)
+                for (const auto& o : findTargets())
+                    if (o.param >= 0 && std::hypot ((float) (o.aim.x - t.aim.x), (float) (o.aim.y - t.aim.y)) < 120.0f) r = r.getUnion (o.b);
+            r = r.expanded (8);
+            if (r.getWidth() > 380 || r.getHeight() > 240)
+                r = juce::Rectangle<int> (juce::jmin (380, r.getWidth()), juce::jmin (240, r.getHeight())).withCentre (t.aim);
+            return r;
+        }
+
+        // a few random knobs of the page that is showing, changed at once
+        void shuffleSome (int n)
+        {
+            if (! findTargets) return;
+            auto all = findTargets();
+            for (int k = 0; k < n && ! all.empty(); ++k)
+            {
+                const int ix = rnd.nextInt ((int) all.size());
+                const auto t = all[(size_t) ix];
+                all.erase (all.begin() + ix);
+                if (t.param >= 0 && t.kind == kKnob && inUse.count (t.param) == 0 && mayTouch (t.param, getReal)) setInstant (t.param, farValue (t.param));
+            }
         }
 
         // yank a knob somewhere else; far = all the way to the other end (AGENT never yanks: he sets it carefully)
@@ -854,7 +1089,7 @@ namespace Assistant
                 (t.kind == kToggle ? toggles : knobs).push_back (t);
             }
             const float r = rnd.nextFloat(), sp = rnd.nextFloat();
-            push (Step::make (Step::Wait, theme == 4 ? 0.5f + rnd.nextFloat() * 0.9f : 0.1f + rnd.nextFloat() * 0.7f));
+            push (Step::make (Step::Wait, theme == 4 ? 0.3f + rnd.nextFloat() * 0.6f : 0.05f + rnd.nextFloat() * 0.35f));
 
             (void) sp;
             if (special (knobs, toggles)) return;                                         // each character's own moves
@@ -947,7 +1182,7 @@ namespace Assistant
             const auto p = besideOf (t, face);
             go (p.x, p.y);
             auto st = Step::make (Step::Eat);
-            st.i = t.param; st.aim = t.aim; st.face = face;
+            st.i = t.param; st.aim = t.aim; st.face = face; st.rect = t.b;
             push (st);
             lastParam = t.param;
         }
@@ -995,7 +1230,7 @@ namespace Assistant
         void planScan (std::vector<Target>& knobs)
         {
             scanTargets.clear();
-            const int n = juce::jmin ((int) knobs.size(), 3);
+            const int n = juce::jmin ((int) knobs.size(), 6);
             for (int k = 0; k < n; ++k)
             {
                 const int ix = rnd.nextInt ((int) knobs.size());
@@ -1004,7 +1239,7 @@ namespace Assistant
             }
             std::sort (scanTargets.begin(), scanTargets.end(), [] (const Target& a, const Target& b) { return a.b.getY() < b.b.getY(); });
             push (Step::make (Step::Scan));
-            for (const auto& t : scanTargets) twist (t, false);
+            for (const auto& t : scanTargets) twistTo (t, std::round (juce::jlimit (0.05f, 0.95f, farValue (t.param)) * 20.0f) / 20.0f, true);       // precise, and wrecked
             push (say ("TARGETS ADJUSTED.", 1.6f));
         }
 
@@ -1028,13 +1263,16 @@ namespace Assistant
             lastParam = t.param;
         }
 
-        void planStunt (const Target& t)
+        void planStunt (const Target& t, std::vector<Target> toggles)
         {
             const float W = (float) getWidth();
             const float sx = juce::jlimit (40.0f, W - 40.0f, (float) t.aim.x + (t.aim.x > (int) (W * 0.5f) ? -1.0f : 1.0f) * (190.0f + rnd.nextFloat() * 60.0f));
             go (sx, (float) t.aim.y + 30.0f + rnd.nextFloat() * 20.0f);
             push (Step::make (Step::Stunt, (float) t.aim.x, (float) (t.aim.y + 38)));
-            stomp (t);
+            stomp (t);                                                                  // and then she stomps a few more around it
+            std::sort (toggles.begin(), toggles.end(), [&] (const Target& a, const Target& b) { return a.aim.getDistanceFrom (t.aim) < b.aim.getDistanceFrom (t.aim); });
+            int more = 0;
+            for (const auto& o : toggles) if (o.param != t.param && more++ < 3) stomp (o);
         }
 
         void planFlick (const Target& t)
@@ -1048,51 +1286,193 @@ namespace Assistant
             lastParam = t.param;
         }
 
+        void planRiot (std::vector<Target> pool)
+        {
+            if (pool.size() < 3) return;
+            std::sort (pool.begin(), pool.end(), [] (const Target& a, const Target& b) { return a.aim.x < b.aim.x; });
+            const size_t bodies = 1 + minions.size();
+            const size_t per = juce::jmin ((size_t) 5, pool.size() / bodies);
+            if (per == 0) return;
+            push (say ("RIOT!!", 1.2f));
+            for (size_t b = 0; b < bodies; ++b)                                        // each of them gets a part of the window to wreck
+            {
+                if (b > 0) { swapBody (minions[b - 1].b); queue.clear(); pause = 0.0f; }
+                for (size_t k = 0; k < per; ++k) twist (pool[b * per + k], true);
+                if (b > 0) swapBody (minions[b - 1].b);
+            }
+        }
+
+        void planDive (std::vector<Target> toggles, const Target& anchor)
+        {
+            std::sort (toggles.begin(), toggles.end(), [&] (const Target& a, const Target& b)
+                       { return a.aim.getDistanceFrom (anchor.aim) < b.aim.getDistanceFrom (anchor.aim); });
+            if (toggles.size() > 5) toggles.resize (5);
+            go ((float) toggles[0].aim.x, 80.0f);
+            push (Step::make (Step::Dive, (float) toggles[0].aim.x, (float) (toggles[0].aim.y + 38)));
+            for (const auto& t : toggles) stomp (t);
+        }
+
+        void planSprayLock (const Target& t)
+        {
+            const auto r = groupRect (t);
+            go ((float) r.getCentreX(), juce::jmin ((float) getHeight() - 10.0f, (float) r.getBottom() + 30.0f));
+            auto st = Step::make (Step::Graffiti);
+            st.rect = r;
+            push (st);
+        }
+
+        void planGooBombs (std::vector<Target> knobs)
+        {
+            const int n = juce::jmin ((int) knobs.size(), 6);
+            if (n == 0) return;
+            for (int k = 0; k < n; ++k)
+            {
+                const int ix = rnd.nextInt ((int) knobs.size());
+                const auto t = knobs[(size_t) ix];
+                knobs.erase (knobs.begin() + ix);
+                auto st = Step::make (Step::GooBomb);
+                st.i = t.param; st.aim = t.aim; st.rect = t.b;
+                push (st);
+                lastParam = t.param;
+            }
+        }
+
+        void planSwarm (std::vector<Target> knobs)
+        {
+            swarmTargets.clear();
+            const int n = juce::jmin ((int) knobs.size(), 4);
+            for (int k = 0; k < n; ++k)
+            {
+                const int ix = rnd.nextInt ((int) knobs.size());
+                swarmTargets.push_back (knobs[(size_t) ix]);
+                knobs.erase (knobs.begin() + ix);
+            }
+            push (Step::make (Step::Swarm));
+        }
+
+        void planHeist (const Target& t)
+        {
+            int face = 1;
+            const auto p = besideOf (t, face);
+            push (Step::make (Step::Teleport, p.x, p.y));
+            auto st = Step::make (Step::Heist);
+            st.i = t.param; st.aim = t.aim; st.rect = t.b; st.face = face;
+            push (st);
+            lastParam = t.param;
+            push (Step::make (Step::Teleport, 80.0f + rnd.nextFloat() * (float) (getWidth() - 160), 240.0f + rnd.nextFloat() * (float) (getHeight() - 300)));
+        }
+
+        void planLockdown (const Target& t)
+        {
+            const auto r = groupRect (t);
+            go ((float) r.getCentreX(), juce::jmin ((float) getHeight() - 10.0f, (float) r.getBottom() + 34.0f));
+            auto st = Step::make (Step::Lockdown);
+            st.rect = r;
+            push (st);
+        }
+
+        void planAudit (std::vector<Target> toggles)
+        {
+            std::stable_sort (toggles.begin(), toggles.end(), [this] (const Target& a, const Target& b) { return getNorm (a.param) > getNorm (b.param); });      // switches that are on first
+            if (toggles.size() > 5) toggles.resize (5);
+            push (say ("AUDIT IN PROGRESS.", 1.6f));
+            for (const auto& t : toggles) planStamp (t);
+        }
+
+        void confiscateAt (juce::Point<int> p)
+        {
+            if (! findTargets) return;
+            Target best;
+            float bd = 1.0e9f;
+            for (const auto& t : findTargets())
+            {
+                if (t.param < 0 || inUse.count (t.param) != 0 || ! mayTouch (t.param, getReal)) continue;
+                const float d = t.b.contains (p) ? 0.0f : (float) t.aim.getDistanceFrom (p);
+                if (d < bd) { bd = d; best = t; }
+            }
+            if (best.param < 0 || bd > 90.0f) return;
+            queue.clear();
+            push (say ("CONFISCATED.", 1.2f));
+            go ((float) best.aim.x, (float) (best.aim.y + 40));
+            auto st = Step::make (Step::Lockdown, 0.0f, 0.0f, 3.0f, 8.0f);
+            st.rect = best.b.expanded (4); st.text = "CONFISCATED";
+            push (st);
+            pause = 0.3f;
+        }
+
+        void planDriveBy (const Target& t)
+        {
+            const float W = (float) getWidth();
+            const bool fromLeft = t.aim.x > (int) (W * 0.5f);
+            const float y = (float) t.aim.y + 28.0f;
+            go (fromLeft ? 30.0f : W - 30.0f, y);
+            push (Step::make (Step::DriveBy, fromLeft ? W - 20.0f : 20.0f, y));
+        }
+
         // each character's own moves: true if one was planned
         bool special (std::vector<Target>& knobs, std::vector<Target>& toggles)
         {
-            const float r = rnd.nextFloat();
+            struct Opt { float w; bool big; std::function<void()> act; };
+            std::vector<Opt> opts;
+            auto add = [&] (float w, bool big, std::function<void()> f) { if (! big || time - lastBig > 5.0f) opts.push_back ({ w, big, std::move (f) }); };
             auto pick = [this] (std::vector<Target>& v) { return v[(size_t) rnd.nextInt ((int) v.size())]; };
+
             switch (theme)
             {
                 case 0:                                                                   // SKRIM
                 {
-                    if (helper) return r < 0.1f && planGraffiti();
+                    if (helper) { add (1.0f, false, [this] { planGraffiti(); }); break; }
                     bool crew = minions.size() == 2;
-                    for (auto& m : minions) crew = crew && m.spawn >= 1.0f && m.vanish <= 0.0f && m.life > 7.0f;
-                    if (minions.empty() && r < 0.11f) { push (Step::make (Step::Summon)); return true; }
-                    if (crew && r < 0.13f) { push (Step::make (Step::Mosh, 4.5f)); return true; }
-                    if (crew && r < 0.25f && ! toggles.empty()) { planSurf (pick (toggles)); return true; }
-                    if (r > 0.80f) return planGraffiti();
-                    return false;
+                    for (auto& m : minions) crew = crew && m.spawn >= 1.0f && m.vanish <= 0.0f && m.life > 9.0f;
+                    if (minions.empty()) add (3.0f, true, [this] { push (Step::make (Step::Summon)); });
+                    if (crew && knobs.size() >= 6) add (3.0f, true, [&] { planRiot (knobs); });
+                    if (toggles.size() >= 3) add (2.5f, true, [&] { planDive (toggles, pick (toggles)); });
+                    if (! knobs.empty()) add (2.5f, false, [&] { planSprayLock (pick (knobs)); });
+                    break;
                 }
                 case 1:                                                                   // STATIC
-                    if (logoBounds && r < 0.09f && time - lastConnect > 25.0f) { planConnect(); return true; }
-                    if (r > 0.09f && r < 0.17f && ! tabRects.empty()) { auto st = Step::make (Step::ChannelSurf); st.i = rnd.nextInt ((int) tabRects.size()); push (st); return true; }
-                    if (r > 0.17f && r < 0.24f) { push (Step::make (Step::VHold, 2.4f)); return true; }
-                    if (r > 0.24f && r < 0.31f) { push (Step::make (Step::TestCard)); return true; }
-                    return false;
+                    if (logoBounds && time - lastConnect > 20.0f) add (3.0f, true, [this] { planConnect(); });
+                    if (! tabRects.empty()) add (2.0f, true, [this] { push (Step::make (Step::ChannelSurf, 5.0f)); });
+                    add (2.0f, false, [this] { push (Step::make (Step::Jam)); });
+                    add (1.5f, true, [this] { push (Step::make (Step::TvOff)); });
+                    add (1.2f, false, [this] { push (Step::make (Step::VHold, 2.4f)); });
+                    add (1.2f, false, [this] { push (Step::make (Step::TestCard)); });
+                    break;
                 case 2:                                                                   // MAW
-                    if (r < 0.14f && ! knobs.empty()) { planEat (pick (knobs)); return true; }
-                    if (r > 0.14f && r < 0.24f) { push (Step::make (Step::Burp)); return true; }
-                    return false;
+                    add (2.0f, true, [this] { push (Step::make (Step::Flood)); });
+                    if (knobs.size() >= 3) { add (3.0f, false, [&] { planGooBombs (knobs); }); add (2.5f, false, [&] { planSwarm (knobs); }); }
+                    if (! knobs.empty()) add (2.5f, false, [&] { planEat (pick (knobs)); });
+                    break;
                 case 3:                                                                   // RAZOR
-                    if (r < 0.07f) { planMime(); return true; }
-                    if (r > 0.07f && r < 0.19f && ! knobs.empty()) { planBaguette (pick (knobs)); return true; }
-                    if (r > 0.19f && r < 0.29f) { planBarrage (knobs, toggles); return true; }
-                    return false;
+                    if (! knobs.empty()) add (3.0f, false, [&] { planHeist (pick (knobs)); });
+                    add (2.5f, false, [this] { push (Step::make (Step::Photobomb)); });
+                    add (3.0f, false, [&] { planBarrage (knobs, toggles); });
+                    break;
                 case 4:                                                                   // AGENT
-                    if (r < 0.12f && ! knobs.empty()) { planScan (knobs); return true; }
-                    if (r > 0.12f && r < 0.24f && ! toggles.empty()) { planStamp (pick (toggles)); return true; }
-                    if (r > 0.24f && r < 0.34f) { push (Step::make (Step::Comms)); return true; }
-                    return false;
+                    if (! knobs.empty()) add (3.0f, true, [&] { planLockdown (pick (knobs)); });
+                    if (toggles.size() >= 3) add (3.0f, false, [&] { planAudit (toggles); });
+                    if (confiscateT <= 0.0f) add (2.0f, false, [this] { push (Step::make (Step::Confiscate)); });
+                    if (knobs.size() >= 3) add (3.0f, false, [&] { planScan (knobs); });
+                    break;
                 case 5:                                                                   // LUNA
-                    if (r < 0.12f && ! knobs.empty()) { planDonut (pick (knobs)); return true; }
-                    if (r > 0.12f && r < 0.23f && ! toggles.empty()) { planStunt (pick (toggles)); return true; }
-                    if (r > 0.23f && r < 0.35f && ! toggles.empty()) { planFlick (pick (toggles)); return true; }
-                    return false;
-                default: return false;
+                    if (minions.empty()) add (2.5f, true, [this] { push (Step::make (Step::Gang)); });
+                    if (! knobs.empty() || ! toggles.empty()) add (3.0f, false, [&] { planDriveBy (! toggles.empty() && (knobs.empty() || rnd.nextBool()) ? pick (toggles) : pick (knobs)); });
+                    if (! knobs.empty()) add (2.5f, false, [&] { planDonut (pick (knobs)); });
+                    if (! toggles.empty()) add (2.0f, false, [&] { planStunt (pick (toggles), toggles); });
+                    break;
+                default: break;
             }
+            if (opts.empty() || rnd.nextFloat() > (helper ? 0.12f : 0.68f)) return false;
+            float total = 0.0f;
+            for (const auto& o : opts) total += o.w;
+            float r = rnd.nextFloat() * total;
+            for (auto& o : opts)
+            {
+                r -= o.w;
+                if (r <= 0.0f) { if (o.big) lastBig = time; o.act(); return true; }
+            }
+            opts.back().act();
+            return true;
         }
 
         // STATIC: to the logo, into it, and then everything on the page moves at once
@@ -1102,7 +1482,7 @@ namespace Assistant
             const auto lb = logoBounds();
             go ((float) lb.getCentreX(), (float) lb.getBottom() + 44.0f);
             push (Step::make (Step::Merge));
-            push (Step::make (Step::Connected, 12.0f + rnd.nextFloat() * 3.0f));
+            push (Step::make (Step::Connected, 15.0f + rnd.nextFloat() * 4.0f));
             push (Step::make (Step::Unmerge));
             push (Step::make (Step::Hop, (float) lb.getCentreX() + 60.0f + rnd.nextFloat() * 160.0f, (float) lb.getBottom() + 130.0f + rnd.nextFloat() * 120.0f, 0.5f, 26.0f));
             push (say (line (kBye), 1.4f));
@@ -1470,8 +1850,15 @@ namespace Assistant
                 case Step::Connected:
                 {
                     logoTarget = 1.0f;
-                    if (! s.started) { s.started = true; startLinks(); }
-                    runLinks (s.t, s.a);
+                    if (! s.started) { s.started = true; startLinks(); s.d = 0.0f; }
+                    if (s.c < 0.5f && s.t > 6.0f && clickTab && ! tabRects.empty())              // he flips the page under you ...
+                    {
+                        s.c = 1.0f; s.fx = s.t;
+                        ignorePage = true; clickTab (rnd.nextInt ((int) tabRects.size())); ignorePage = false;
+                        addDeco (dSnow, 0.0f, 0.0f, 0.6f);
+                    }
+                    if (s.c > 0.5f && s.c < 1.5f && s.t > s.fx + 0.3f) { s.c = 2.0f; endLinks(); startLinks(); s.d = s.t; }       // ... and takes over that one too
+                    runLinks (s.t - s.d, s.a - s.d);
                     if (s.t >= s.a) { endLinks(); return true; }
                     return false;
                 }
@@ -1504,13 +1891,23 @@ namespace Assistant
                         s.started = true;
                         const juce::String w (words[rnd.nextInt (8)]);
                         const float tw = (float) Monsters::Font::width (w, 3);
-                        auto& d = addDeco (dTag, juce::jlimit (tw * 0.5f + 20.0f, (float) getWidth() - tw * 0.5f - 20.0f, C.x), juce::jmax (110.0f, C.y - 120.0f * C.size), 11.0f, w, neonOf());
-                        d.b = spray;
+                        if (! s.rect.isEmpty())                                                 // he paints over a whole group of controls
+                        {
+                            addBlock (bPaint, s.rect, 9.0f, 5, w);
+                            s.fired = true;
+                        }
+                        else
+                        {
+                            auto& d = addDeco (dTag, juce::jlimit (tw * 0.5f + 20.0f, (float) getWidth() - tw * 0.5f - 20.0f, C.x), juce::jmax (110.0f, C.y - 120.0f * C.size), 11.0f, w, neonOf());
+                            d.b = spray;
+                        }
                         say2 ("PSSSHHT", 1.4f);
                     }
                     const float k = std::sin (s.t * 31.0f);
                     C.rot = k * 0.06f; C.z = std::abs (std::sin (s.t * 9.0f)) * 3.0f; C.ph += dt * 14.0f; C.walking = true;
-                    if (auto* d = findDeco (dTag, -1))
+                    if (s.fired && s.t < spray && ((int) (s.t * 30.0f)) % 2 == 0)
+                        emit ((float) s.rect.getX() + rnd.nextFloat() * (float) s.rect.getWidth(), (float) s.rect.getY() + rnd.nextFloat() * (float) s.rect.getHeight(), (rnd.nextFloat() - 0.5f) * 30.0f, 10.0f + rnd.nextFloat() * 20.0f, 0.4f, 4.0f, neonOf(), 2);
+                    else if (auto* d = findDeco (dTag, -1))
                     {
                         const float w = (float) Monsters::Font::width (d->text, 3), prog = juce::jmin (1.0f, s.t / spray);
                         if (s.t < spray && ((int) (s.t * 30.0f)) % 2 == 0)
@@ -1617,22 +2014,26 @@ namespace Assistant
                 }
 
                 // ---------------------------------------------------------------- STATIC
-                case Step::ChannelSurf:
+                case Step::ChannelSurf:                                                    // a flood of channels: snow, another page, values shuffled, again
                 {
-                    if (! s.started) { s.started = true; C.prop = 5; C.propA = 0.0f; say2 ("FLIPPING.", 1.0f); }
-                    if (s.t > 0.5f && ! s.fired)
+                    constexpr float period = 0.95f;
+                    const int n = (int) s.a;
+                    if (! s.started) { s.started = true; C.prop = 5; C.propA = 0.0f; say2 ("CHANNEL FLOOD!", 1.2f); }
+                    if (s.t > 0.4f && (int) s.c < n && (int) ((s.t - 0.4f) / period) >= (int) s.c)       // the next flip is due
                     {
-                        s.fired = true;
+                        s.c += 1.0f; s.fx = s.t; s.fy = 1.0f;
                         addDeco (dSnow, 0.0f, 0.0f, 0.8f);
-                        say2 ("CHANNEL " + juce::String (2 + rnd.nextInt (90)) + "!", 1.2f);
+                        say2 ("CHANNEL " + juce::String (2 + rnd.nextInt (90)) + "!", 0.9f);
+                        C.sq = 0.1f;
                     }
-                    if (s.t > 0.75f && s.c < 0.5f)
+                    if (s.fy > 0.5f && s.t > s.fx + 0.25f)
                     {
-                        s.c = 1.0f;
-                        if (clickTab) { ignorePage = true; clickTab (s.i); ignorePage = false; }
+                        s.fy = 0.0f; s.from = s.t; s.b = 1.0f;
+                        if (clickTab && ! tabRects.empty()) { ignorePage = true; clickTab (rnd.nextInt ((int) tabRects.size())); ignorePage = false; }
                     }
-                    C.sq = s.t > 0.45f && s.t < 0.6f ? 0.1f : 0.0f;
-                    if (s.t >= 1.5f) { C.prop = 0; C.sq = 0.0f; return true; }
+                    if (s.b > 0.5f && s.t > s.from + 0.3f) { s.b = 0.0f; shuffleSome (3); }
+                    C.sq *= 0.85f;
+                    if (s.t > 0.4f + (float) n * period + 0.6f) { C.prop = 0; C.sq = 0.0f; return true; }
                     return false;
                 }
 
@@ -1683,8 +2084,7 @@ namespace Assistant
                     if (! s.fired)
                     {
                         s.fired = true;
-                        auto& d = addDeco (dCover, (float) s.aim.x, (float) s.aim.y, 3.7f);
-                        d.param = s.i;
+                        addBlock (bGoo, s.rect.isEmpty() ? juce::Rectangle<int> (40, 40).withCentre (s.aim) : s.rect.expanded (6), 3.7f, 999, {}, s.i);
                         say2 ("NOM NOM NOM", 1.6f);
                         for (int k = 0; k < 6; ++k) emit ((float) s.aim.x, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 120.0f, -20.0f - rnd.nextFloat() * 60.0f, 0.5f, 4.0f, 0xffa6ff2e, 1);
                     }
@@ -1695,6 +2095,8 @@ namespace Assistant
                         const float cur = getNorm (s.i), lo = s.i == AE_S ? 0.35f : 0.04f, hi = 0.96f;
                         setInstant (s.i, cur < 0.5f ? hi - rnd.nextFloat() * 0.2f : lo + rnd.nextFloat() * 0.2f);
                         holdParam = -1; inUse.erase (s.i);
+                        for (auto& b : blocks) if (b.kind == bGoo && b.param == s.i) b.age = b.life;
+                        addBlock (bGoo, s.rect.isEmpty() ? juce::Rectangle<int> (40, 40).withCentre (s.aim) : s.rect.expanded (6), 8.0f, 4, {}, s.i);        // and he leaves it stuck
                         const auto m = mouthPoint();
                         for (int k = 0; k < 8; ++k)
                         {
@@ -1952,6 +2354,229 @@ namespace Assistant
                     return false;
                 }
 
+                // ---------------------------------------------------------------- MAW's new moves
+                case Step::Flood:                                                          // slime rises over the lower half of the window, and he surfs on it
+                {
+                    constexpr float total = 10.5f;
+                    if (! s.started)
+                    {
+                        s.started = true; s.fx = C.x; s.fy = C.y;
+                        addBlock (bFlood, { 0, getHeight(), getWidth(), 0 }, total, 9999, "SLIME");
+                        say2 ("BLEARGH!", 1.6f);
+                    }
+                    const float lvl = floodLevel (s.t, total);
+                    const float tx = juce::jlimit (60.0f, (float) getWidth() - 60.0f, s.fx + std::sin (s.t * 0.9f) * 240.0f);
+                    C.face = tx > C.x ? 1 : -1;
+                    C.x += juce::jlimit (-90.0f * dt, 90.0f * dt, tx - C.x);
+                    C.y = juce::jmin (s.fy, (float) getHeight() - lvl + 24.0f + std::sin (s.t * 3.0f) * 3.0f);
+                    C.ph += dt * 7.0f; C.walking = true; C.rot = std::sin (s.t * 4.0f) * 0.08f;
+                    if (lvl > 20.0f && ((int) (s.t * 30.0f)) % 4 == 0)
+                        emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 6.0f, (rnd.nextFloat() - 0.5f) * 60.0f, -40.0f - rnd.nextFloat() * 50.0f, 0.5f, 5.0f, 0xff8fd43a, 1);
+                    if (s.t >= total) { C.rot = 0.0f; C.y = s.fy; return true; }
+                    return false;
+                }
+
+                case Step::GooBomb:                                                        // one lob of goo at a knob: it gets stuck, and turned
+                {
+                    if (! s.started) { s.started = true; C.face = (float) s.aim.x > C.x ? 1 : -1; }
+                    if (s.t < 0.35f) { C.sq = -0.07f * (s.t / 0.35f); return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true; C.sq = 0.12f;
+                        const auto m = mouthPoint();
+                        const float ex = (float) s.aim.x, ey = (float) s.aim.y, T = juce::jlimit (0.5f, 1.0f, std::hypot (ex - m.x, ey - m.y) / 520.0f);
+                        Goo gx { m.x, m.y, (ex - m.x) / T, (ey - m.y) / T - 450.0f * T, 0.0f, T, ex, ey };
+                        gx.block = true; gx.param = s.i; gx.box = s.rect;
+                        goos.push_back (gx);
+                        if (rnd.nextFloat() < 0.4f) say2 (rnd.nextBool() ? "BLORP!" : "SPLAT!", 0.7f);
+                    }
+                    C.sq *= 0.85f;
+                    if (s.t >= 0.7f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Swarm:                                                          // four slimes crawl out and sit on knobs
+                {
+                    if (! s.started) { s.started = true; say2 ("BLEARGH!", 1.4f); C.face = 1; }
+                    if (s.t < 0.7f) { C.sq = -0.08f * (s.t / 0.7f); return false; }
+                    const int want = (int) juce::jmin ((size_t) 4, swarmTargets.size());
+                    if (s.i < want && s.t > 0.7f + 0.35f * (float) s.i)
+                    {
+                        const auto& t = swarmTargets[(size_t) s.i];
+                        const auto m = mouthPoint();
+                        Blob b;
+                        b.x = m.x; b.y = C.y; b.tx = (float) t.aim.x; b.ty = (float) t.b.getBottom() + 4.0f;
+                        b.param = t.param; b.box = t.b;
+                        blobs.push_back (b);
+                        C.sq = 0.1f;
+                        for (int k = 0; k < 5; ++k) emit (m.x, m.y, (rnd.nextFloat() - 0.5f) * 120.0f, -20.0f - rnd.nextFloat() * 50.0f, 0.4f, 4.0f, 0xffa6ff2e, 1);
+                        ++s.i;
+                    }
+                    C.sq *= 0.9f;
+                    if (s.i >= want && s.t > 0.7f + 0.35f * (float) want + 0.4f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- STATIC's new moves
+                case Step::Jam:                                                            // a patch of snow over what you were just working on
+                {
+                    if (! s.started) { s.started = true; C.prop = 5; say2 ("SIGNAL LOST!", 1.4f); }
+                    if (s.t > 0.6f && ! s.fired)
+                    {
+                        s.fired = true;
+                        auto ms = juce::Desktop::getInstance().getMainMouseSource();
+                        auto mp = getLocalPoint (nullptr, ms.getScreenPosition()).toInt();
+                        if (! getLocalBounds().contains (mp)) mp = { 100 + rnd.nextInt (juce::jmax (1, getWidth() - 200)), 200 + rnd.nextInt (juce::jmax (1, getHeight() - 300)) };
+                        const auto r = juce::Rectangle<int> (250, 170).withCentre (mp).constrainedWithin (getLocalBounds().withTrimmedTop (50));
+                        addBlock (bSnow, r, 8.0f, 5);
+                        addDeco (dSnow, 0.0f, 0.0f, 0.5f);
+                    }
+                    if (s.t >= 1.3f) { C.prop = 0; return true; }
+                    return false;
+                }
+
+                case Step::TvOff:                                                          // the whole screen goes off
+                {
+                    if (! s.started) { s.started = true; addBlock (bBlack, getLocalBounds(), 2.6f, 9999); say2 ("NIGHT NIGHT.", 0.8f); }
+                    C.rot = 0.0f;
+                    if (s.t >= 3.0f) { say2 ("...HELLO?", 1.2f); return true; }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- RAZOR's new moves
+                case Step::Heist:                                                          // he steals a control: taped over, turned, locked
+                {
+                    if (! s.started) { s.started = true; C.face = s.face; }
+                    if (s.t < 0.45f) { C.rot = 0.08f * (float) C.face; return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true; C.rot = 0.0f; C.sq = 0.1f;
+                        addBlock (bTape, s.rect.expanded (4), 10.0f, 4, "STOLEN", s.i);
+                        if (inUse.count (s.i) == 0 && mayTouch (s.i, getReal)) setInstant (s.i, farValue (s.i));
+                        for (int k = 0; k < 8; ++k) emit ((float) s.aim.x, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 200.0f, -30.0f - rnd.nextFloat() * 100.0f, 0.5f, 4.0f, k % 2 ? 0xffe6d82a : neonOf(), 1);
+                        say2 (rnd.nextBool() ? "HON HON HON!" : "C'EST A MOI!", 1.5f);
+                    }
+                    C.sq *= 0.85f;
+                    if (s.t >= 1.4f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Photobomb:                                                      // he keeps popping up on your cursor and poking what is under it
+                {
+                    constexpr float total = 6.5f;
+                    if (! s.started) { s.started = true; s.fy = 0.0f; say2 ("COUCOU!", 1.2f); }
+                    s.fy -= dt;
+                    auto ms = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto mp = getLocalPoint (nullptr, ms.getScreenPosition()).toInt();
+                    const bool inside = getLocalBounds().contains (mp);
+                    if (s.fy <= 0.0f && inside)
+                    {
+                        s.fy = 0.9f;
+                        auto& g = addDeco (dGhost, C.x, C.y, 0.5f); g.a = (float) C.face; g.b = C.size; g.vx = pose ? 1.0f : 0.0f;
+                        rings.push_back ({ C.x, C.y, 0.0f, 0 });
+                        C.x = juce::jlimit (30.0f, (float) getWidth() - 30.0f, (float) mp.x + 34.0f);
+                        C.y = juce::jlimit (80.0f, (float) getHeight() - 2.0f, (float) mp.y + 40.0f);
+                        C.face = -1;
+                        rings.push_back ({ C.x, C.y, 0.0f, 0 });
+                        for (int k = 0; k < 6; ++k) emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 10.0f - rnd.nextFloat() * 40.0f, (rnd.nextFloat() - 0.5f) * 140.0f, -40.0f - rnd.nextFloat() * 80.0f, 0.5f, 4.0f, neonOf(), 1);
+                        if (rnd.nextFloat() < 0.5f) say2 (rnd.nextBool() ? "BOO!" : "ICI!", 0.7f);
+                        if (findTargets)
+                            for (const auto& t : findTargets())
+                                if (t.param >= 0 && inUse.count (t.param) == 0 && mayTouch (t.param, getReal) && t.b.expanded (14).contains (mp))
+                                {
+                                    setInstant (t.param, t.kind == kToggle ? (getNorm (t.param) > 0.5f ? 0.0f : 1.0f) : farValue (t.param));
+                                    break;
+                                }
+                    }
+                    if (! inside && s.t > 1.5f) return true;
+                    return s.t >= total;
+                }
+
+                // ---------------------------------------------------------------- AGENT's new moves
+                case Step::Lockdown:                                                       // tape over a whole area
+                {
+                    if (! s.started) { s.started = true; C.face = 1; say2 (s.text.isEmpty() ? "AREA SEALED." : "EVIDENCE.", 1.4f); }
+                    if (s.t > 0.7f && ! s.fired)
+                    {
+                        s.fired = true; C.sq = 0.1f;
+                        addBlock (bTape, s.rect, s.d > 0.0f ? s.d : 9.0f, s.c > 0.0f ? (int) s.c : 6, s.text.isEmpty() ? juce::String ("RESTRICTED") : s.text);
+                        for (int k = 0; k < 8; ++k) emit ((float) s.rect.getCentreX(), (float) s.rect.getCentreY(), (rnd.nextFloat() - 0.5f) * 200.0f, -30.0f - rnd.nextFloat() * 100.0f, 0.5f, 4.0f, 0xffe6d82a, 1);
+                    }
+                    C.sq *= 0.85f;
+                    if (s.t >= 1.5f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Confiscate:                                                     // for a while, whatever you touch gets taken
+                {
+                    if (! s.started) { s.started = true; confiscateT = 12.0f; say2 ("YOU ARE BEING WATCHED.", 2.0f); }
+                    if (s.t >= 1.6f) return true;
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- SKRIM's new move
+                case Step::Dive:                                                           // from the top of the window onto the switches
+                {
+                    if (! s.started) { s.started = true; s.fx = C.x; s.fy = C.y; C.face = s.a > C.x ? 1 : -1; say2 ("STAGE DIVE!", 1.4f); }
+                    if (s.t < 0.4f) { C.z = 6.0f * std::sin (s.t * 25.0f); C.rot = std::sin (s.t * 30.0f) * 0.1f; return false; }
+                    const float u = juce::jmin (1.0f, (s.t - 0.4f) / 0.65f);
+                    C.x = s.fx + (s.a - s.fx) * u; C.y = s.fy + (s.b - s.fy) * u * u;
+                    C.z = 0.0f; C.rot = -u * 6.2831853f * (float) C.face;
+                    if (u >= 1.0f)
+                    {
+                        C.rot = 0.0f; C.sq = 0.2f;
+                        rings.push_back ({ C.x, C.y, 0.0f, 1 });
+                        for (int k = 0; k < 14; ++k) emit (C.x + (rnd.nextFloat() - 0.5f) * 40.0f, C.y - 4.0f, (rnd.nextFloat() - 0.5f) * 260.0f, -40.0f - rnd.nextFloat() * 160.0f, 0.6f, 4.0f, k % 2 ? neonOf() : 0xfff1ece0, 1);
+                        say2 ("SMASH!", 1.0f);
+                        return true;
+                    }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- LUNA's new moves
+                case Step::Gang:                                                           // she calls her gang
+                {
+                    if (! s.started) { s.started = true; say2 (line (kSummon), 1.6f); }
+                    C.rot = -0.2f * (float) C.face * juce::jmin (1.0f, s.t / 0.3f);                 // a wheelie while she revs
+                    C.ph += dt * 26.0f; C.walking = true;
+                    if (s.t > 0.8f && ! s.fired) { s.fired = true; summonGang(); }
+                    if (s.t >= 1.5f) { C.rot = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::DriveBy:                                                        // straight through everything on one row
+                {
+                    const float dir = s.a > C.x ? 1.0f : -1.0f;
+                    if (! s.started)
+                    {
+                        s.started = true; s.fx = dir;
+                        driveList.clear();
+                        if (findTargets)
+                            for (const auto& t : findTargets())
+                                if (t.param >= 0 && std::abs ((float) t.aim.y - (s.b - 28.0f)) < 50.0f && inUse.count (t.param) == 0 && mayTouch (t.param, getReal)) driveList.push_back (t);
+                        say2 ("OUT OF MY WAY.", 1.4f);
+                    }
+                    C.face = dir > 0.0f ? 1 : -1;
+                    C.x += dir * 560.0f * dt;
+                    C.y += (s.b - C.y) * juce::jmin (1.0f, dt * 8.0f);
+                    C.rot = -0.1f * (float) C.face; C.ph += dt * 28.0f; C.walking = true;
+                    if (((int) (s.t * 60.0f)) % 2 == 0)
+                        emit (C.x - (float) C.face * 26.0f, C.y - 3.0f, -(float) C.face * (60.0f + rnd.nextFloat() * 60.0f), -10.0f - rnd.nextFloat() * 20.0f, 0.7f, 7.0f, 0xffb4a58c, 0);
+                    for (size_t i = 0; i < driveList.size();)
+                    {
+                        const auto t = driveList[i];
+                        if (((float) t.aim.x - C.x) * dir <= 0.0f)
+                        {
+                            setInstant (t.param, t.kind == kToggle ? (getNorm (t.param) > 0.5f ? 0.0f : 1.0f) : farValue (t.param));
+                            for (int k = 0; k < 6; ++k) emit ((float) t.aim.x, (float) t.aim.y, (rnd.nextFloat() - 0.5f) * 200.0f, -30.0f - rnd.nextFloat() * 120.0f, 0.5f, 4.0f, k % 2 ? neonOf() : 0xffb4a58c, 1);
+                            driveList.erase (driveList.begin() + (long) i);
+                        }
+                        else ++i;
+                    }
+                    if ((C.x - s.a) * dir >= 0.0f) { C.rot = 0.0f; C.x = juce::jlimit (16.0f, (float) getWidth() - 16.0f, C.x); return true; }
+                    return false;
+                }
+
                 case Step::SetMode:
                     mode = (Mode) juce::roundToInt (s.a);
                     if (mode == Off) { C.out = false; teeth = 0.0f; }
@@ -2025,14 +2650,14 @@ namespace Assistant
             if (batch) batch (true);
             for (const auto& t : findTargets())
             {
-                if (links.size() >= 44) break;
+                if (links.size() >= 60) break;
                 if (t.param < 0 || inUse.count (t.param) != 0 || ! mayTouch (t.param, getReal)) continue;
                 Link L;
                 L.param = t.param; L.toggle = t.kind == kToggle; L.aim = t.aim; L.box = t.b; L.lastV = getNorm (t.param);
                 L.base = getNorm (t.param);
                 const float lo = t.param == AE_S ? 0.35f : 0.04f, hi = 0.96f;
-                L.off = juce::jlimit (lo - L.base, hi - L.base, (rnd.nextFloat() - 0.5f) * 0.5f);
-                L.amp = 0.08f + rnd.nextFloat() * 0.17f;
+                L.off = juce::jlimit (lo - L.base, hi - L.base, (rnd.nextFloat() - 0.5f) * 0.9f);
+                L.amp = 0.12f + rnd.nextFloat() * 0.28f;
                 L.f = 0.25f + rnd.nextFloat() * 0.9f;
                 L.ph = rnd.nextFloat() * 6.2831853f;
                 L.flipAt = (L.toggle && rnd.nextFloat() < 0.3f) ? 1.5f + rnd.nextFloat() * 8.0f : -1.0f;
@@ -2394,6 +3019,28 @@ namespace Assistant
                 g.reduceClipRegion (juce::Rectangle<int> ((int) x - 60, bandY, 120, 8));
                 g.drawImageTransformed (im, tf.translated ((hash2 ((int) (time * 20.0f), 9) - 0.5f) * 16.0f, 0.0f), false);
                 g.restoreState();
+            }
+
+            if (C.tint != 0)                                                          // another colour: one of the biker gang
+            {
+                g.setColour (juce::Colour (C.tint).withAlpha (0.38f));
+                g.drawImageTransformed (im, tf, true);
+            }
+            if (C.hat != 0)
+            {
+                const float f = (float) C.face, sz = C.size, hx = x + f * 4.0f * sz, top = y - 45.0f * sz;
+                const juce::Colour hc = C.tint != 0 ? juce::Colour (C.tint) : juce::Colour (0xffe62a2a);
+                switch (C.hat)
+                {
+                    case 1: for (int k = -2; k <= 2; ++k) { g.setColour (k % 2 ? hc : juce::Colour (0xfff1ece0)); g.fillRect (hx + (float) k * 4.0f * sz - 2.0f, top - (8.0f - (float) std::abs (k) * 2.0f) * sz, 4.0f * sz, (8.0f - (float) std::abs (k) * 2.0f) * sz + 3.0f); } break;   // a mohawk
+                    case 2: g.setColour (hc); g.fillRect (hx - 9.0f * sz, top + 5.0f * sz, 18.0f * sz, 4.0f * sz); g.fillRect (hx - 12.0f * sz * f - 2.0f, top + 7.0f * sz, 5.0f * sz, 8.0f * sz); break;           // a bandana
+                    case 3: g.setColour (juce::Colour (0xff2a2a30)); g.fillRect (hx - 10.0f * sz, top - 4.0f * sz, 20.0f * sz, 9.0f * sz); g.setColour (hc); g.fillRect (hx - 10.0f * sz, top, 20.0f * sz, 2.0f * sz); break; // a helmet
+                    default: g.setColour (juce::Colour (0xff8a8a92)); g.fillRect (hx - 8.0f * sz, top - 7.0f * sz, 3.0f * sz, 8.0f * sz); g.fillRect (hx + 5.0f * sz, top - 7.0f * sz, 3.0f * sz, 8.0f * sz); break;           // horns
+                }
+            }
+            if (theme == 4 && confiscateT > 0.0f && ((int) (time * 3.0f)) % 2 == 0)  // AGENT: recording
+            {
+                g.setColour (juce::Colour (0xffe62a2a)); g.fillRect (x + 10.0f * C.size, y - 62.0f * C.size, 6.0f, 6.0f);
             }
 
             if (C.prop != 0) drawProp (g, x, y);
@@ -2867,6 +3514,169 @@ namespace Assistant
             }
         }
 
+        // ---------------------------------------------------------------------------- drawing the things in your way
+        void drawBlocks (juce::Graphics& g) const
+        {
+            const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
+            const juce::Colour neon (th.neon), accent (th.accent), ink (0xff0e0d10), paper (0xfff1ece0);
+            const int W = getWidth(), H = getHeight(), tick = (int) (time * 12.0f);
+            for (const auto& b : blocks)
+            {
+                const auto r = b.r;
+                if (r.isEmpty()) continue;
+                const float a = juce::jmin (1.0f, b.age / 0.15f) * juce::jlimit (0.0f, 1.0f, (b.life - b.age) / 0.5f);
+                switch (b.kind)
+                {
+                    case bGoo:
+                    {
+                        const int cs = r.getWidth() * r.getHeight() > 30000 ? 10 : 6;
+                        const juce::Colour dark (0xff1f3a08), lite (0xffa6ff2e), shine (0xfff0ffc0);
+                        for (int y = r.getY(); y < r.getBottom(); y += cs)
+                            for (int x = r.getX(); x < r.getRight(); x += cs)
+                            {
+                                const bool edge = x - r.getX() < cs || r.getRight() - x <= cs || y - r.getY() < cs || r.getBottom() - y <= cs;
+                                if (edge && hash2 (x / cs, y / cs) < 0.35f) continue;
+                                g.setColour (dark.withAlpha (a)); g.fillRect (x, y, cs, cs);
+                                g.setColour ((hash2 (x / cs + 50, y / cs) < 0.08f ? shine : lite).withAlpha (a)); g.fillRect (x + 1, y + 1, cs - 2, cs - 2);
+                            }
+                        for (int k = 0; k < 4; ++k)                                       // drips
+                        {
+                            const int x = r.getX() + (int) ((float) r.getWidth() * ((float) k + 0.5f) / 4.0f) / 2 * 2;
+                            const int len = 6 + (int) (10.0f * hash2 (k, 9)) + (int) (6.0f * std::sin (b.age * 3.0f + (float) k));
+                            g.setColour (dark.withAlpha (a)); g.fillRect (x - 1, r.getBottom() - 2, 8, len + 2);
+                            g.setColour (lite.withAlpha (a)); g.fillRect (x, r.getBottom() - 2, 6, len);
+                        }
+                        break;
+                    }
+                    case bTape:
+                    {
+                        const juce::Colour yel (0xffe6d82a);
+                        g.setColour (ink.withAlpha (0.55f * a)); g.fillRect (r);
+                        auto stripe = [&] (int x, int y, int w, int h, int k) { g.setColour ((k % 2 ? yel : ink).withAlpha (a)); g.fillRect (x, y, w, h); };
+                        int k = 0;
+                        for (int x = r.getX(); x < r.getRight(); x += 12, ++k) { stripe (x, r.getY(), juce::jmin (12, r.getRight() - x), 10, k); stripe (x, r.getBottom() - 10, juce::jmin (12, r.getRight() - x), 10, k + 1); }
+                        for (int y = r.getY(); y < r.getBottom(); y += 12, ++k) { stripe (r.getX(), y, 10, juce::jmin (12, r.getBottom() - y), k); stripe (r.getRight() - 10, y, 10, juce::jmin (12, r.getBottom() - y), k + 1); }
+                        const int n = juce::jmax (4, juce::jmax (r.getWidth(), r.getHeight()) / 10);       // the big X
+                        for (int i = 0; i <= n; ++i)
+                        {
+                            const float f = (float) i / (float) n;
+                            const int x1 = r.getX() + (int) (f * (float) r.getWidth()), y1 = r.getY() + (int) (f * (float) r.getHeight()), y2 = r.getBottom() - (int) (f * (float) r.getHeight());
+                            g.setColour ((i % 2 ? yel : ink).withAlpha (0.9f * a));
+                            g.fillRect (x1 - 5, y1 - 5, 10, 10); g.fillRect (x1 - 5, y2 - 5, 10, 10);
+                        }
+                        if (b.text.isNotEmpty())
+                        {
+                            const int w = Monsters::Font::width (b.text, 2) + 20, c = r.getCentreX(), m = r.getCentreY();
+                            g.setColour (ink.withAlpha (a)); g.fillRect (c - w / 2, m - 14, w, 28);
+                            g.setColour (yel.withAlpha (a)); g.drawRect (c - w / 2, m - 14, w, 28, 2);
+                            Monsters::Font::draw (g, b.text, c - w / 2 + 10, m - 7, 2, yel.withAlpha (a));
+                        }
+                        break;
+                    }
+                    case bSnow:
+                    {
+                        const int cs = 10;
+                        for (int y = r.getY(); y < r.getBottom(); y += cs)
+                            for (int x = r.getX(); x < r.getRight(); x += cs)
+                            {
+                                const float h = hash2 (tick * 97 + x / cs, y / cs);
+                                g.setColour ((h > 0.5f ? juce::Colours::white : juce::Colours::black).withAlpha ((0.55f + 0.4f * h) * a));
+                                g.fillRect (x, y, juce::jmin (cs, r.getRight() - x), juce::jmin (cs, r.getBottom() - y));
+                            }
+                        g.setColour (neon.withAlpha (a)); g.drawRect (r, 3);
+                        break;
+                    }
+                    case bPaint:
+                    {
+                        g.setColour (ink.withAlpha (0.3f * a)); g.fillRect (r);
+                        for (int k = 0; k < 12; ++k)
+                        {
+                            const float x0 = (float) r.getX() + hash2 (k, 71) * (float) r.getWidth(), y0 = (float) r.getY() + hash2 (k, 72) * (float) r.getHeight();
+                            const float x1 = (float) r.getX() + hash2 (k, 73) * (float) r.getWidth(), y1 = (float) r.getY() + hash2 (k, 74) * (float) r.getHeight();
+                            const int n = juce::jmax (2, (int) (std::hypot (x1 - x0, y1 - y0) / 8.0f));
+                            g.setColour ((k % 2 ? neon : accent).withAlpha (0.85f * a));
+                            for (int i = 0; i <= n; ++i)
+                                g.fillRect ((int) (x0 + (x1 - x0) * (float) i / (float) n) / 2 * 2 - 4, (int) (y0 + (y1 - y0) * (float) i / (float) n) / 2 * 2 - 4, 8, 8);
+                        }
+                        if (b.text.isNotEmpty())
+                        {
+                            const int w = Monsters::Font::width (b.text, 3) + 16, c = r.getCentreX(), m = r.getCentreY();
+                            g.setColour (ink.withAlpha (0.9f * a)); g.fillRect (c - w / 2, m - 16, w, 32);
+                            Monsters::Font::draw (g, b.text, c - w / 2 + 8, m - 10, 3, neon.withAlpha (a));
+                        }
+                        break;
+                    }
+                    case bFlood:
+                    {
+                        const juce::Colour dark (0xff1f3a08), lite (0xff8fd43a), shine (0xffd8ff90);
+                        const int top = r.getY();
+                        for (int x = 0; x < W; x += 8)
+                        {
+                            const int wave = (int) (6.0f * std::sin ((float) x * 0.05f + time * 3.0f) + 4.0f * std::sin ((float) x * 0.13f - time * 2.0f));
+                            const int y = top + wave;
+                            g.setColour (dark.withAlpha (0.92f)); g.fillRect (x, y - 4, 8, 6);
+                            g.setColour (lite.withAlpha (0.92f)); g.fillRect (x, y, 8, H - y);
+                        }
+                        const int span = juce::jmax (1, H - top);
+                        for (int k = 0; k < 14; ++k)                                       // bubbles
+                        {
+                            const float f = std::fmod (time * 0.25f + hash2 (k, 3), 1.0f);
+                            g.setColour (shine.withAlpha (0.8f));
+                            g.fillRect ((int) (hash2 (k, 4) * (float) W) / 2 * 2, H - (int) (f * (float) span), 6, 6);
+                        }
+                        break;
+                    }
+                    case bBlack:                                                           // the TV is switched off, and on again
+                    {
+                        const float u = b.age, off = 0.35f, dot = 0.6f, on = b.life - 0.5f;
+                        g.setColour (ink);
+                        if (u < off)
+                        {
+                            const int h = (int) ((float) H * (1.0f - u / off)) + 4;
+                            g.fillRect (0, 0, W, (H - h) / 2); g.fillRect (0, (H + h) / 2, W, (H - h) / 2 + 1);
+                            g.setColour (juce::Colours::white.withAlpha (0.55f)); g.fillRect (0, (H - h) / 2, W, h);
+                        }
+                        else if (u < on)
+                        {
+                            g.fillRect (0, 0, W, H);
+                            if (u < dot)
+                            {
+                                const int w = (int) ((float) W * (1.0f - (u - off) / (dot - off))) + 6;
+                                g.setColour (juce::Colours::white); g.fillRect ((W - w) / 2, H / 2 - 2, w, 4);
+                            }
+                            else if (u < dot + 0.5f) { g.setColour (juce::Colours::white.withAlpha (1.0f - (u - dot) / 0.5f)); g.fillRect (W / 2 - 3, H / 2 - 3, 6, 6); }
+                        }
+                        else
+                        {
+                            const int h = (int) ((float) H * (u - on) / 0.5f) + 4;
+                            g.fillRect (0, 0, W, (H - h) / 2); g.fillRect (0, (H + h) / 2, W, (H - h) / 2 + 1);
+                            g.setColour (juce::Colours::white.withAlpha (0.6f)); g.fillRect (0, (H - h) / 2, W, h);
+                        }
+                        break;
+                    }
+                    default: break;
+                }
+            }
+        }
+
+        void drawBlobs (juce::Graphics& g) const
+        {
+            const juce::Colour dark (0xff1f3a08), lite (0xffa6ff2e), shine (0xfff0ffc0);
+            for (const auto& b : blobs)
+            {
+                const int x = (int) (b.x + (b.state == 1 ? std::sin (b.sit * 30.0f) * 1.5f : 0.0f)) / 2 * 2, y = (int) (b.y - b.z) / 2 * 2;
+                g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillRect (x - 12, (int) b.y - 1, 24, 4);
+                g.setColour (dark); g.fillRect (x - 14, y - 20, 28, 20); g.fillRect (x - 12, y - 22, 24, 24);
+                g.setColour (lite); g.fillRect (x - 12, y - 18, 24, 16); g.fillRect (x - 10, y - 20, 20, 20);
+                g.setColour (shine); g.fillRect (x - 8, y - 17, 4, 3);
+                g.setColour (juce::Colours::white); g.fillRect (x - 8, y - 14, 6, 6); g.fillRect (x + 2, y - 14, 6, 6);
+                const int px = b.tx > b.x ? 1 : 0;
+                g.setColour (dark); g.fillRect (x - 6 + px * 2, y - 12, 3, 3); g.fillRect (x + 4 + px * 2, y - 12, 3, 3);
+                g.fillRect (x - 9, y - 17, 8, 2); g.fillRect (x + 1, y - 17, 8, 2);                    // angry brows
+                g.fillRect (x - 5, y - 5, 10, 3);
+            }
+        }
+
         // STATIC as a test card
         void drawCard (juce::Graphics& g) const
         {
@@ -2993,6 +3803,8 @@ namespace Assistant
                 now = now.getUnion (juce::Rectangle<int> ((int) d.x - 230, (int) d.y - 140, 460, 280));
             }
             if (! links.empty() || ! ghost.empty()) now = getLocalBounds();
+            for (const auto& b : blocks) now = now.getUnion (b.kind == bBlack ? getLocalBounds() : b.r.expanded (14, 40));
+            for (const auto& b : blobs) now = now.getUnion (juce::Rectangle<int> ((int) b.x - 30, (int) b.y - 50, 60, 70));
 
             // particles, goo, flashes
             juce::Rectangle<int> fx;
@@ -3043,6 +3855,12 @@ namespace Assistant
         std::vector<Ring> rings;
         std::vector<Link> links;
         std::vector<Deco> decos;
+        std::vector<Block> blocks;
+        std::vector<Blob> blobs;
+        std::vector<Target> swarmTargets, driveList;
+        bool wiping = false;
+        float wipeAcc = 0.0f, confiscateT = 0.0f, lastBig = -100.0f;
+        juce::Point<int> lastWipe;
         std::vector<Link> ghost;                               // the traces while they are pulled back
         std::vector<Target> scanTargets;                       // AGENT's list
         std::array<juce::Point<float>, 3> moshV {};
