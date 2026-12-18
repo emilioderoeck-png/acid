@@ -146,6 +146,12 @@ void AcidSynthAudioProcessorEditor::setupAssistant()
     assistant.monsterFacing = [this] { return stage.getMonsterFacing(); };
     assistant.onHome = [this] { TE::assistant = false; if (themeOverlay != nullptr) themeOverlay->repaint(); };      // dropped back in his room
     assistant.findTargets = [this] { return collectAssistantTargets(); };
+    assistant.logoBounds = [this]
+    {
+        const auto area = headerArea.withWidth (128);                          // (the neon sign is painted in the first 128 px of the header)
+        return juce::Rectangle<int> (106, 37).withCentre (area.getCentre()).withX (area.getX() + 4);
+    };
+    assistant.batch = [this] (bool begin) { if (begin) proc.beginUndoBatch(); else proc.endUndoBatch(); };
     assistant.setTheme (TE::monster);
 }
 

@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.21.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.22.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,19 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.22.0: every character has its own thing
+
+The little gremlin that breaks out of the glass now behaves like its character:
+
+* **SKRIM** (punk) summons **two extra SKRIMs** that mess up your setup with him. They vanish after ~25 s.
+* **STATIC** (TV) **merges with the logo**: the sign glitches, says CONNECTED, and lightning links to dozens of controls that he moves all at once for ~13 s (one undo step).
+* **MAW** speaks nonsense, makes noises and **throws up green goo** on the knob he is about to twist (the splats drip and dry).
+* **RAZOR** is French and **teleports** from place to place.
+* **AGENT** takes everything very seriously: formal lines, straight right-angle legs, careful tidy values.
+* **LUNA** **rides her motorbike** (curves, skids, wheelies) and **smokes a cigarette**.
+
+Everyone has their own set of one-liners.
 
 ## What changed in 0.21.0 (HEARTBREAK only): audio stems
 - **DRAG STEMS** (next to DRAG MIDI): drag it onto Logic's track area and every pad that has hits arrives as its own audio loop, one track each. A click saves them in a folder instead.
