@@ -144,6 +144,7 @@ void AcidSynthAudioProcessorEditor::setupAssistant()
     assistant.onPlace = [this] (float x, int face) { stage.placeMonster (x, face); };
     assistant.monsterX = [this] { return stage.getMonsterX(); };
     assistant.monsterFacing = [this] { return stage.getMonsterFacing(); };
+    assistant.onHome = [this] { TE::assistant = false; if (themeOverlay != nullptr) themeOverlay->repaint(); };      // dropped back in his room
     assistant.findTargets = [this] { return collectAssistantTargets(); };
     assistant.setTheme (TE::monster);
 }

@@ -519,7 +519,7 @@ namespace Monsters
                 { '9', { 14, 17, 17, 15, 1, 2, 12 } },
                 { '-', { 0, 0, 0, 31, 0, 0, 0 } },       { '*', { 0, 21, 14, 31, 14, 21, 0 } },   { '/', { 1, 2, 2, 4, 8, 8, 16 } },
                 { '<', { 2, 4, 8, 16, 8, 4, 2 } },       { '>', { 8, 4, 2, 1, 2, 4, 8 } },        { '.', { 0, 0, 0, 0, 0, 12, 12 } },
-                { '!', { 4, 4, 4, 4, 4, 0, 4 } },        { '?', { 14, 17, 1, 2, 4, 0, 4 } },      { ':', { 0, 12, 12, 0, 12, 12, 0 } } };
+                { '!', { 4, 4, 4, 4, 4, 0, 4 } },        { '\'', { 4, 4, 8, 0, 0, 0, 0 } },        { '?', { 14, 17, 1, 2, 4, 0, 4 } },      { ':', { 0, 12, 12, 0, 12, 12, 0 } } };
             for (const auto& g : table)
                 if (g.ch == ch) return &g;
             return nullptr;
@@ -1891,7 +1891,7 @@ namespace Monsters
             auto area = panelBounds.reduced (24, 20);
             area.removeFromTop (40);
             auto bottom = area.removeFromBottom (34);
-            const int btnW = 132, btnGap = 10, assistW = Font::width ("ASSISTANT: OFF", 2) + 20, rowW = 3 * btnW + assistW + 3 * btnGap;
+            const int btnW = 132, btnGap = 10, assistW = Font::width ("PLEASE LET ME OUT", 2) + 20, rowW = 3 * btnW + assistW + 3 * btnGap;
             const int bx = panelBounds.getCentreX() - rowW / 2;
             flyerBox = juce::Rectangle<int> (bx, bottom.getY() + 6, btnW, 24);
             shakeBox = flyerBox.translated (btnW + btnGap, 0);
@@ -1981,10 +1981,10 @@ namespace Monsters
                 g.fillRect (assistBox);
                 g.setColour (TE::grey);
                 g.drawRect (assistBox, 2);
-                Font::draw (g, "ASSISTANT: N/A", assistBox.getX() + 10, assistBox.getCentreY() - 7, 2, TE::grey);
+                Font::draw (g, "TOO BIG TO EXIT", assistBox.getX() + 10, assistBox.getCentreY() - 7, 2, TE::grey);
             }
             else
-                sw (assistBox, "ASSISTANT: ON", "ASSISTANT: OFF", TE::assistant);
+                sw (assistBox, "YOU LIL' FUCKER", "PLEASE LET ME OUT", TE::assistant);
 
             g.setColour (TE::grey);
             g.setFont (TE::mono (10.0f, true));
