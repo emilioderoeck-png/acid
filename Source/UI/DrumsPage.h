@@ -201,6 +201,16 @@ public:
             r.trig.setTooltip ("Click to play this pad. Drag it into Logic to drop this pad's loop as an audio file (a stem).");
             addAndMakeVisible (r.trig);
 
+            for (auto* h : { &r.loopH, &r.hitH })
+            {
+                h->init (proc, h == &r.hitH);
+                h->padIndex = [pad] { return pad; };
+                h->onGrab = [this, pad] { selected = pad; repaint(); };
+                addAndMakeVisible (*h);
+            }
+            r.loopH.setTooltip ("Drag into Logic: this pad's pattern as an audio loop (through the plug-in's filters, drive, delay and effects).");
+            r.hitH.setTooltip ("Drag into Logic: this pad's single drum hit as an audio file (one-shot, with its tail).");
+
             r.level = add<MiniKnob> (p.apvts, b + (PAD1_LVL - PAD1_SMP));
             r.pitch = add<MiniKnob> (p.apvts, b + (PAD1_PIT - PAD1_SMP), true);
             r.decay = add<MiniKnob> (p.apvts, b + (PAD1_DEC - PAD1_SMP));
@@ -264,17 +274,24 @@ public:
         for (int pad = 0; pad < kNumPads; ++pad)
         {
             auto r = area.removeFromTop (DrumGrid::kRowH);
+            const int kRowHalf = DrumGrid::kRowH / 2;
             auto& row = rows[(size_t) pad];
 
             numberCells[(size_t) pad] = r.removeFromLeft (22);
             r.removeFromLeft (2);
-            row.sound->setBounds (r.removeFromLeft (142).withSizeKeepingCentre (142, 28));
+            row.sound->setBounds (r.removeFromLeft (128).withSizeKeepingCentre (128, 28));
             r.removeFromLeft (3);
             row.trig.setBounds (r.removeFromLeft (28).withSizeKeepingCentre (28, 28));
-            r.removeFromLeft (6);
+            r.removeFromLeft (3);
+            {
+                auto hc = r.removeFromLeft (38);                                  // the two grips, one above the other
+                row.loopH.setBounds (hc.removeFromTop (kRowHalf).withTrimmedBottom (1).withSizeKeepingCentre (38, 19));
+                row.hitH.setBounds (hc.withTrimmedTop (1).withSizeKeepingCentre (38, 19));
+            }
+            r.removeFromLeft (4);
             for (auto* k : { row.level, row.pitch, row.decay, row.pan, row.tone, row.drive })
             {
-                auto kc = r.removeFromLeft (38);
+                auto kc = r.removeFromLeft (36);
                 k->setBounds (kc.withSizeKeepingCentre (34, 34));
             }
             r.removeFromLeft (4);
@@ -460,6 +477,7 @@ private:
     {
         MenuParamButton* sound = nullptr;
         StemTrigger trig;
+        PadDragHandle loopH, hitH;
         MiniKnob *level = nullptr, *pitch = nullptr, *decay = nullptr, *pan = nullptr, *tone = nullptr, *drive = nullptr;
         MenuParamButton* choke = nullptr;
         ToggleWidget* mute = nullptr;

@@ -97,6 +97,67 @@ namespace StemExport
         return file;
     }
 
+    // one pad's single hit (no pattern): the sound as it comes out of the plugin, through the bus, with its tail
+    inline juce::File renderHit (AcidSynthAudioProcessor& proc, int pad)
+    {
+        const double sr = proc.getSampleRate() > 1000.0 ? proc.getSampleRate() : 44100.0;
+        const double bpm = 40.0;                                          // slow, so that the one hit never comes round again while we render
+
+        float live[P_COUNT];
+        for (int i = 0; i < P_COUNT; ++i) live[i] = proc.getParam (i);
+        HbParams hb = buildHbParams (live, live, 0.0f, live);
+        hb.drums.on = true;
+        hb.drums.freeRun = false;
+        for (int k = 0; k < kNumPads; ++k)
+            if (k != pad) hb.drums.pad[k].mute = true;
+        hb.drums.pad[pad].mute = false;
+
+        AtomicDrumPattern one;
+        one.setLength (pad, kDrumSteps);
+        one.set (pad, 0, kVelAccent);
+
+        const double stepQ = seqRateQuarters (juce::roundToInt (live[DR_RATE]));
+        const double loopSecs = (double) kDrumSteps * stepQ * 60.0 / bpm;
+        const int len = std::max (64, (int) std::lround (std::min (3.5, loopSecs * 0.98) * sr));
+
+        auto eng = std::make_unique<HbEngine>();
+        eng->prepare (sr, &one);
+        for (int p = 0; p < kNumPads; ++p) eng->getDrums().setUserSample (p, proc.getUserSample (p));
+
+        HbEngine::Transport tr;
+        tr.bpm = bpm; tr.playing = true; tr.havePpq = true;
+        const double qPerSample = bpm / 60.0 / sr;
+
+        juce::AudioBuffer<float> out (2, len);
+        out.clear();
+        for (int i = 0; i < len; ++i)
+        {
+            if (i % 256 == 0)
+            {
+                tr.ppq = (double) i * qPerSample;
+                eng->beginBlock (hb, tr);
+            }
+            float l = 0.0f, r = 0.0f;
+            eng->renderSample (l, r);
+            const int fadeStart = len - (int) (0.08 * sr);
+            const float g = i > fadeStart ? (float) (len - i) / (float) std::max (1, len - fadeStart) : 1.0f;      // no click at the end
+            out.setSample (0, i, l * g); out.setSample (1, i, r * g);
+        }
+
+        const auto name = "HEARTBREAK " + juce::String (pad + 1) + " " + cleanName (proc.getPadSoundName (pad)) + " HIT.wav";
+        auto file = MidiExport::tempFile (name);
+        file.deleteFile();
+        std::unique_ptr<juce::FileOutputStream> os (file.createOutputStream());
+        if (os == nullptr) return {};
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 24, {}, 0));
+        if (w == nullptr) return {};
+        os.release();
+        if (! w->writeFromAudioSampleBuffer (out, 0, len)) return {};
+        w.reset();
+        return file;
+    }
+
     inline juce::StringArray renderAllStems (AcidSynthAudioProcessor& proc)
     {
         juce::StringArray files;
@@ -212,4 +273,54 @@ namespace StemExport
         juce::DragAndDropContainer::performExternalDragDropOfFiles (files, false, source);
     }
 }
+// the two grips on every pad row: LOOP drags the pad's pattern as an audio loop, HIT drags the single drum sound
+class PadDragHandle : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    PadDragHandle() { setMouseCursor (juce::MouseCursor::DraggingHandCursor); }
+    void init (AcidSynthAudioProcessor& p, bool singleHit) { proc = &p; hit = singleHit; }
+
+    std::function<int()> padIndex;
+    std::function<void()> onGrab;
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const bool hot = isMouseOver() || dragging;
+        g.setColour (hot ? TE::ink : TE::bg);
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (TE::ink);
+        g.drawRoundedRectangle (r, 3.0f, 1.2f);
+        g.setColour (hot ? TE::bg : TE::ink);
+        g.setFont (TE::mono (9.0f, true));
+        g.drawText (hit ? "HIT" : "LOOP", getLocalBounds().withTrimmedLeft (9), juce::Justification::centred, false);
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 2; ++x)
+                g.fillEllipse (3.5f + (float) x * 3.0f, (float) getHeight() * 0.5f - 4.0f + (float) y * 3.5f, 1.8f, 1.8f);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit  (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown  (const juce::MouseEvent&) override { dragging = false; if (onGrab) onGrab(); }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging || e.getDistanceFromDragStart() < 6) return;
+        dragging = true;
+        repaint();
+        if (proc == nullptr) { dragging = false; return; }
+        const int pad = padIndex ? padIndex() : 0;
+        const auto f = hit ? StemExport::renderHit (*proc, pad) : StemExport::renderStem (*proc, pad);
+        if (f == juce::File()) { dragging = false; repaint(); return; }
+        juce::StringArray files;
+        files.add (f.getFullPathName());
+        juce::Component::SafePointer<PadDragHandle> self (this);
+        juce::DragAndDropContainer::performExternalDragDropOfFiles (files, false, this,
+            [self] { if (self != nullptr) { self->dragging = false; self->repaint(); } });
+    }
+
+private:
+    AcidSynthAudioProcessor* proc = nullptr;
+    bool hit = false, dragging = false;
+};
 #endif

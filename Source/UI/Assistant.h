@@ -396,7 +396,7 @@ namespace Assistant
                         rings.push_back ({ C.x, C.y, 0.0f, 1 });
                         bubbleT = 0.0f;
                     }
-                    else
+                    else if (! ctl)
                     {
                         helper = true;
                         stepActor (dt);
@@ -421,6 +421,8 @@ namespace Assistant
             }
             minions.clear();
             endLinks();
+            clearDecos();
+            ghost.clear(); unplugT = 0.0f; scanTargets.clear();
         }
 
         void summonMinions()
@@ -440,6 +442,66 @@ namespace Assistant
             }
         }
 
+        // ---------------------------------------------------------------------------- the lasting things
+        // things that stay on the screen for a while: tags, stamps, tire marks, goo, a test of patience
+        enum DecoKind { dTag = 0, dStamp, dTire, dCover, dReticle, dLaser, dRoll, dSnow, dBox, dSlime, dGhost, dRadio, dButt, dRamp };
+        struct Deco  { int kind = 0; float x = 0, y = 0, vx = 0, vy = 0, a = 0, b = 0, age = 0, life = 1; int param = -1; juce::String text; juce::uint32 col = 0xffffffff; };
+
+        juce::uint32 neonOf() const { return Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)].neon; }
+
+        Deco& addDeco (int kind, float x, float y, float life, const juce::String& text = {}, juce::uint32 col = 0xffffffff)
+        {
+            if (decos.size() > 200) decos.erase (decos.begin());
+            Deco d;
+            d.kind = kind; d.x = x; d.y = y; d.life = life; d.text = text; d.col = col;
+            decos.push_back (std::move (d));
+            return decos.back();
+        }
+
+        Deco* findDeco (int kind, int param)
+        {
+            for (auto& d : decos) if (d.kind == kind && (param < 0 || d.param == param)) return &d;
+            return nullptr;
+        }
+
+        void clearDecos()
+        {
+            for (auto& d : decos) if (d.kind == dButt) inUse.erase (d.param);
+            decos.clear();
+        }
+
+        // one instant change of a parameter, as one gesture
+        void setInstant (int param, float to)
+        {
+            const float cur = getNorm (param);
+            if (touched.find (param) == touched.end()) touched[param] = { cur, cur };
+            if (gesture) gesture (param, true);
+            setNorm (param, to);
+            if (gesture) gesture (param, false);
+            touched[param].last = to;
+        }
+
+        void updateDecos (float dt)
+        {
+            for (auto& d : decos)
+            {
+                d.age += dt;
+                if (d.kind == dButt)
+                {
+                    d.vy += 700.0f * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+                    if (((int) (d.age * 40.0f)) % 2 == 0) emit (d.x, d.y, 0.0f, -10.0f, 0.5f, 3.0f, 0xffd8d8e0, 0);
+                    if (d.age >= d.life)                                                // it lands: the button flips
+                    {
+                        inUse.erase (d.param);
+                        if (d.param >= 0 && mayTouch (d.param, getReal)) setInstant (d.param, getNorm (d.param) > 0.5f ? 0.0f : 1.0f);
+                        rings.push_back ({ d.a, d.b, 0.0f, 1 });
+                        for (int k = 0; k < 10; ++k) emit (d.a, d.b, (rnd.nextFloat() - 0.5f) * 200.0f, -30.0f - rnd.nextFloat() * 140.0f, 0.6f, 4.0f, k % 2 ? 0xffff7a1c : 0xffffd27a, 1);
+                    }
+                }
+            }
+            decos.erase (std::remove_if (decos.begin(), decos.end(), [] (const Deco& d) { return d.age >= d.life; }), decos.end());
+        }
+
         // ---------------------------------------------------------------------------- particles, goo, rings
         void emit (float x, float y, float vx, float vy, float life, float size, juce::uint32 col, int kind)
         {
@@ -452,7 +514,7 @@ namespace Assistant
             if (theme == 5 && C.out && ! C.hidden && mode == Out)
             {
                 smokeT -= dt;
-                if (smokeT <= 0.0f)
+                if (smokeT <= 0.0f && ! C.nocig)
                 {
                     smokeT = 0.16f;
                     const auto tip = cigaretteTip();
@@ -468,6 +530,13 @@ namespace Assistant
             }
             parts.erase (std::remove_if (parts.begin(), parts.end(), [] (const Part& p) { return p.age >= p.life; }), parts.end());
 
+            updateDecos (dt);
+            if (unplugT > 0.0f) { unplugT -= dt; if (unplugT <= 0.0f) ghost.clear(); }
+            if (theme == 2 && C.out && ! C.hidden && mode == Out && wasWalking)               // MAW leaves slime behind him
+            {
+                slimeT -= dt;
+                if (slimeT <= 0.0f) { slimeT = 0.14f; addDeco (dSlime, C.x - (float) C.face * 8.0f + (rnd.nextFloat() - 0.5f) * 6.0f, C.y - 2.0f, 5.0f); }
+            }
             for (auto& r : rings) r.age += dt;
             rings.erase (std::remove_if (rings.begin(), rings.end(), [] (const Ring& r) { return r.age > 0.5f; }), rings.end());
 
@@ -503,6 +572,7 @@ namespace Assistant
             drawShards (g);
             if (held && stageRect.contains (grabbed)) drawDropZone (g);
             drawSplats (g);
+            drawDecos (g, false);
             drawLogoFx (g);
             drawLinks (g);
             helperDrawing = true;
@@ -522,6 +592,7 @@ namespace Assistant
             drawParts (g);
             drawGoos (g);
             drawRings (g);
+            drawDecos (g, true);
         }
 
     private:
@@ -532,7 +603,8 @@ namespace Assistant
         struct Step
         {
             enum T { Wait, GlassFade, TakeOver, Punch, Break, Hop, Walk, Turn, PressParam, PressTab, Dance, SetMode, Heal, Restore, GiveBack, Say, Land, DropIn,
-                     Teleport, Vomit, Summon, Merge, Connected, Unmerge };
+                     Teleport, Vomit, Summon, Merge, Connected, Unmerge,
+                     Graffiti, Mosh, Surf, ChannelSurf, VHold, TestCard, Eat, Burp, Mime, Baguette, Zap, Scan, Stamp, Comms, Donut, Stunt, Flick };
             T type = Wait;
             float a = 0, b = 0, c = 0, d = 0;
             int i = 0, face = 1;
@@ -551,6 +623,9 @@ namespace Assistant
             int face = 1;
             bool out = false, walking = false, hidden = false;
             float tele = 0.0f;
+            int prop = 0;                                   // in hand: 1 baguette, 2 a broken one, 3 a lighter, 5 a remote, 6 a stamp
+            float propA = 0.0f;
+            bool card = false, nocig = false;               // STATIC as a test card; LUNA without her cigarette
         };
 
         // one character's own state: the main one lives in the members of the layer, helpers (SKRIM's) are swapped in and out of them
@@ -569,7 +644,8 @@ namespace Assistant
         struct Goo   { float x, y, vx, vy, age, life, tx, ty; };
         struct Splat { float x, y, age; unsigned seed; };
         struct Ring  { float x, y, age; int kind; };                                              // a teleport flash (0), a portal (1)
-        struct Link  { int param; bool toggle; float base, off, amp, f, ph, flipAt; bool flipped; juce::Point<int> aim; };
+        struct Link  { int param = -1; bool toggle = false; float base = 0, off = 0, amp = 0, f = 0, ph = 0, flipAt = -1; bool flipped = false; juce::Point<int> aim;
+                       juce::Rectangle<int> box; float pulse = 0.0f, lastV = 0.0f; };
 
         void swapBody (Body& b)
         {
@@ -672,7 +748,7 @@ namespace Assistant
             return sa.isEmpty() ? juce::String() : sa[rnd.nextInt (sa.size())];
         }
         int floorY() const { return stageRect.getBottom() - 8; }
-        bool shownAnything() const { return ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
+        bool shownAnything() const { return ! decos.empty() || ! ghost.empty() || ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
 
         // ---------------------------------------------------------------------------- what to do next
         // get to a place the way this character does it
@@ -780,12 +856,8 @@ namespace Assistant
             const float r = rnd.nextFloat(), sp = rnd.nextFloat();
             push (Step::make (Step::Wait, theme == 4 ? 0.5f + rnd.nextFloat() * 0.9f : 0.1f + rnd.nextFloat() * 0.7f));
 
-            // each character's own trick
-            if (! helper)
-            {
-                if (theme == 0 && minions.empty() && sp < 0.11f) { push (Step::make (Step::Summon)); return; }
-                if (theme == 1 && logoBounds && sp < 0.09f && time - lastConnect > 25.0f) { planConnect(); return; }
-            }
+            (void) sp;
+            if (special (knobs, toggles)) return;                                         // each character's own moves
 
             if (r < 0.34f && ! knobs.empty())                                              // a twisting spree
             {
@@ -838,6 +910,188 @@ namespace Assistant
             {
                 push (Step::make (Step::Dance, 1.6f + rnd.nextFloat() * 1.4f, 0.0f, 0.0f, theme == 4 ? 0.0f : 1.0f));
                 taunt (0.5f);
+            }
+        }
+
+        // ---------------------------------------------------------------------------- the special moves
+        // where to stand next to a control, and which way to face it
+        juce::Point<float> besideOf (const Target& t, int& face) const
+        {
+            const bool left = t.aim.x > 90;
+            face = left ? 1 : -1;
+            return { (float) (left ? t.aim.x - 40 : t.aim.x + 40), (float) juce::jmax (80, t.aim.y + 24) };
+        }
+
+        float farValue (int param)
+        {
+            const float cur = getNorm (param), lo = param == AE_S ? 0.35f : 0.04f, hi = 0.96f;
+            return cur < 0.5f ? hi - rnd.nextFloat() * 0.2f : lo + rnd.nextFloat() * 0.2f;
+        }
+
+        bool planGraffiti()
+        {
+            go (160.0f + rnd.nextFloat() * (float) (getWidth() - 320), 260.0f + rnd.nextFloat() * (float) (getHeight() - 330));
+            push (Step::make (Step::Graffiti));
+            return true;
+        }
+
+        void planSurf (const Target& t)
+        {
+            push (Step::make (Step::Surf, (float) t.aim.x, (float) (t.aim.y + 38)));
+            stomp (t);
+        }
+
+        void planEat (const Target& t)
+        {
+            int face = 1;
+            const auto p = besideOf (t, face);
+            go (p.x, p.y);
+            auto st = Step::make (Step::Eat);
+            st.i = t.param; st.aim = t.aim; st.face = face;
+            push (st);
+            lastParam = t.param;
+        }
+
+        void planBaguette (const Target& t)
+        {
+            int face = 1;
+            const auto p = besideOf (t, face);
+            go (p.x, p.y);
+            auto st = Step::make (Step::Baguette);
+            st.i = t.param; st.aim = t.aim; st.face = face;
+            push (st);
+            lastParam = t.param;
+        }
+
+        void planBarrage (std::vector<Target>& knobs, std::vector<Target>& toggles)
+        {
+            std::vector<Target> all (knobs);
+            all.insert (all.end(), toggles.begin(), toggles.end());
+            if (all.empty()) return;
+            const int n = juce::jmin ((int) all.size(), 4 + rnd.nextInt (2));
+            push (say ("ZE BLINK!", 1.0f));
+            for (int k = 0; k < n; ++k)
+            {
+                const int ix = rnd.nextInt ((int) all.size());
+                const auto t = all[(size_t) ix];
+                all.erase (all.begin() + ix);
+                int face = 1;
+                const auto p = besideOf (t, face);
+                push (Step::make (Step::Teleport, p.x, p.y, 0.0f, 1.0f));
+                auto z = Step::make (Step::Zap, t.kind == kToggle ? (getNorm (t.param) > 0.5f ? 0.0f : 1.0f) : farValue (t.param));
+                z.i = t.param; z.aim = t.aim;
+                push (z);
+                lastParam = t.param;
+            }
+        }
+
+        void planMime()
+        {
+            go (150.0f + rnd.nextFloat() * (float) (getWidth() - 300), 300.0f + rnd.nextFloat() * (float) (getHeight() - 400));
+            push (Step::make (Step::Mime));
+            go (80.0f + rnd.nextFloat() * (float) (getWidth() - 160), 240.0f + rnd.nextFloat() * (float) (getHeight() - 300));
+        }
+
+        void planScan (std::vector<Target>& knobs)
+        {
+            scanTargets.clear();
+            const int n = juce::jmin ((int) knobs.size(), 3);
+            for (int k = 0; k < n; ++k)
+            {
+                const int ix = rnd.nextInt ((int) knobs.size());
+                scanTargets.push_back (knobs[(size_t) ix]);
+                knobs.erase (knobs.begin() + ix);
+            }
+            std::sort (scanTargets.begin(), scanTargets.end(), [] (const Target& a, const Target& b) { return a.b.getY() < b.b.getY(); });
+            push (Step::make (Step::Scan));
+            for (const auto& t : scanTargets) twist (t, false);
+            push (say ("TARGETS ADJUSTED.", 1.6f));
+        }
+
+        void planStamp (const Target& t)
+        {
+            go ((float) t.aim.x, (float) (t.aim.y + 40));
+            auto st = Step::make (Step::Stamp);
+            st.i = t.param; st.aim = t.aim; st.face = 1;
+            push (st);
+            lastParam = t.param;
+        }
+
+        void planDonut (const Target& t)
+        {
+            constexpr float R = 54.0f;
+            const float cx = (float) t.aim.x, cy = (float) t.aim.y + 18.0f;
+            go (cx + R < (float) getWidth() - 30.0f ? cx + R : cx - R, cy);
+            auto st = Step::make (Step::Donut, farValue (t.param));
+            st.i = t.param; st.aim = t.aim;
+            push (st);
+            lastParam = t.param;
+        }
+
+        void planStunt (const Target& t)
+        {
+            const float W = (float) getWidth();
+            const float sx = juce::jlimit (40.0f, W - 40.0f, (float) t.aim.x + (t.aim.x > (int) (W * 0.5f) ? -1.0f : 1.0f) * (190.0f + rnd.nextFloat() * 60.0f));
+            go (sx, (float) t.aim.y + 30.0f + rnd.nextFloat() * 20.0f);
+            push (Step::make (Step::Stunt, (float) t.aim.x, (float) (t.aim.y + 38)));
+            stomp (t);
+        }
+
+        void planFlick (const Target& t)
+        {
+            const float W = (float) getWidth();
+            const float sx = juce::jlimit (40.0f, W - 40.0f, (float) t.aim.x + (t.aim.x > (int) (W * 0.5f) ? -1.0f : 1.0f) * 140.0f);
+            go (sx, (float) t.aim.y + 30.0f);
+            auto st = Step::make (Step::Flick);
+            st.i = t.param; st.aim = t.aim;
+            push (st);
+            lastParam = t.param;
+        }
+
+        // each character's own moves: true if one was planned
+        bool special (std::vector<Target>& knobs, std::vector<Target>& toggles)
+        {
+            const float r = rnd.nextFloat();
+            auto pick = [this] (std::vector<Target>& v) { return v[(size_t) rnd.nextInt ((int) v.size())]; };
+            switch (theme)
+            {
+                case 0:                                                                   // SKRIM
+                {
+                    if (helper) return r < 0.1f && planGraffiti();
+                    bool crew = minions.size() == 2;
+                    for (auto& m : minions) crew = crew && m.spawn >= 1.0f && m.vanish <= 0.0f && m.life > 7.0f;
+                    if (minions.empty() && r < 0.11f) { push (Step::make (Step::Summon)); return true; }
+                    if (crew && r < 0.13f) { push (Step::make (Step::Mosh, 4.5f)); return true; }
+                    if (crew && r < 0.25f && ! toggles.empty()) { planSurf (pick (toggles)); return true; }
+                    if (r > 0.80f) return planGraffiti();
+                    return false;
+                }
+                case 1:                                                                   // STATIC
+                    if (logoBounds && r < 0.09f && time - lastConnect > 25.0f) { planConnect(); return true; }
+                    if (r > 0.09f && r < 0.17f && ! tabRects.empty()) { auto st = Step::make (Step::ChannelSurf); st.i = rnd.nextInt ((int) tabRects.size()); push (st); return true; }
+                    if (r > 0.17f && r < 0.24f) { push (Step::make (Step::VHold, 2.4f)); return true; }
+                    if (r > 0.24f && r < 0.31f) { push (Step::make (Step::TestCard)); return true; }
+                    return false;
+                case 2:                                                                   // MAW
+                    if (r < 0.14f && ! knobs.empty()) { planEat (pick (knobs)); return true; }
+                    if (r > 0.14f && r < 0.24f) { push (Step::make (Step::Burp)); return true; }
+                    return false;
+                case 3:                                                                   // RAZOR
+                    if (r < 0.07f) { planMime(); return true; }
+                    if (r > 0.07f && r < 0.19f && ! knobs.empty()) { planBaguette (pick (knobs)); return true; }
+                    if (r > 0.19f && r < 0.29f) { planBarrage (knobs, toggles); return true; }
+                    return false;
+                case 4:                                                                   // AGENT
+                    if (r < 0.12f && ! knobs.empty()) { planScan (knobs); return true; }
+                    if (r > 0.12f && r < 0.24f && ! toggles.empty()) { planStamp (pick (toggles)); return true; }
+                    if (r > 0.24f && r < 0.34f) { push (Step::make (Step::Comms)); return true; }
+                    return false;
+                case 5:                                                                   // LUNA
+                    if (r < 0.12f && ! knobs.empty()) { planDonut (pick (knobs)); return true; }
+                    if (r > 0.12f && r < 0.23f && ! toggles.empty()) { planStunt (pick (toggles)); return true; }
+                    if (r > 0.23f && r < 0.35f && ! toggles.empty()) { planFlick (pick (toggles)); return true; }
+                    return false;
+                default: return false;
             }
         }
 
@@ -1131,18 +1385,20 @@ namespace Assistant
                 case Step::Teleport:                                                       // RAZOR: squeezed to a line, gone, and there again
                 {
                     constexpr float t1 = 0.16f, gap = 0.07f, t2 = 0.18f;
+                    const float tt = s.d > 0.0f ? s.t * 2.2f : s.t;                     // (the blink barrage is quicker)
                     const juce::uint32 neon = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)].neon;
                     if (! s.started)
                     {
                         s.started = true;
+                        if (s.d > 0.0f) { auto& g = addDeco (dGhost, C.x, C.y, 0.5f); g.a = (float) C.face; g.b = C.size; g.vx = pose ? 1.0f : 0.0f; }
                         if (std::abs (s.a - C.x) > 3.0f) C.face = s.a > C.x ? 1 : -1;
                         rings.push_back ({ C.x, C.y, 0.0f, 0 });
                         for (int k = 0; k < 8; ++k)
                             emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 10.0f - rnd.nextFloat() * 40.0f, (rnd.nextFloat() - 0.5f) * 140.0f, -40.0f - rnd.nextFloat() * 80.0f, 0.5f, 4.0f, neon, 1);
                         if (rnd.nextFloat() < 0.3f) say2 (line (kTele), 0.9f);
                     }
-                    if (s.t < t1) { C.tele = s.t / t1; return false; }
-                    if (s.t < t1 + gap) { C.tele = 1.0f; C.hidden = true; return false; }
+                    if (tt < t1) { C.tele = tt / t1; return false; }
+                    if (tt < t1 + gap) { C.tele = 1.0f; C.hidden = true; return false; }
                     if (! s.fired)
                     {
                         s.fired = true;
@@ -1153,7 +1409,7 @@ namespace Assistant
                             emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 10.0f - rnd.nextFloat() * 40.0f, (rnd.nextFloat() - 0.5f) * 140.0f, -40.0f - rnd.nextFloat() * 80.0f, 0.5f, 4.0f, neon, 1);
                     }
                     C.hidden = false;
-                    const float u = juce::jmin (1.0f, (s.t - t1 - gap) / t2);
+                    const float u = juce::jmin (1.0f, (tt - t1 - gap) / t2);
                     C.tele = 1.0f - u;
                     if (u >= 1.0f) { C.tele = 0.0f; return true; }
                     return false;
@@ -1238,6 +1494,464 @@ namespace Assistant
                     return false;
                 }
 
+                // ---------------------------------------------------------------- SKRIM
+                case Step::Graffiti:
+                {
+                    static const char* const words[] = { "SKRIM WAS HERE", "NO FUTURE", "DESTROY", "ANARCHY", "TURN IT UP", "ACID FOREVER", "NO RULES", "BOO!" };
+                    constexpr float spray = 2.0f;
+                    if (! s.started)
+                    {
+                        s.started = true;
+                        const juce::String w (words[rnd.nextInt (8)]);
+                        const float tw = (float) Monsters::Font::width (w, 3);
+                        auto& d = addDeco (dTag, juce::jlimit (tw * 0.5f + 20.0f, (float) getWidth() - tw * 0.5f - 20.0f, C.x), juce::jmax (110.0f, C.y - 120.0f * C.size), 11.0f, w, neonOf());
+                        d.b = spray;
+                        say2 ("PSSSHHT", 1.4f);
+                    }
+                    const float k = std::sin (s.t * 31.0f);
+                    C.rot = k * 0.06f; C.z = std::abs (std::sin (s.t * 9.0f)) * 3.0f; C.ph += dt * 14.0f; C.walking = true;
+                    if (auto* d = findDeco (dTag, -1))
+                    {
+                        const float w = (float) Monsters::Font::width (d->text, 3), prog = juce::jmin (1.0f, s.t / spray);
+                        if (s.t < spray && ((int) (s.t * 30.0f)) % 2 == 0)
+                            emit (d->x - w * 0.5f + w * prog, d->y + 4.0f + rnd.nextFloat() * 14.0f, (rnd.nextFloat() - 0.5f) * 30.0f, 10.0f + rnd.nextFloat() * 20.0f, 0.4f, 4.0f, neonOf(), 2);
+                    }
+                    if (s.t >= spray + 0.3f) { C.rot = 0.0f; C.z = 0.0f; say2 ("HEH.", 1.0f); return true; }
+                    return false;
+                }
+
+                case Step::Mosh:
+                {
+                    if (! s.started)
+                    {
+                        s.started = true; ctl = true;
+                        s.fx = juce::jlimit (200.0f, (float) getWidth() - 200.0f, C.x);
+                        s.fy = juce::jlimit (240.0f, (float) getHeight() - 70.0f, C.y);
+                        for (auto& v : moshV) { const float a = rnd.nextFloat() * 6.2831853f, sp = 170.0f + rnd.nextFloat() * 70.0f; v = { std::cos (a) * sp, std::sin (a) * sp * 0.55f }; }
+                        moshCool.fill (0.0f);
+                        say2 ("MOSH PIT!", 1.4f);
+                    }
+                    std::vector<Char*> bodies;
+                    bodies.push_back (&C);
+                    for (auto& m : minions) if (m.vanish <= 0.0f && m.spawn >= 1.0f) bodies.push_back (&m.b.C);
+                    constexpr float hx = 150.0f, hy = 55.0f;
+                    for (size_t i = 0; i < bodies.size() && i < 3; ++i)
+                    {
+                        auto& c = *bodies[i];
+                        auto& v = moshV[i];
+                        c.x += v.x * dt; c.y += v.y * dt;
+                        if (c.x < s.fx - hx) { c.x = s.fx - hx; v.x = std::abs (v.x); }
+                        if (c.x > s.fx + hx) { c.x = s.fx + hx; v.x = -std::abs (v.x); }
+                        if (c.y < s.fy - hy) { c.y = s.fy - hy; v.y = std::abs (v.y); }
+                        if (c.y > s.fy + hy) { c.y = s.fy + hy; v.y = -std::abs (v.y); }
+                        if (std::abs (v.x) > 5.0f) c.face = v.x > 0.0f ? 1 : -1;
+                        c.ph += dt * 18.0f;
+                        c.rot = std::sin (time * 14.0f + (float) i * 2.0f) * 0.14f;
+                        c.z = juce::jmax (0.0f, c.z - 70.0f * dt) + std::abs (std::sin (time * 9.0f + (float) i)) * 1.0f;
+                        moshCool[i] -= dt;
+                        if (i > 0 && i - 1 < minions.size()) minions[i - 1].b.pose = ((int) (c.ph / 3.14159f) % 2 == 0);
+                    }
+                    C.walking = true;
+                    for (size_t i = 0; i < bodies.size() && i < 3; ++i)
+                        for (size_t j = i + 1; j < bodies.size() && j < 3; ++j)
+                        {
+                            auto &a = *bodies[i], &b = *bodies[j];
+                            if (std::hypot (a.x - b.x, (a.y - b.y) * 1.6f) < 38.0f && moshCool[i] <= 0.0f && moshCool[j] <= 0.0f)
+                            {
+                                moshCool[i] = moshCool[j] = 0.35f;
+                                std::swap (moshV[i], moshV[j]);
+                                a.z = b.z = 16.0f;
+                                const float mx = (a.x + b.x) * 0.5f, my = (a.y + b.y) * 0.5f - 24.0f;
+                                for (int k = 0; k < 7; ++k)
+                                    emit (mx, my, (rnd.nextFloat() - 0.5f) * 220.0f, -40.0f - rnd.nextFloat() * 120.0f, 0.5f, 4.0f, k % 2 ? neonOf() : 0xfff1ece0, 1);
+                                if (rnd.nextFloat() < 0.5f) say2 (rnd.nextBool() ? "OOF!" : "WOOO!", 0.7f);
+                                if (findTargets && rnd.nextFloat() < 0.6f)                                     // the knob nearest to the crash gets a shove
+                                    for (const auto& t : findTargets())
+                                        if (t.kind == kKnob && t.param >= 0 && inUse.count (t.param) == 0 && mayTouch (t.param, getReal)
+                                            && std::hypot ((float) t.aim.x - mx, (float) t.aim.y - my) < 80.0f)
+                                        {
+                                            setInstant (t.param, juce::jlimit (0.04f, 0.96f, getNorm (t.param) + (rnd.nextFloat() - 0.5f) * 0.5f));
+                                            break;
+                                        }
+                            }
+                        }
+                    if (s.t >= s.a)
+                    {
+                        ctl = false; C.rot = 0.0f; C.z = 0.0f;
+                        for (auto& m : minions) { m.b.C.rot = 0.0f; m.b.C.z = 0.0f; }
+                        return true;
+                    }
+                    return false;
+                }
+
+                case Step::Surf:                                                           // carried overhead by his helpers
+                {
+                    if (! s.started)
+                    {
+                        s.started = true; ctl = true; s.fx = C.x; s.fy = C.y;
+                        s.from = juce::jmax (1.2f, std::hypot (s.a - C.x, s.b - C.y) / 150.0f);
+                        say2 ("CROWD SURF!", 1.6f);
+                    }
+                    const float u = juce::jmin (1.0f, s.t / s.from);
+                    C.x = s.fx + (s.a - s.fx) * u; C.y = s.fy + (s.b - s.fy) * u;
+                    if (std::abs (s.a - s.fx) > 4.0f) C.face = s.a > s.fx ? 1 : -1;
+                    C.z = 34.0f + std::sin (s.t * 10.0f) * 3.0f;
+                    C.rot = std::sin (s.t * 6.0f) * 0.12f;
+                    C.ph += dt * 14.0f; C.walking = true;
+                    int k = 0;
+                    for (auto& m : minions)
+                    {
+                        auto& c = m.b.C;
+                        c.x = C.x + (k == 0 ? -13.0f : 13.0f); c.y = C.y + 2.0f; c.face = C.face;
+                        c.z = std::abs (std::sin (s.t * 9.0f + (float) k)) * 3.0f; c.rot = 0.0f;
+                        c.ph += dt * 14.0f; m.b.pose = ((int) (c.ph / 3.14159f) % 2 == 0);
+                        ++k;
+                    }
+                    if (u >= 1.0f)
+                    {
+                        ctl = false; C.z = 0.0f; C.rot = 0.0f;
+                        for (auto& m : minions) { m.b.C.z = 0.0f; m.b.C.x += (m.b.C.x > C.x ? 24.0f : -24.0f); }
+                        return true;
+                    }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- STATIC
+                case Step::ChannelSurf:
+                {
+                    if (! s.started) { s.started = true; C.prop = 5; C.propA = 0.0f; say2 ("FLIPPING.", 1.0f); }
+                    if (s.t > 0.5f && ! s.fired)
+                    {
+                        s.fired = true;
+                        addDeco (dSnow, 0.0f, 0.0f, 0.8f);
+                        say2 ("CHANNEL " + juce::String (2 + rnd.nextInt (90)) + "!", 1.2f);
+                    }
+                    if (s.t > 0.75f && s.c < 0.5f)
+                    {
+                        s.c = 1.0f;
+                        if (clickTab) { ignorePage = true; clickTab (s.i); ignorePage = false; }
+                    }
+                    C.sq = s.t > 0.45f && s.t < 0.6f ? 0.1f : 0.0f;
+                    if (s.t >= 1.5f) { C.prop = 0; C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::VHold:
+                {
+                    if (! s.started) { s.started = true; addDeco (dRoll, 0.0f, 0.0f, s.a); say2 ("VERTICAL HOLD!", 1.6f); }
+                    C.rot = std::sin (s.t * 45.0f) * 0.05f;
+                    C.x += (rnd.nextFloat() - 0.5f) * 3.0f;
+                    if (s.t >= s.a) { C.rot = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::TestCard:                                                       // he is a test card, and runs away from your mouse
+                {
+                    if (! s.started) { s.started = true; C.card = true; s.fy = 0.6f; say2 ("NO SIGNAL.", 1.4f); }
+                    s.fy -= dt;
+                    auto ms = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto mp = getLocalPoint (nullptr, ms.getScreenPosition()).toInt();
+                    if (s.fy <= 0.0f && std::hypot ((float) mp.x - C.x, (float) mp.y - (C.y - 30.0f)) < 80.0f)
+                    {
+                        s.fy = 0.7f;
+                        rings.push_back ({ C.x, C.y, 0.0f, 0 });
+                        for (int k = 0; k < 8; ++k)
+                            emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 20.0f - rnd.nextFloat() * 40.0f, (rnd.nextFloat() - 0.5f) * 160.0f, -30.0f - rnd.nextFloat() * 80.0f, 0.5f, 4.0f, k % 2 ? neonOf() : 0xfff1ece0, 1);
+                        float nx = C.x, ny = C.y;
+                        for (int tries = 0; tries < 8 && std::hypot (nx - C.x, ny - C.y) < 220.0f; ++tries)
+                        {
+                            nx = 60.0f + rnd.nextFloat() * (float) (getWidth() - 120);
+                            ny = 220.0f + rnd.nextFloat() * (float) (getHeight() - 260);
+                        }
+                        C.x = nx; C.y = ny;
+                        rings.push_back ({ C.x, C.y, 0.0f, 0 });
+                        say2 ("BZZT!", 0.8f);
+                    }
+                    if (s.t >= 5.0f) { C.card = false; say2 ("BACK ON AIR.", 1.3f); return true; }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- MAW
+                case Step::Eat:                                                            // he eats a knob, chews, and spits it out somewhere else
+                {
+                    if (! s.started)
+                    {
+                        s.started = true; C.face = s.face;
+                        holdParam = s.i; holdGesture = false; inUse.insert (s.i);
+                    }
+                    if (s.t < 0.6f) { C.sq = -0.05f - 0.05f * std::sin (s.t * 20.0f); C.rot = 0.1f * (float) C.face; return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true;
+                        auto& d = addDeco (dCover, (float) s.aim.x, (float) s.aim.y, 3.7f);
+                        d.param = s.i;
+                        say2 ("NOM NOM NOM", 1.6f);
+                        for (int k = 0; k < 6; ++k) emit ((float) s.aim.x, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 120.0f, -20.0f - rnd.nextFloat() * 60.0f, 0.5f, 4.0f, 0xffa6ff2e, 1);
+                    }
+                    if (s.t < 3.2f) { C.sq = 0.05f * std::sin (s.t * 18.0f); C.rot = std::sin (s.t * 12.0f) * 0.05f; return false; }
+                    if (s.c < 0.5f)
+                    {
+                        s.c = 1.0f;
+                        const float cur = getNorm (s.i), lo = s.i == AE_S ? 0.35f : 0.04f, hi = 0.96f;
+                        setInstant (s.i, cur < 0.5f ? hi - rnd.nextFloat() * 0.2f : lo + rnd.nextFloat() * 0.2f);
+                        holdParam = -1; inUse.erase (s.i);
+                        const auto m = mouthPoint();
+                        for (int k = 0; k < 8; ++k)
+                        {
+                            const float T = 0.4f + rnd.nextFloat() * 0.15f;
+                            const float ex = (float) s.aim.x + (rnd.nextFloat() - 0.5f) * 28.0f, ey = (float) s.aim.y + (rnd.nextFloat() - 0.5f) * 20.0f;
+                            goos.push_back ({ m.x, m.y, (ex - m.x) / T, (ey - m.y) / T - 450.0f * T, 0.0f, T, ex, ey });
+                        }
+                        say2 (rnd.nextBool() ? "PTOOEY!" : "BLARRGH!", 1.2f);
+                        C.sq = 0.12f;
+                    }
+                    C.rot = 0.0f; C.sq *= 0.9f;
+                    if (s.t >= 4.0f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Burp:
+                {
+                    if (! s.started) { s.started = true; s.from = C.size; }
+                    if (s.t < 0.9f)
+                    {
+                        const float u = s.t / 0.9f;
+                        C.size = s.from * (1.0f + 0.16f * u);
+                        C.rot = std::sin (s.t * 40.0f) * 0.04f * u;
+                        return false;
+                    }
+                    if (! s.fired)
+                    {
+                        s.fired = true;
+                        say2 ("BWAAARF!", 1.5f);
+                        const auto m = mouthPoint();
+                        for (int k = 0; k < 18; ++k)
+                            emit (m.x + (float) C.face * (4.0f + rnd.nextFloat() * 12.0f), m.y + (rnd.nextFloat() - 0.5f) * 10.0f,
+                                  (float) C.face * (40.0f + rnd.nextFloat() * 90.0f), (rnd.nextFloat() - 0.5f) * 30.0f - 8.0f, 1.2f + rnd.nextFloat() * 0.5f, 7.0f, 0xff8fd43a, 0);
+                    }
+                    const float u = juce::jmin (1.0f, (s.t - 0.9f) / 0.5f);
+                    C.size = s.from * (1.16f - 0.16f * u);
+                    if (s.t < 1.3f) C.x -= (float) C.face * 70.0f * (1.3f - s.t) * dt;
+                    C.x = juce::jlimit (16.0f, (float) getWidth() - 16.0f, C.x);
+                    if (s.t >= 1.9f) { C.size = s.from; C.rot = 0.0f; return true; }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- RAZOR
+                case Step::Mime:                                                           // trapped in an invisible box
+                {
+                    constexpr float total = 4.8f;
+                    if (! s.started)
+                    {
+                        s.started = true; s.fx = C.x;
+                        auto& d = addDeco (dBox, C.x, C.y, total + 0.6f);
+                        d.a = 46.0f; d.b = 100.0f;
+                        say2 ("...", 1.4f);
+                    }
+                    const float amp = s.t < 2.6f ? 33.0f : 31.0f + std::sin (s.t * 40.0f) * 2.0f;
+                    const float ph = s.t * 2.2f;
+                    C.x = s.fx + amp * std::sin (ph);
+                    C.face = std::cos (ph) > 0.0f ? 1 : -1;
+                    C.ph += dt * 9.0f; C.walking = std::abs (std::cos (ph)) > 0.25f;                 // he stops to feel the wall
+                    C.rot = std::abs (std::cos (ph)) < 0.25f ? 0.05f * (float) C.face : 0.0f;
+                    if (s.t > 2.6f && ! s.fired) { s.fired = true; say2 ("...!", 1.2f); }
+                    if (s.t >= total) { C.x = s.fx; C.rot = 0.0f; say2 ("VOILA!", 1.0f); return true; }
+                    return false;
+                }
+
+                case Step::Baguette:                                                       // a baguette, a knob, a sad ending
+                {
+                    if (! s.started) { s.started = true; C.face = s.face; C.prop = 1; C.propA = -1.3f; }
+                    if (s.t < 0.4f) { C.propA = -1.3f; return false; }
+                    if (s.t < 0.75f) { C.propA = -1.3f + 2.2f * (s.t - 0.4f) / 0.35f; return false; }
+                    if (s.t < 1.1f)  { C.propA = 0.9f - 2.2f * (s.t - 0.75f) / 0.35f; return false; }
+                    if (s.t < 1.3f)  { C.propA = -1.3f + 2.2f * (s.t - 1.1f) / 0.2f; return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true;
+                        C.prop = 2; C.propA = 0.9f;
+                        const float cur = getNorm (s.i), lo = s.i == AE_S ? 0.35f : 0.04f, hi = 0.96f;
+                        setInstant (s.i, cur < 0.5f ? hi - rnd.nextFloat() * 0.15f : lo + rnd.nextFloat() * 0.15f);
+                        for (int k = 0; k < 14; ++k)
+                            emit ((float) s.aim.x - (float) C.face * 8.0f, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 200.0f, -60.0f - rnd.nextFloat() * 140.0f, 0.9f, 3.0f, k % 3 ? 0xffd9a35b : 0xff7a4a1c, 1);
+                        say2 ("MON BAGUETTE!", 1.8f);
+                    }
+                    C.sq = 0.06f * std::sin (s.t * 22.0f);
+                    C.rot = std::sin (s.t * 14.0f) * 0.05f;
+                    if (s.t >= 2.7f) { C.prop = 0; C.sq = 0.0f; C.rot = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Zap:                                                            // one instant tweak (RAZOR's blink barrage)
+                {
+                    if (! s.fired)
+                    {
+                        s.fired = true;
+                        if (inUse.count (s.i) == 0) setInstant (s.i, s.a);
+                        for (int k = 0; k < 6; ++k) emit ((float) s.aim.x, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 160.0f, (rnd.nextFloat() - 0.5f) * 160.0f, 0.4f, 4.0f, neonOf(), 1);
+                        C.sq = 0.1f;
+                    }
+                    C.sq *= 0.8f;
+                    if (s.t >= 0.12f) { C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- AGENT
+                case Step::Scan:
+                {
+                    constexpr float sweep = 2.2f;
+                    if (! s.started) { s.started = true; addDeco (dLaser, 0.0f, 0.0f, sweep); say2 ("SCANNING.", 1.6f); }
+                    const float sy = 50.0f + ((float) getHeight() - 50.0f) * juce::jmin (1.0f, s.t / sweep);
+                    for (size_t k = 0; k < scanTargets.size() && k < 8; ++k)
+                        if ((s.i & (1 << k)) == 0 && sy >= (float) scanTargets[k].b.getY())
+                        {
+                            s.i |= (1 << k);
+                            auto& d = addDeco (dReticle, (float) scanTargets[k].aim.x, (float) scanTargets[k].aim.y, 5.5f);
+                            d.a = (float) scanTargets[k].b.getWidth() + 10.0f; d.b = (float) scanTargets[k].b.getHeight() + 10.0f; d.param = scanTargets[k].param;
+                            if (k == 0) say2 ("TARGET ACQUIRED.", 1.6f);
+                        }
+                    if (s.t >= sweep + 0.5f) return true;
+                    return false;
+                }
+
+                case Step::Stamp:                                                          // DENIED
+                {
+                    static const char* const words[] = { "DENIED", "CLASSIFIED", "REJECTED", "VOID" };
+                    if (! s.started) { s.started = true; C.prop = 6; C.propA = 0.0f; C.face = s.face; }
+                    if (s.t < 0.5f) { C.propA = s.t / 0.5f; return false; }
+                    if (s.t < 0.62f) { C.propA = 1.0f - (s.t - 0.5f) / 0.12f; return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true; C.propA = 0.0f; C.sq = 0.12f;
+                        auto& d = addDeco (dStamp, (float) s.aim.x, (float) s.aim.y, 6.0f, words[rnd.nextInt (4)], 0xffd62839);
+                        d.param = s.i;
+                        if (getNorm (s.i) > 0.5f && inUse.count (s.i) == 0) setInstant (s.i, 0.0f);
+                        else say2 ("ALREADY DENIED.", 1.4f);
+                        for (int k = 0; k < 8; ++k) emit ((float) s.aim.x, (float) s.aim.y, (rnd.nextFloat() - 0.5f) * 160.0f, -20.0f - rnd.nextFloat() * 60.0f, 0.4f, 4.0f, 0xffd62839, 1);
+                    }
+                    C.sq *= 0.85f;
+                    if (s.t >= 1.5f) { C.prop = 0; C.sq = 0.0f; return true; }
+                    return false;
+                }
+
+                case Step::Comms:
+                {
+                    static const char* const mine[] = { "ALPHA TO BASE. KNOB SECURED.", "REQUESTING PERMISSION TO TWIST.", "ALPHA TO BASE. HE IS WATCHING.", "ALPHA TO BASE. I NEED COFFEE.", "ALPHA TO BASE. TARGET IS A KNOB." };
+                    static const char* const hq[]   = { "HQ: NEGATIVE.", "HQ: DENIED.", "HQ: WHO?", "HQ: DENIED.", "HQ: ARE YOU SURE?" };
+                    if (! s.started) { s.started = true; s.i = rnd.nextInt (5); say2 (mine[s.i], 2.4f); }
+                    if (s.t > 2.5f && ! s.fired)
+                    {
+                        s.fired = true;
+                        const float hx = C.x > (float) getWidth() * 0.6f ? C.x - 150.0f : C.x + 150.0f;
+                        addDeco (dRadio, juce::jlimit (110.0f, (float) getWidth() - 110.0f, hx), C.y - 100.0f * C.size, 2.2f, hq[s.i], 0xffa7a7b2);
+                    }
+                    if (s.t > 4.9f && s.c < 0.5f) { s.c = 1.0f; say2 ("UNDERSTOOD.", 1.3f); }
+                    if (s.t >= 5.8f) return true;
+                    return false;
+                }
+
+                // ---------------------------------------------------------------- LUNA
+                case Step::Donut:                                                          // she rides circles around a knob, and the knob turns
+                {
+                    constexpr float total = 3.0f, R = 54.0f;
+                    const float cx = (float) s.aim.x, cy = (float) s.aim.y + 18.0f;
+                    if (! s.started)
+                    {
+                        s.started = true;
+                        s.fx = std::atan2 ((C.y - cy) / 0.42f, C.x - cx);                // where she is on the ring
+                        s.fy = C.x; s.from = getNorm (s.i);
+                        s.d = C.y;
+                        holdParam = s.i; holdGesture = true; inUse.insert (s.i);
+                        if (touched.find (s.i) == touched.end()) touched[s.i] = { s.from, s.from };
+                        if (gesture) gesture (s.i, true);
+                        auto& d = addDeco (dTire, cx, cy, total + 5.0f);
+                        d.a = R; d.b = R * 0.42f; d.vx = s.fx; d.vy = 0.0f; d.param = s.i;
+                        say2 ("HOLD ON.", 1.2f);
+                    }
+                    const float ease = juce::jmin (1.0f, s.t / 0.4f) * juce::jmin (1.0f, (total - s.t) / 0.6f);
+                    const float w = 6.8f * juce::jmax (0.0f, ease);
+                    s.fx += w * dt;
+                    if (auto* d = findDeco (dTire, s.i)) d->vy = s.fx - d->vx;
+                    const float u0 = juce::jmin (1.0f, s.t / 0.35f);
+                    const float rx = cx + R * std::cos (s.fx), ry = cy + R * 0.42f * std::sin (s.fx);
+                    C.x = s.fy + (rx - s.fy) * u0; C.y = s.d + (ry - s.d) * u0;
+                    C.face = std::sin (s.fx) < 0.0f ? 1 : -1;
+                    C.rot = -0.14f * (float) C.face * juce::jmin (1.0f, ease * 2.0f);
+                    C.ph += dt * 22.0f; C.walking = true;
+                    if (((int) (s.t * 30.0f)) % 2 == 0)
+                        emit (C.x - (float) C.face * 22.0f, C.y - 3.0f, (rnd.nextFloat() - 0.5f) * 30.0f, -10.0f - rnd.nextFloat() * 12.0f, 0.9f, 6.0f, 0xffd8d8e0, 0);
+                    const float k = juce::jmin (1.0f, s.t / total);
+                    const float e = k * k * (3.0f - 2.0f * k);
+                    const float v = s.from + (s.a - s.from) * e;
+                    setNorm (s.i, v);
+                    touched[s.i].last = v;
+                    if (s.t >= total)
+                    {
+                        if (gesture) gesture (s.i, false);
+                        holdParam = -1; holdGesture = false; inUse.erase (s.i);
+                        C.rot = 0.0f;
+                        say2 ("TOO SLOW.", 1.2f);
+                        return true;
+                    }
+                    return false;
+                }
+
+                case Step::Stunt:                                                          // ramp, backflip, landing on a button
+                {
+                    if (! s.started)
+                    {
+                        s.started = true; s.fx = C.x; s.fy = C.y;
+                        C.face = s.a > C.x ? 1 : -1;
+                        auto& d = addDeco (dRamp, C.x + (float) C.face * 34.0f, C.y, 3.4f);
+                        d.a = (float) C.face;
+                        say2 ("WATCH THIS.", 1.4f);
+                    }
+                    if (s.t < 0.5f)                                                        // revving up
+                    {
+                        C.rot = -0.22f * (float) C.face * juce::jmin (1.0f, s.t / 0.2f);
+                        C.z = std::sin (s.t * 70.0f) * 0.8f; C.ph += dt * 26.0f; C.walking = true;
+                        if (((int) (s.t * 30.0f)) % 2 == 0) emit (C.x - (float) C.face * 26.0f, C.y - 3.0f, -(float) C.face * (40.0f + rnd.nextFloat() * 40.0f), -6.0f - rnd.nextFloat() * 14.0f, 0.6f, 6.0f, 0xffb4a58c, 2);
+                        return false;
+                    }
+                    const float u = juce::jmin (1.0f, (s.t - 0.5f) / 1.0f);
+                    C.x = s.fx + (s.a - s.fx) * u; C.y = s.fy + (s.b - s.fy) * u;
+                    C.z = std::sin (u * juce::MathConstants<float>::pi) * 85.0f;
+                    C.rot = -u * 6.2831853f * (float) C.face;
+                    if (! s.fired && u > 0.2f) { s.fired = true; say2 ("WHOOO!", 1.0f); }
+                    if (u >= 1.0f)
+                    {
+                        C.z = 0.0f; C.rot = 0.0f; C.sq = 0.15f;
+                        rings.push_back ({ C.x, C.y, 0.0f, 1 });
+                        for (int k = 0; k < 10; ++k) emit (C.x + (rnd.nextFloat() - 0.5f) * 40.0f, C.y - 3.0f, (rnd.nextFloat() - 0.5f) * 140.0f, -10.0f - rnd.nextFloat() * 30.0f, 0.6f, 6.0f, 0xffb4a58c, 2);
+                        say2 ("SMOOTH.", 1.0f);
+                        return true;
+                    }
+                    return false;
+                }
+
+                case Step::Flick:                                                          // she flicks the butt at a button, then lights another
+                {
+                    if (! s.started) { s.started = true; C.face = s.aim.x > (int) C.x ? 1 : -1; }
+                    if (s.t < 0.45f) { C.rot = -0.05f * (float) C.face; return false; }
+                    if (! s.fired)
+                    {
+                        s.fired = true; C.nocig = true; C.rot = 0.0f; C.sq = 0.08f;
+                        const auto tip = cigaretteTip();
+                        const float T = 0.65f;
+                        auto& d = addDeco (dButt, tip.x, tip.y, T);
+                        d.vx = ((float) s.aim.x - tip.x) / T;
+                        d.vy = ((float) s.aim.y - tip.y) / T - 350.0f * T;
+                        d.a = (float) s.aim.x; d.b = (float) s.aim.y; d.param = s.i;
+                        inUse.insert (s.i);
+                        say2 ("WHATEVER.", 1.1f);
+                    }
+                    C.sq *= 0.85f;
+                    if (s.t > 1.1f && C.prop != 3) { C.prop = 3; for (int k = 0; k < 4; ++k) emit (cigaretteTip().x, cigaretteTip().y, (rnd.nextFloat() - 0.5f) * 40.0f, -20.0f - rnd.nextFloat() * 20.0f, 0.3f, 3.0f, 0xffff9a2e, 1); }
+                    if (s.t > 1.8f && C.nocig) { C.nocig = false; C.prop = 0; say2 ("*PUFF*", 1.0f); }
+                    if (s.t >= 2.1f) return true;
+                    return false;
+                }
+
                 case Step::SetMode:
                     mode = (Mode) juce::roundToInt (s.a);
                     if (mode == Off) { C.out = false; teeth = 0.0f; }
@@ -1275,10 +1989,22 @@ namespace Assistant
         {
             if (! queue.empty() && queue.front().type == Step::Turn && queue.front().started)
                 endFocus (queue.front().i);
+            if (! queue.empty() && queue.front().started)
+            {
+                if (queue.front().type == Step::Burp) C.size = queue.front().from;
+                if (queue.front().type == Step::Mime) C.x = queue.front().fx;
+            }
+            if (holdParam >= 0)
+            {
+                if (holdGesture && gesture) gesture (holdParam, false);
+                inUse.erase (holdParam);
+                holdParam = -1; holdGesture = false;
+            }
+            ctl = false;
             endLinks();
             unhide();
             focusOn = false; armA = 0.0f;
-            C.sq = 0.0f; C.tele = 0.0f; C.hidden = false;
+            C.sq = 0.0f; C.tele = 0.0f; C.hidden = false; C.prop = 0; C.card = false; C.nocig = false; C.rot = 0.0f; C.z = 0.0f;
         }
 
         // STATIC, interrupted inside the logo: he pops out underneath it
@@ -1294,6 +2020,7 @@ namespace Assistant
         void startLinks()
         {
             links.clear();
+            linkAge = 0.0f;
             if (! findTargets) return;
             if (batch) batch (true);
             for (const auto& t : findTargets())
@@ -1301,7 +2028,7 @@ namespace Assistant
                 if (links.size() >= 44) break;
                 if (t.param < 0 || inUse.count (t.param) != 0 || ! mayTouch (t.param, getReal)) continue;
                 Link L;
-                L.param = t.param; L.toggle = t.kind == kToggle; L.aim = t.aim;
+                L.param = t.param; L.toggle = t.kind == kToggle; L.aim = t.aim; L.box = t.b; L.lastV = getNorm (t.param);
                 L.base = getNorm (t.param);
                 const float lo = t.param == AE_S ? 0.35f : 0.04f, hi = 0.96f;
                 L.off = juce::jlimit (lo - L.base, hi - L.base, (rnd.nextFloat() - 0.5f) * 0.5f);
@@ -1319,6 +2046,7 @@ namespace Assistant
 
         void runLinks (float t, float total)
         {
+            linkAge = t;
             const float env = juce::jmin (1.0f, t) * juce::jmin (1.0f, juce::jmax (0.0f, total - t) / 1.5f);
             const float prog = juce::jmin (1.0f, t / (total * 0.6f));
             for (auto& L : links)
@@ -1331,13 +2059,17 @@ namespace Assistant
                         const float to = L.base > 0.5f ? 0.0f : 1.0f;
                         setNorm (L.param, to);
                         touched[L.param].last = to;
+                        L.pulse = 1.0f;
                     }
+                    L.pulse *= 0.9f;
                     continue;
                 }
                 const float lo = L.param == AE_S ? 0.35f : 0.03f, hi = 0.97f;
                 const float v = juce::jlimit (lo, hi, L.base + L.off * prog + L.amp * env * std::sin (6.2831853f * L.f * t + L.ph));
                 setNorm (L.param, v);
                 touched[L.param].last = v;
+                L.pulse = juce::jmax (L.pulse * 0.88f, juce::jmin (1.0f, std::abs (v - L.lastV) * 40.0f));
+                L.lastV = v;
             }
         }
 
@@ -1349,6 +2081,8 @@ namespace Assistant
                 if (gesture) gesture (L.param, false);
                 inUse.erase (L.param);
             }
+            ghost = links;
+            unplugT = 0.5f;
             links.clear();
             if (batch) batch (false);
         }
@@ -1637,6 +2371,7 @@ namespace Assistant
         {
             const auto& im = imgs[(size_t) pose][(size_t) juce::jlimit (0, 4, glowStep)];
             if (! im.isValid() || C.hidden || inLogoNow()) return;
+            if (C.card) { drawCard (g); return; }
             const float px = (float) kImg * 0.5f, py = (float) Monsters::kPad + (float) Monsters::N * (float) kScale;       // the feet
             const float x = std::round (C.x), y = std::round (C.y - C.z);
             if (! held)
@@ -1661,7 +2396,9 @@ namespace Assistant
                 g.restoreState();
             }
 
-            if (theme == 5)                                                           // LUNA's cigarette
+            if (C.prop != 0) drawProp (g, x, y);
+
+            if (theme == 5 && ! C.nocig)                                              // LUNA's cigarette
             {
                 const auto tip = cigaretteTip();
                 const float f = (float) C.face, len = 8.0f * C.size, x0 = tip.x - f * len;
@@ -1801,44 +2538,411 @@ namespace Assistant
             if (! links.empty())
             {
                 const juce::String t = "CONNECTED";
-                const int w = Monsters::Font::width (t, 2);
-                g.setColour (juce::Colour (0xff0e0d10)); g.fillRect (lb.getCentreX() - w / 2 - 6, lb.getBottom() + 6, w + 12, 22);
-                g.setColour (neon); g.drawRect (lb.getCentreX() - w / 2 - 6, lb.getBottom() + 6, w + 12, 22, 2);
-                Monsters::Font::draw (g, t, lb.getCentreX() - w / 2, lb.getBottom() + 13, 2, juce::Colour (0xfff1ece0));
+                const int w = Monsters::Font::width (t, 2), x = lb.getRight() + 14, y = lb.getCentreY() - 11;
+                g.setColour (juce::Colour (0xff0e0d10)); g.fillRect (x, y, w + 22, 22);
+                g.setColour (neon); g.drawRect (x, y, w + 22, 22, 2);
+                g.fillRect (x + 6, y + 8, 6, 6);
+                Monsters::Font::draw (g, t, x + 18 - 6 + 6, y + 7, 2, juce::Colour (0xfff1ece0));
+                if (linkAge < 0.45f)                                                  // the picture tube switches on: a line that opens up
+                {
+                    const float u = linkAge / 0.45f;
+                    const int h = u < 0.5f ? 2 + (int) (u / 0.5f * (float) lb.getHeight()) : lb.getHeight();
+                    g.setColour (juce::Colours::white.withAlpha (u < 0.5f ? 0.95f : 1.0f - (u - 0.5f) * 2.0f));
+                    g.fillRect (lb.getX() - 6, lb.getCentreY() - h / 2, lb.getWidth() + 12, h);
+                }
             }
         }
 
-        // ...and the lightning from it to everything it controls
+        // ---------------------------------------------------------------------------- STATIC is connected: a circuit board over the whole plug-in
+        static void pixelLine (juce::Graphics& g, juce::Point<int> a, juce::Point<int> b, int th)
+        {
+            g.fillRect (juce::jmin (a.x, b.x) - th / 2, juce::jmin (a.y, b.y) - th / 2, std::abs (b.x - a.x) + th, std::abs (b.y - a.y) + th);
+        }
+
+        // the four corners of a trace: logo, down to the bus, along the bus, down to the control
+        struct Trace { juce::Point<int> p[4]; float len[3]; float total; };
+
+        Trace traceFor (const Link& L, int idx, juce::Rectangle<int> lb) const
+        {
+            Trace t;
+            const int busY = lb.getBottom() + 8, lx = lb.getCentreX();
+            const int dropX = L.aim.x + (idx % 5 - 2) * 3;
+            const int endY = juce::jmax (busY + 6, L.box.getY() - 4);
+            t.p[0] = { lx, lb.getBottom() }; t.p[1] = { lx, busY }; t.p[2] = { dropX, busY }; t.p[3] = { dropX, endY };
+            t.total = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                t.len[k] = (float) (std::abs (t.p[k + 1].x - t.p[k].x) + std::abs (t.p[k + 1].y - t.p[k].y));
+                t.total += t.len[k];
+            }
+            return t;
+        }
+
+        static juce::Point<int> traceAt (const Trace& t, float dist)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                if (dist <= t.len[k] || k == 2)
+                {
+                    const float f = t.len[k] > 0.0f ? juce::jlimit (0.0f, 1.0f, dist / t.len[k]) : 1.0f;
+                    return { t.p[k].x + (int) ((float) (t.p[k + 1].x - t.p[k].x) * f), t.p[k].y + (int) ((float) (t.p[k + 1].y - t.p[k].y) * f) };
+                }
+                dist -= t.len[k];
+            }
+            return t.p[3];
+        }
+
         void drawLinks (juce::Graphics& g) const
         {
-            if (links.empty() || ! logoBounds) return;
+            const bool live = ! links.empty();
+            const auto& use = live ? links : ghost;
+            if (use.empty() || ! logoBounds) return;
             const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
+            const juce::Colour neon (th.neon);
             const auto lb = logoBounds();
-            const float ox = (float) lb.getCentreX(), oy = (float) lb.getCentreY();
-            const int tick = (int) (time * 12.0f);
-            const float pulse = 0.35f + 0.25f * std::sin (time * 11.0f);
+            const float ext = live ? juce::jmin (1.0f, linkAge / 0.55f) : juce::jlimit (0.0f, 1.0f, unplugT / 0.5f);
+            const juce::Colour wire = neon.interpolatedWith (juce::Colour (0xff0e0d10), 0.5f);
+            const juce::Colour dark (0xff0e0d10);
+
             int idx = 0;
-            for (const auto& L : links)
+            for (const auto& L : use)
             {
-                const float tx = (float) L.aim.x, ty = (float) L.aim.y;
-                const float dist = std::hypot (tx - ox, ty - oy);
-                const int n = juce::jmax (2, (int) (dist / 18.0f));
-                juce::Path path;
-                path.startNewSubPath (ox, oy);
-                for (int k = 1; k < n; ++k)
+                const auto tr = traceFor (L, idx, lb);
+                // the wire: dark edge, then colour (grows out of the logo and, when he unplugs, is pulled back in)
+                float left = ext * tr.total;
+                for (int pass = 0; pass < 2; ++pass)
                 {
-                    const float f = (float) k / (float) n;
-                    const float jit = (hash2 (tick + idx * 7, k) - 0.5f) * 16.0f;
-                    path.lineTo (std::floor ((ox + (tx - ox) * f - (ty - oy) / dist * jit) / 2.0f) * 2.0f, std::floor ((oy + (ty - oy) * f + (tx - ox) / dist * jit) / 2.0f) * 2.0f);
+                    g.setColour (pass == 0 ? dark : wire);
+                    float rem = left;
+                    for (int k = 0; k < 3 && rem > 0.0f; ++k)
+                    {
+                        const float f = tr.len[k] > 0.0f ? juce::jmin (1.0f, rem / tr.len[k]) : 1.0f;
+                        const juce::Point<int> b (tr.p[k].x + (int) ((float) (tr.p[k + 1].x - tr.p[k].x) * f), tr.p[k].y + (int) ((float) (tr.p[k + 1].y - tr.p[k].y) * f));
+                        pixelLine (g, tr.p[k], b, pass == 0 ? 4 : 2);
+                        rem -= tr.len[k];
+                    }
                 }
-                path.lineTo (tx, ty);
-                g.setColour (juce::Colour (th.neon).withAlpha (pulse));
-                g.strokePath (path, juce::PathStrokeType (3.0f));
-                g.setColour (juce::Colour (0xfff1ece0).withAlpha (pulse + 0.15f));
-                g.strokePath (path, juce::PathStrokeType (1.0f));
-                g.setColour (juce::Colour (th.neon).withAlpha (0.8f));
-                g.drawRect ((int) tx - 14, (int) ty - 14, 28, 28, 2);
+
+                if (live && ext >= 1.0f)
+                {
+                    // data packets running to the control
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const float ph = std::fmod (time * (0.55f + 0.1f * (float) (idx % 4)) + (float) idx * 0.173f + (float) k * 0.5f, 1.0f);
+                        const auto pt = traceAt (tr, ph * tr.total);
+                        g.setColour (neon); g.fillRect (pt.x - 3 - (pt.x & 1), pt.y - 3 - (pt.y & 1), 6, 6);
+                        g.setColour (juce::Colour (0xfff1ece0)); g.fillRect (pt.x - 1 - (pt.x & 1), pt.y - 1 - (pt.y & 1), 2, 2);
+                    }
+
+                    // the control itself: pixel corner brackets, lit when it moves
+                    const auto bx = L.box.expanded (3);
+                    const int ln = 7;
+                    g.setColour (neon.interpolatedWith (juce::Colour (0xfff1ece0), juce::jlimit (0.0f, 1.0f, L.pulse)));
+                    g.fillRect (bx.getX(), bx.getY(), ln, 2);                  g.fillRect (bx.getX(), bx.getY(), 2, ln);
+                    g.fillRect (bx.getRight() - ln, bx.getY(), ln, 2);         g.fillRect (bx.getRight() - 2, bx.getY(), 2, ln);
+                    g.fillRect (bx.getX(), bx.getBottom() - 2, ln, 2);         g.fillRect (bx.getX(), bx.getBottom() - ln, 2, ln);
+                    g.fillRect (bx.getRight() - ln, bx.getBottom() - 2, ln, 2); g.fillRect (bx.getRight() - 2, bx.getBottom() - ln, 2, ln);
+                    if (L.pulse > 0.15f)
+                    {
+                        g.setColour (neon.withAlpha (0.35f * L.pulse));
+                        g.drawRect (bx, 1);
+                    }
+                    if (idx % 3 == 0)                                           // a channel tag on some of them
+                    {
+                        const juce::String tag = "CH " + juce::String (idx + 1).paddedLeft ('0', 2);
+                        const int w = Monsters::Font::width (tag, 1);
+                        g.setColour (dark); g.fillRect (bx.getX(), bx.getY() - 11, w + 6, 10);
+                        g.setColour (neon); g.drawRect (bx.getX(), bx.getY() - 11, w + 6, 10, 1);
+                        Monsters::Font::draw (g, tag, bx.getX() + 3, bx.getY() - 9, 1, juce::Colour (0xfff1ece0));
+                    }
+                }
                 ++idx;
+            }
+
+            if (live)                                                           // a slow scanline over the whole thing
+            {
+                const float f = std::fmod (time * 0.33f, 1.0f);
+                const int y = lb.getBottom() + (int) (f * (float) (getHeight() - lb.getBottom())) / 2 * 2;
+                g.setColour (neon.withAlpha (0.07f)); g.fillRect (0, y - 22, getWidth(), 22);
+                g.setColour (neon.withAlpha (0.35f)); g.fillRect (0, y, getWidth(), 2);
+            }
+        }
+
+        // ---------------------------------------------------------------------------- the lasting things on the screen
+        static bool decoInFront (int k) { return k == dStamp || k == dLaser || k == dRoll || k == dSnow || k == dRadio || k == dButt || k == dReticle; }
+
+        void drawDecos (juce::Graphics& g, bool front) const
+        {
+            const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
+            const int W = getWidth(), H = getHeight();
+            for (const auto& d : decos)
+            {
+                if (decoInFront (d.kind) != front) continue;
+                const float u = d.age / d.life;
+                const float fadeOut = juce::jlimit (0.0f, 1.0f, (d.life - d.age) / juce::jmin (1.5f, d.life * 0.4f));
+                switch (d.kind)
+                {
+                    case dTag:                                                 // SKRIM's spray paint
+                    {
+                        const juce::String& t = d.text;
+                        const int sc = 3, w = Monsters::Font::width (t, sc), x0 = (int) d.x - w / 2, y0 = (int) d.y - 10;
+                        const float prog = juce::jmin (1.0f, d.age / juce::jmax (0.1f, d.b));
+                        g.saveState();
+                        g.reduceClipRegion (juce::Rectangle<int> (x0 - 6, y0 - 8, (int) ((float) w * prog) + 10, 120));
+                        for (auto o : { juce::Point<int> (-3, 0), juce::Point<int> (3, 0), juce::Point<int> (0, -3), juce::Point<int> (0, 3) })
+                            Monsters::Font::draw (g, t, x0 + o.x, y0 + o.y, sc, juce::Colour (0xff0e0d10).withAlpha (0.85f * fadeOut));
+                        Monsters::Font::draw (g, t, x0, y0, sc, juce::Colour (d.col).withAlpha (fadeOut));
+                        g.setColour (juce::Colour (d.col).withAlpha (fadeOut));
+                        for (int k = 0; k < 4; ++k)                                   // paint runs down
+                        {
+                            const int len = (int) juce::jlimit (0.0f, 6.0f + 18.0f * hash2 ((int) d.x, k), (d.age - 1.2f) * 9.0f);
+                            if (len > 0) g.fillRect (x0 + (int) ((float) w * ((float) k + 0.5f) / 4.0f) / 2 * 2, y0 + 22, 3, len);
+                        }
+                        g.restoreState();
+                        break;
+                    }
+                    case dTire:                                                // LUNA's donut marks
+                    {
+                        if (d.vy <= 0.0f) break;
+                        juce::Path p;
+                        const int n = juce::jmax (2, (int) (d.vy * 8.0f));
+                        for (int k = 0; k <= n; ++k)
+                        {
+                            const float a = d.vx + d.vy * (float) k / (float) n;
+                            const juce::Point<float> pt (d.x + d.a * std::cos (a), d.y + d.b * std::sin (a));
+                            if (k == 0) p.startNewSubPath (pt); else p.lineTo (pt);
+                        }
+                        g.setColour (juce::Colour (0xff0e0d10).withAlpha (0.55f * fadeOut));
+                        g.strokePath (p, juce::PathStrokeType (5.0f));
+                        break;
+                    }
+                    case dCover:                                               // MAW's goo over a knob
+                    {
+                        const float grow = juce::jmin (1.0f, d.age / 0.2f);
+                        const int r = (int) ((20.0f + 3.0f * std::sin (d.age * 14.0f)) * grow) / 2 * 2;
+                        const int x = (int) d.x, y = (int) d.y;
+                        g.setColour (juce::Colour (0xff1f3a08)); g.fillRect (x - r - 2, y - r - 2, 2 * r + 4, 2 * r + 4);
+                        g.setColour (juce::Colour (0xffa6ff2e)); g.fillRect (x - r, y - r, 2 * r, 2 * r);
+                        g.setColour (juce::Colour (0xfff0ffc0)); g.fillRect (x - r + 4, y - r + 4, 6, 6); g.fillRect (x - r + 12, y - r + 4, 3, 3);
+                        g.setColour (juce::Colour (0xffa6ff2e));
+                        for (int k = 0; k < 3; ++k) g.fillRect (x - r + 5 + k * 12, y + r, 4, 4 + (int) (6.0f * hash2 (k, 5) + 4.0f * std::sin (d.age * 6.0f + (float) k)));
+                        break;
+                    }
+                    case dSlime:
+                    {
+                        const int x = (int) d.x / 2 * 2, y = (int) d.y / 2 * 2;
+                        g.setColour (juce::Colour (0xff1f3a08).withAlpha (0.8f * fadeOut)); g.fillRect (x - 7, y - 1, 14, 5);
+                        g.setColour (juce::Colour (0xffa6ff2e).withAlpha (0.9f * fadeOut)); g.fillRect (x - 5, y, 10, 3);
+                        g.setColour (juce::Colour (0xfff0ffc0).withAlpha (0.8f * fadeOut)); g.fillRect (x - 3, y, 2, 1);
+                        break;
+                    }
+                    case dBox:                                                 // the mime's invisible box
+                    {
+                        const int hw = (int) d.a, hh = (int) d.b, cx = (int) d.x, bot = (int) d.y + 6;
+                        const juce::Colour c = juce::Colour (th.neon).withAlpha (0.9f * fadeOut);
+                        g.setColour (c);
+                        auto edge = [&] (float t0, int x1, int y1, int x2, int y2)
+                        {
+                            const float f = juce::jlimit (0.0f, 1.0f, (d.age - t0) / 0.6f);
+                            if (f <= 0.0f) return;
+                            const int len = std::abs (x2 - x1) + std::abs (y2 - y1);
+                            for (int k = 0; k < len; k += 8)
+                                if ((float) k / (float) len <= f)
+                                {
+                                    const int px = x1 + (x2 - x1) * k / len, py = y1 + (y2 - y1) * k / len;
+                                    g.fillRect (px - 1, py - 1, (x1 == x2 ? 3 : 6), (y1 == y2 ? 3 : 6));
+                                }
+                        };
+                        edge (0.4f, cx - hw, bot, cx - hw, bot - hh);
+                        edge (1.0f, cx - hw, bot - hh, cx + hw, bot - hh);
+                        edge (1.6f, cx + hw, bot - hh, cx + hw, bot);
+                        edge (2.2f, cx + hw, bot, cx - hw, bot);
+                        break;
+                    }
+                    case dGhost:                                               // RAZOR's afterimage
+                    {
+                        const auto& im = imgs[d.vx > 0.5f ? 1 : 0][0];
+                        if (! im.isValid()) break;
+                        const float px = (float) kImg * 0.5f, py = (float) Monsters::kPad + (float) Monsters::N * (float) kScale;
+                        g.setColour (juce::Colours::black.withAlpha (0.5f * (1.0f - u)));
+                        g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+                        g.drawImageTransformed (im, juce::AffineTransform::translation (-px, -py).scaled (d.a * d.b, d.b).translated (std::round (d.x), std::round (d.y)), false);
+                        break;
+                    }
+                    case dRamp:
+                    {
+                        const int x = (int) d.x, y = (int) d.y, f = (int) d.a;
+                        for (int k = 0; k < 6; ++k)
+                        {
+                            g.setColour (juce::Colour (0xff2a2a30)); g.fillRect (f > 0 ? x + k * 4 : x - k * 4 - 4, y - 3 * k - 4, 4, 3 * k + 4);
+                            g.setColour (juce::Colour (th.neon)); g.fillRect (f > 0 ? x + k * 4 : x - k * 4 - 4, y - 3 * k - 4, 4, 2);
+                        }
+                        break;
+                    }
+                    case dReticle:                                             // AGENT has found a target
+                    {
+                        const int w = (int) d.a, h = (int) d.b, x = (int) d.x - w / 2, y = (int) d.y - h / 2;
+                        const bool on = ((int) (d.age * 8.0f)) % 2 == 0 || d.age > 0.6f;
+                        g.setColour (juce::Colour (0xffe62a2a).withAlpha (on ? fadeOut : 0.0f));
+                        g.drawRect (x - 4, y - 4, w + 8, h + 8, 2);
+                        g.fillRect ((int) d.x - 1, y - 12, 2, 8); g.fillRect ((int) d.x - 1, y + h + 4, 2, 8);
+                        g.fillRect (x - 12, (int) d.y - 1, 8, 2); g.fillRect (x + w + 4, (int) d.y - 1, 8, 2);
+                        if (d.age < 4.0f) Monsters::Font::draw (g, "TARGET", x, y - 22, 1, juce::Colour (0xffe62a2a).withAlpha (fadeOut));
+                        break;
+                    }
+                    case dStamp:                                               // DENIED
+                    {
+                        const int sc = 3, w = Monsters::Font::width (d.text, sc) + 24, h = 7 * sc + 18;
+                        const float slam = d.age < 0.18f ? 1.0f + 1.6f * (1.0f - d.age / 0.18f) : 1.0f;
+                        g.saveState();
+                        g.addTransform (juce::AffineTransform::scale (slam, slam, d.x, d.y).rotated (-0.22f, d.x, d.y));
+                        const float a = juce::jmin (1.0f, d.age / 0.1f) * fadeOut;
+                        g.setColour (juce::Colour (d.col).withAlpha (0.2f * a)); g.fillRect ((int) d.x - w / 2, (int) d.y - h / 2, w, h);
+                        g.setColour (juce::Colour (d.col).withAlpha (a)); g.drawRect ((int) d.x - w / 2, (int) d.y - h / 2, w, h, 4);
+                        Monsters::Font::draw (g, d.text, (int) d.x - w / 2 + 12, (int) d.y - 7 * sc / 2, sc, juce::Colour (d.col).withAlpha (a));
+                        g.restoreState();
+                        break;
+                    }
+                    case dRadio:                                               // HQ answers
+                    {
+                        const int w = Monsters::Font::width (d.text, 2) + 16, h = 26, x = (int) d.x - w / 2, y = (int) d.y - h;
+                        const float a = juce::jmin (1.0f, d.age / 0.12f) * fadeOut;
+                        g.setColour (juce::Colour (0xff0e0d10).withAlpha (a)); g.fillRect (x, y, w, h);
+                        g.setColour (juce::Colour (d.col).withAlpha (a)); g.drawRect (x, y, w, h, 2);
+                        for (int k = 0; k < 3; ++k)                              // crackle in the corner
+                            g.fillRect (x + w - 8 + (int) (hash2 ((int) (time * 20.0f), k) * 6.0f), y + 3 + k * 3, 2, 2);
+                        Monsters::Font::draw (g, d.text, x + 8, y + 6, 2, juce::Colour (0xfff1ece0).withAlpha (a));
+                        break;
+                    }
+                    case dButt:
+                    {
+                        const int x = (int) d.x, y = (int) d.y;
+                        g.setColour (juce::Colour (0xfff1ece0)); g.fillRect (x - 4 + (int) (std::sin (d.age * 20.0f) * 3.0f), y - 1, 8, 3);
+                        g.setColour (juce::Colour (0xffff7a1c)); g.fillRect (x - 4 + (int) (std::sin (d.age * 20.0f) * 3.0f), y - 1, 2, 3);
+                        break;
+                    }
+                    case dLaser:                                               // the scanning line
+                    {
+                        const int y = 50 + (int) ((float) (H - 50) * u);
+                        g.setColour (juce::Colour (0xffe62a2a).withAlpha (0.10f)); g.fillRect (0, y - 30, W, 30);
+                        g.setColour (juce::Colour (0xffe62a2a).withAlpha (0.55f)); g.fillRect (0, y - 2, W, 4);
+                        g.setColour (juce::Colour (0xfff1ece0).withAlpha (0.8f)); g.fillRect (0, y - 1, W, 2);
+                        for (int x = 0; x < W; x += 24)                                   // tick marks, like a ruler
+                            g.fillRect (x, y + 3, 1, (x / 24) % 5 == 0 ? 7 : 3);
+                        break;
+                    }
+                    case dRoll:                                                // vertical hold: the picture rolls
+                    {
+                        const float f = std::fmod (u * 2.0f, 1.0f);
+                        const int y = (int) (f * (float) (H + 160)) - 100;
+                        g.setColour (juce::Colour (0xff0e0d10).withAlpha (0.40f)); g.fillRect (0, y, W, 90);
+                        for (int k = 0; k < 90; k += 6) { g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRect (0, y + k, W, 2); }
+                        g.setColour (juce::Colours::white.withAlpha (0.6f)); g.fillRect (0, y, W, 2); g.fillRect (0, y + 88, W, 2);
+                        for (int k = 0; k < 40; ++k)                                       // snow
+                        {
+                            const int tick = (int) (time * 30.0f);
+                            g.setColour (juce::Colours::white.withAlpha (0.5f));
+                            g.fillRect ((int) (hash2 (tick, k) * (float) W) / 2 * 2, y + (int) (hash2 (tick, k + 99) * 90.0f), 4 + (int) (hash2 (tick, k + 7) * 14.0f), 2);
+                        }
+                        break;
+                    }
+                    case dSnow:                                                // changing channel
+                    {
+                        const float a = std::sin (u * juce::MathConstants<float>::pi);
+                        const int tick = (int) (time * 30.0f), cell = 20;
+                        for (int cy = 0, row = 0; cy < H; cy += cell, ++row)
+                            for (int cx = 0, col = 0; cx < W; cx += cell, ++col)
+                            {
+                                const float h = hash2 (tick * 131 + row, col);
+                                g.setColour ((h > 0.5f ? juce::Colours::white : juce::Colours::black).withAlpha (0.8f * a * (0.5f + 0.5f * h)));
+                                g.fillRect (cx, cy, cell, cell);
+                            }
+                        static const juce::uint32 bars[7] = { 0xfff1ece0, 0xffe6d82a, 0xff2ad8e6, 0xff2ae65a, 0xffe62ad8, 0xffe62a2a, 0xff2a3ae6 };
+                        if (u > 0.3f && u < 0.7f)
+                            for (int k = 0; k < 7; ++k) { g.setColour (juce::Colour (bars[k]).withAlpha (0.9f)); g.fillRect (k * W / 7, H / 2 - 110, W / 7 + 1, 220); }
+                        break;
+                    }
+                    default: break;
+                }
+            }
+        }
+
+        // STATIC as a test card
+        void drawCard (juce::Graphics& g) const
+        {
+            static const juce::uint32 bars[7] = { 0xfff1ece0, 0xffe6d82a, 0xff2ad8e6, 0xff2ae65a, 0xffe62ad8, 0xffe62a2a, 0xff2a3ae6 };
+            const float sz = C.size;
+            const int w = (int) (42.0f * sz) / 7 * 7, h = (int) (52.0f * sz), x0 = (int) C.x - w / 2, y1 = (int) (C.y - C.z) - (int) (8.0f * sz), y0 = y1 - h;
+            g.setColour (juce::Colours::black.withAlpha (0.22f));
+            g.fillEllipse (C.x - 20.0f * sz, C.y - 2.0f, 40.0f * sz, 6.0f);
+            g.setColour (juce::Colour (0xff2a2a30));
+            g.fillRect (x0 + 5, y1, 5, (int) (8.0f * sz)); g.fillRect (x0 + w - 10, y1, 5, (int) (8.0f * sz));
+            g.fillRect (x0 - 4, y0 - 4, w + 8, h + 8);
+            const int tick = (int) (time * 20.0f);
+            for (int k = 0; k < 7; ++k)
+            {
+                g.setColour (juce::Colour (bars[k]));
+                g.fillRect (x0 + k * (w / 7), y0, w / 7, h);
+            }
+            for (int k = 0; k < 4; ++k)                                           // the picture slips now and then
+            {
+                if (hash2 (tick, k) < 0.2f)
+                {
+                    g.setColour (juce::Colour (0xfff1ece0).withAlpha (0.8f));
+                    g.fillRect (x0, y0 + (int) (hash2 (tick, k + 5) * (float) h) / 2 * 2, w, 3);
+                }
+            }
+            g.setColour (juce::Colour (0xff0e0d10)); g.fillRect (x0, y1 - 8, w, 8);
+            g.setColour (((int) (time * 2.0f)) % 2 == 0 ? juce::Colour (0xffe62a2a) : juce::Colour (0xff0e0d10)); g.fillRect (x0 + w - 8, y1 - 6, 4, 4);
+        }
+
+        // what a character holds in its hand
+        void drawProp (juce::Graphics& g, float x, float y) const
+        {
+            const float f = (float) C.face, sz = C.size;
+            const float hx = x + f * 12.0f * sz, hy = y - 28.0f * sz;
+            switch (C.prop)
+            {
+                case 1: case 2:                                                   // a baguette, or what is left of it
+                {
+                    const float len = (C.prop == 1 ? 34.0f : 13.0f) * sz;
+                    g.saveState();
+                    g.addTransform (juce::AffineTransform::rotation (C.propA * f, hx, hy));
+                    const float x0 = f > 0.0f ? hx : hx - len;
+                    g.setColour (juce::Colour (0xff7a4a1c)); g.fillRect (x0 - 1.0f, hy - 4.0f * sz, len + 2.0f, 8.0f * sz);
+                    g.setColour (juce::Colour (0xffd9a35b)); g.fillRect (x0, hy - 3.0f * sz, len, 6.0f * sz);
+                    g.setColour (juce::Colour (0xff7a4a1c));
+                    for (float k = 6.0f; k < len - 4.0f; k += 8.0f) g.fillRect (x0 + k, hy - 2.0f * sz, 2.0f, 4.0f * sz);
+                    g.restoreState();
+                    break;
+                }
+                case 3:                                                           // a lighter, with a flame at the cigarette
+                {
+                    const auto tip = cigaretteTip();
+                    g.setColour (juce::Colour (0xffc9c9d4)); g.fillRect (tip.x + f * 3.0f - 2.0f, tip.y + 2.0f, 5.0f, 8.0f);
+                    const int fl = 4 + (int) (hash2 ((int) (time * 25.0f), 3) * 4.0f);
+                    g.setColour (juce::Colour (0xffff7a1c)); g.fillRect (tip.x + f * 3.0f - 2.0f, tip.y - 2.0f - (float) fl, 4.0f, (float) fl + 4.0f);
+                    g.setColour (juce::Colour (0xffffe27a)); g.fillRect (tip.x + f * 3.0f - 1.0f, tip.y - (float) fl * 0.5f, 2.0f, (float) fl * 0.5f + 3.0f);
+                    break;
+                }
+                case 5:                                                           // a remote
+                {
+                    const float ry = hy - 6.0f;
+                    g.setColour (juce::Colour (0xff0e0d10)); g.fillRect (hx - 4.0f, ry, 9.0f, 16.0f);
+                    g.setColour (juce::Colour (0xffe62a2a)); g.fillRect (hx - 1.0f, ry + 3.0f, 3.0f, 3.0f);
+                    g.setColour (juce::Colour (0xfff1ece0)); g.fillRect (hx - 2.0f, ry + 9.0f, 5.0f, 2.0f);
+                    if (((int) (time * 12.0f)) % 2 == 0) { g.setColour (juce::Colour (0xffe62a2a)); g.fillRect (hx + f * 8.0f, ry - 2.0f, 3.0f, 3.0f); }
+                    break;
+                }
+                case 6:                                                           // a rubber stamp
+                {
+                    const float lift = C.propA * 22.0f * sz;
+                    g.setColour (juce::Colour (0xff8a8a92)); g.fillRect (hx - 3.0f, hy - 26.0f - lift, 6.0f, 14.0f);
+                    g.setColour (juce::Colour (0xff3d2f4a)); g.fillRect (hx - 9.0f, hy - 12.0f - lift, 18.0f, 6.0f);
+                    g.setColour (juce::Colour (0xffd62839)); g.fillRect (hx - 9.0f, hy - 6.0f - lift, 18.0f, 3.0f);
+                    break;
+                }
+                default: break;
             }
         }
 
@@ -1881,6 +2985,14 @@ namespace Assistant
             if (glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || shake > 0.0f || mode == Intro || mode == Outro || (held && stageRect.contains (grabbed)))
                 now = now.getUnion (stageRect.expanded (14));
             if (! shards.empty()) now = getLocalBounds();
+
+            // the lasting things (the full-screen ones: the scanning line, the rolling picture, the snow)
+            for (const auto& d : decos)
+            {
+                if (d.kind == dLaser || d.kind == dRoll || d.kind == dSnow) { now = getLocalBounds(); break; }
+                now = now.getUnion (juce::Rectangle<int> ((int) d.x - 230, (int) d.y - 140, 460, 280));
+            }
+            if (! links.empty() || ! ghost.empty()) now = getLocalBounds();
 
             // particles, goo, flashes
             juce::Rectangle<int> fx;
@@ -1930,6 +3042,15 @@ namespace Assistant
         std::vector<Splat> splats;
         std::vector<Ring> rings;
         std::vector<Link> links;
+        std::vector<Deco> decos;
+        std::vector<Link> ghost;                               // the traces while they are pulled back
+        std::vector<Target> scanTargets;                       // AGENT's list
+        std::array<juce::Point<float>, 3> moshV {};
+        std::array<float, 3> moshCool {};
+        bool ctl = false;                                      // SKRIM moves his helpers himself (mosh pit, crowd surf)
+        int holdParam = -1;                                    // a parameter that a long step is working on
+        bool holdGesture = false;
+        float slimeT = 0.0f, linkAge = 0.0f, unplugT = 0.0f;
         std::set<int> inUse;                                   // parameters that a character is working on right now
         std::vector<Tween> tweens;
         std::vector<std::vector<juce::Point<int>>> rays;
