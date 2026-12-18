@@ -38,7 +38,7 @@ enum P : int
     MX9_SRC, MX9_DST, MX9_AMT, MX10_SRC, MX10_DST, MX10_AMT, MX11_SRC, MX11_DST, MX11_AMT, MX12_SRC, MX12_DST, MX12_AMT,
     MX13_SRC, MX13_DST, MX13_AMT, MX14_SRC, MX14_DST, MX14_AMT, MX15_SRC, MX15_DST, MX15_AMT, MX16_SRC, MX16_DST, MX16_AMT,
     // ---- sequencer (everything from SEQ_ON up to GEN_MODE is stored in presets)
-    SEQ_ON, SEQ_LATCH, SEQ_RETRIG, SEQ_LENGTH, SEQ_BARS, SEQ_RATE, SEQ_SWING, SEQ_GATE, SEQ_EVOLVE,
+    SEQ_ON, SEQ_LATCH, SEQ_RETRIG, SEQ_LENGTH, SEQ_BARS, SEQ_RATE, SEQ_SWING, SEQ_GATE, SEQ_EVOLVE, SEQ_SHIFT,
     // ---- generator
     GEN_MODE, GEN_HITS, GEN_ROT, GEN_DENSITY, GEN_ACCENT, GEN_SLIDE, GEN_LOCKS, GEN_SCALE, GEN_RANGE,
     // ---- globals
@@ -257,6 +257,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (SEQ_SWING,  "seqswing",  "Seq Swing", 0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (SEQ_GATE,   "seqgate",   "Seq Gate",  0.1f, 1.0f, 0.6f, 1.0f, "pct"),
     fl (SEQ_EVOLVE, "seqevolve", "Seq Evolve", 0.0f, 1.0f, 0.0f, 1.0f, "pct"),
+    it (SEQ_SHIFT,  "seqshift",  "Seq Shift", -15, 15, 0, "sint"),     // pushes the whole pattern later (+) or earlier (-), wrapping inside the bar length
     // ---- generator
     ch (GEN_MODE,    "genmode",    "Gen Mode", "RANDOM|EUCLID", 0),
     it (GEN_HITS,    "genhits",    "Gen Euclid Hits", 1, 16, 5, "int"),

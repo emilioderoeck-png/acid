@@ -677,6 +677,7 @@ public:
         seqOn = toggle (SEQ_ON, "SEQ");  latch = toggle (SEQ_LATCH, "LATCH");  retrig = toggle (SEQ_RETRIG, "RETRIG");
         rate = choice (SEQ_RATE, "RATE");
         bars = choice (SEQ_BARS, "BARS");
+        shiftBar = bar (SEQ_SHIFT, 56);
         length = knob (SEQ_LENGTH, "LENGTH");  swing = knob (SEQ_SWING, "SWING");  gate = knob (SEQ_GATE, "GATE");  evolve = knob (SEQ_EVOLVE, "EVOLVE");
 
         mode = choice (GEN_MODE, "MODE");
@@ -769,6 +770,14 @@ public:
                 barBtns[(size_t) b].setBounds (lr.removeFromRight (30).reduced (2, 1));
         }
         {
+            // the SHIFT bar under the grid: push the whole pattern later (right) or earlier (left), to find the groove
+            auto row = area.removeFromBottom (26).withTrimmedTop (2);
+            label (row.removeFromLeft (50), "SHIFT");
+            shiftBar->setBounds (row.removeFromLeft (360));
+            row.removeFromLeft (14);
+            note (row, "PUSH THE NOTES LATER (RIGHT) OR EARLIER (LEFT). DOUBLE-CLICK = 0.");
+        }
+        {
             const int gap = 14;
             const int cw  = (area.getWidth() - 3 * gap) / kNumSteps;
             int x = area.getX() + (area.getWidth() - (kNumSteps * cw + 3 * gap)) / 2;
@@ -827,7 +836,7 @@ public:
             }
             else
             {
-                g.setColour (proc.pattern.steps[(size_t) (viewBar * kNumSteps + i)].gate.load() ? TE::ink : TE::line);
+                g.setColour (proc.pattern.steps[(size_t) (viewBar * kNumSteps + slotFor (i))].gate.load() ? TE::ink : TE::line);
                 g.fillEllipse (c.x - d * 0.5f, c.y - d * 0.5f, d, d);
             }
         }
@@ -895,7 +904,15 @@ private:
         s.cut    = juce::roundToInt (c.lock.getValue());
         const int bar = proc.getViewBar();
         proc.pushUndo (3000 + bar * kNumSteps + i);            // dragging one step's slider is a single undo step
-        proc.editStep (bar, i, s);
+        proc.editStep (bar, slotFor (i), s);
+    }
+
+    // the column at position i of the bar shows the step of the pattern that plays there (SHIFT moves the pattern under the columns)
+    int slotFor (int i) const
+    {
+        const int len = juce::jmax (1, juce::roundToInt (proc.getParam (SEQ_LENGTH)));
+        if (i >= len) return i;
+        return ((i - juce::roundToInt (proc.getParam (SEQ_SHIFT))) % len + len) % len;
     }
 
     void updateBarButtons()
@@ -919,7 +936,7 @@ private:
         for (int i = 0; i < kNumSteps; ++i)
         {
             auto& c = columns[(size_t) i];
-            const auto s = proc.pattern.get (proc.getViewBar() * kNumSteps + i);
+            const auto s = proc.pattern.get (proc.getViewBar() * kNumSteps + slotFor (i));
 
             if (! c.offset.isMouseButtonDown()) c.offset.setValue ((double) s.offset, juce::dontSendNotification);
             if (! c.lock.isMouseButtonDown())   c.lock.setValue ((double) s.cut, juce::dontSendNotification);
@@ -934,6 +951,7 @@ private:
 
     ToggleWidget *seqOn = nullptr, *latch = nullptr, *retrig = nullptr;
     ChoiceWidget *rate = nullptr, *bars = nullptr, *mode = nullptr, *scale = nullptr, *range = nullptr;
+    BarWidget* shiftBar = nullptr;
     KnobWidget *length, *swing, *gate, *evolve, *hits, *rot, *density, *accents, *slides, *locks;
     juce::TextButton randomBtn { "RANDOM" }, mutateBtn { "MUTATE" }, copyBtn { "COPY TO ALL" }, clearBtn { "CLEAR" };
     MidiDragButton midiBtn { proc };

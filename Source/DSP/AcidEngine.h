@@ -34,6 +34,7 @@ public:
         double swing     = 0.0;     // 0..0.5, delays every second step
         double gateLen   = 0.6;     // fraction of the step the gate stays open
         float  evolve    = 0.0f;    // 0..1: chance per pattern cycle that the pattern mutates itself
+        int    shift     = 0;       // the pattern is pushed this many steps later (+) or earlier (-), wrapping inside the bar length
         bool   poly      = false;   // chord mode: with the sequencer off, every key you hold plays its own voice
     };
 
@@ -344,6 +345,13 @@ private:
         uiStep.store (-1);
     }
 
+    // the step of the pattern that plays at this position of the bar (SHIFT pushes the notes later or earlier)
+    int shiftedStep (int idx) const
+    {
+        const int len = std::max (1, seq.length);
+        return ((idx - seq.shift) % len + len) % len;
+    }
+
     void fire (int note, bool accent, bool legato, float vel = -1.0f)
     {
         voice.noteOn (note, accent, legato);
@@ -376,7 +384,7 @@ private:
             }
         }
 
-        const Step st = pattern->get (bar * kNumSteps + idx);
+        const Step st = pattern->get (bar * kNumSteps + shiftedStep (idx));
         stepCutT = (float) st.cut * 0.25f;     // quarter-octave units
 
         if (! st.gate)
@@ -400,7 +408,7 @@ private:
         }
 
         const int nextPos = (pos + 1) % total;
-        const Step next = pattern->get ((nextPos / seq.length) * kNumSteps + nextPos % seq.length);
+        const Step next = pattern->get ((nextPos / seq.length) * kNumSteps + shiftedStep (nextPos % seq.length));
         const bool nextTies = next.gate && next.tie;
 
         holdThrough  = st.slide || nextTies;

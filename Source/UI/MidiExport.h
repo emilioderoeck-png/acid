@@ -51,6 +51,7 @@ namespace MidiExport
         const double swing     = (double) proc.getParam (SEQ_SWING) * 0.5;
         const double gate      = (double) proc.getParam (SEQ_GATE);
         const int total = length * bars;
+        const int shift = juce::roundToInt (proc.getParam (SEQ_SHIFT));
         const int root  = 36;
 
         juce::MidiMessageSequence seq;
@@ -69,7 +70,7 @@ namespace MidiExport
 
         for (int n = 0; n < total; ++n)
         {
-            const Step st = proc.pattern.get ((n / length) * kNumSteps + (n % length));
+            const Step st = proc.pattern.get ((n / length) * kNumSteps + (((n % length) - shift) % length + length) % length);
             const int t0 = stepTick (n, stepTicks, swing);
             const int t1 = stepTick (n + 1, stepTicks, swing);
 

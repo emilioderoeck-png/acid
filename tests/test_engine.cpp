@@ -521,6 +521,31 @@ int main (int argc, char** argv)
         std::printf ("evolve: steps changed after 10 cycles: off %d, full %d\n", d0, d1);
         CHECK (d0 == 0 && d1 >= 3, "EVOLVE mutates the pattern over time and is inert at zero");
 
+        // shift: the whole pattern moves later / earlier inside the bar
+        {
+            auto firstOnset = [&] (int shift)
+            {
+                Rig q; q.values[SEQ_ON] = 1; q.values[SEQ_BARS] = 0; q.values[SEQ_SHIFT] = (float) shift;
+                q.values[CUTOFF] = 6000; q.values[ENV_AMT] = 0; q.values[D_TYPE] = 0;
+                for (int i = 0; i < kNumSteps; ++i) { Step st; st.gate = (i == 0); q.pattern.set (i, st); }
+                q.block(); q.engine.noteOn (36, 100);
+                const auto a = q.render (3.0);
+                const int win = (int) (0.01 * SR); bool quiet = true;
+                for (size_t i = 0; i + (size_t) win < a.l.size(); i += (size_t) win)
+                {
+                    double e = 0; for (int k = 0; k < win; ++k) e += (double) a.l[i + (size_t) k] * a.l[i + (size_t) k];
+                    const bool loud = e / win > 1e-4;
+                    if (loud && quiet) return (double) i / SR;
+                    quiet = ! loud;
+                }
+                return -1.0;
+            };
+            const double t0 = firstOnset (0), t4 = firstOnset (4), tm4 = firstOnset (-4);
+            std::printf ("shift: first note at %.3f (0), %.3f (+4), %.3f (-4)\n", t0, t4, tm4);
+            CHECK (t0 >= 0.0 && std::fabs ((t4 - t0) - 0.5) < 0.05, "SHIFT +4 pushes the pattern four steps (0.5 s) later");
+            CHECK (std::fabs ((tm4 - t0) - 1.5) < 0.05, "SHIFT -4 wraps round: the note comes 12 steps (1.5 s) later");
+        }
+
         // bars: a 2-bar loop with a different second bar plays bar 1 then bar 2, then loops
         {
             Rig b2; b2.values[SEQ_ON] = 1; b2.values[SEQ_BARS] = 1;            // 2 bars
