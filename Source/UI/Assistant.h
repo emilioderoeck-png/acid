@@ -1196,7 +1196,7 @@ namespace Assistant
         std::deque<Step> queue;
         std::vector<Shard> shards;
         std::vector<Tween> tweens;
-        std::vector<std::vector<juce::Point<float>>> rays;
+        std::vector<std::vector<juce::Point<int>>> rays;
         std::vector<Teeth> teethList;
         std::map<int, Touched> touched;
         std::array<std::array<juce::Image, 5>, 2> imgs;
