@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.20.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.21.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,11 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.21.0 (HEARTBREAK only): audio stems
+- **DRAG STEMS** (next to DRAG MIDI): drag it onto Logic's track area and every pad that has hits arrives as its own audio loop, one track each. A click saves them in a folder instead.
+- **One pad only**: drag a pad's `>` button (a click still plays the pad).
+- Each stem is that pad's lane run on its own through the whole bus (filters, distortion, delay, effects rack), 24-bit stereo WAV at the project sample rate and the tempo the host last told the plugin. The length is the time the lanes take to line up again (at least one bar, at most four) and the tail of the last hit wraps round, so it loops seamlessly. The stems add up to the full mix.
 
 ## What changed in 0.20.0 (ACIDsquared only): SHIFT
 - New **SHIFT** bar under the pattern grid (SEQ page). Drag it right to push the whole pattern later, left to push it earlier (-15 to +15 steps, wrapping round inside the bar LENGTH). Double-click puts it back to 0. The grid moves with it, so what you see is what plays, the playing-step light follows, and the MIDI drag-out uses the shifted pattern. It is a normal parameter: it can be automated and is saved with the project. Loading a preset sets it back to 0.

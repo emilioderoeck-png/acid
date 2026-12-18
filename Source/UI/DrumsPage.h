@@ -7,6 +7,7 @@
 #include <memory>
 #include "Pages.h"
 #include "Views.h"
+#include "StemExport.h"
 
 // HEARTBREAK's PADS page: an 8-pad sampler and step sequencer. Each pad plays a sound from the built-in library (280+ synthesised
 // kicks, snares, hats, percussion and metal) or a sample you load yourself, and has its own 16-step lane with its own length (polymeter).
@@ -157,6 +158,7 @@ public:
         addAndMakeVisible (randomBtn);
         addAndMakeVisible (clearBtn);
         addAndMakeVisible (midiBtn);
+        addAndMakeVisible (stemsBtn);
 
         grid = add<DrumGrid> (p);
 
@@ -195,6 +197,8 @@ public:
 
             r.trig.setButtonText (">");
             r.trig.onClick = [this, pad] { selected = pad; proc.triggerPad (pad); repaint(); };
+            r.trig.onStemDrag = [this, pad] { selected = pad; repaint(); StemExport::dragPad (proc, pad, &rows[(size_t) pad].trig); };
+            r.trig.setTooltip ("Click to play this pad. Drag it into Logic to drop this pad's loop as an audio file (a stem).");
             addAndMakeVisible (r.trig);
 
             r.level = add<MiniKnob> (p.apvts, b + (PAD1_LVL - PAD1_SMP));
@@ -245,6 +249,8 @@ public:
             clearBtn.setBounds  (h.removeFromLeft (70).withHeight (28).translated (0, 16));
             h.removeFromLeft (8);
             midiBtn.setBounds (h.removeFromLeft (100).withHeight (28).translated (0, 16));
+            h.removeFromLeft (6);
+            stemsBtn.setBounds (h.removeFromLeft (108).withHeight (28).translated (0, 16));
             h.removeFromLeft (16);
             waveView->setBounds (h.withTrimmedBottom (2));                          // the selected pad's waveform fills the rest
         }
@@ -453,7 +459,7 @@ private:
     struct Row
     {
         MenuParamButton* sound = nullptr;
-        juce::TextButton trig;
+        StemTrigger trig;
         MiniKnob *level = nullptr, *pitch = nullptr, *decay = nullptr, *pan = nullptr, *tone = nullptr, *drive = nullptr;
         MenuParamButton* choke = nullptr;
         ToggleWidget* mute = nullptr;
@@ -469,6 +475,7 @@ private:
     MiniKnob *swing = nullptr, *level = nullptr;
     juce::TextButton randomBtn { "RANDOM" }, clearBtn { "CLEAR" };
     MidiDragButton midiBtn { proc };
+    StemDragButton stemsBtn { proc };
     DrumGrid* grid = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> swingLabel, levelLabel, capRow;

@@ -79,6 +79,7 @@ public:
     int  getDrumStepPlaying (int pad) const { return engine.getDrums().uiStep (pad); }
     float getPadFlash (int pad) const { return engine.getDrums().uiPadFlash (pad); }
     const UserSample* getUserSample (int pad) const { return pad >= 0 && pad < kNumPads ? userSamples[(size_t) pad].get() : nullptr; }
+    float getHostBpm() const { return hostBpm.load(); }      // the tempo the host last told us (0 when it does not say): the stems are rendered at it
 #else
     // ---- step sequencer
     void randomizePattern();            // a new pattern, the same in every bar
@@ -150,6 +151,9 @@ private:
     mutable juce::CriticalSection undoLock;
     std::vector<UndoState> undoStack, redoStack;
     std::atomic<int> undoSuppress { 0 };
+#if ACID_HEARTBREAK
+    std::atomic<float> hostBpm { 0.0f };
+#endif
     int lastUndoKey = -1;
     juce::int64 lastUndoMs = 0;
 

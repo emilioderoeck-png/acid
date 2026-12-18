@@ -73,6 +73,8 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 tr.bpm = *bpm;
 #if ! ACID_HEARTBREAK
                 uiBpm.store ((float) *bpm);
+#else
+                hostBpm.store ((float) *bpm);
 #endif
             }
             tr.playing = pos->getIsPlaying();

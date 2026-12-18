@@ -374,6 +374,46 @@ int main()
         CHECK (ok, "randomiser keeps values in range and always puts a kick on pad 1");
     }
 
+    // --- stems: each pad rendered alone through the whole bus, as a seamless loop (the same procedure the plugin's DRAG STEMS uses)
+    {
+        auto stem = [&] (AtomicDrumPattern& p, int solo)
+        {
+            float vals[P_COUNT]; defaultValues (vals);
+            HbParams hb = buildHbParams (vals, vals, 0.0f, vals);
+            hb.drums.on = true; hb.drums.freeRun = false;
+            if (solo >= 0) for (int k = 0; k < kNumPads; ++k) if (k != solo) hb.drums.pad[k].mute = true;
+            const double loopQ = 16 * seqRateQuarters (0);
+            const int len = (int) std::lround (loopQ * 60.0 / BPM * SR);
+            auto eng = std::make_unique<HbEngine>();
+            eng->prepare (SR, &p);
+            HbEngine::Transport tr; tr.bpm = BPM; tr.playing = true; tr.havePpq = true;
+            std::vector<float> out ((size_t) len);
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < len; ++i)
+                {
+                    if (i % 256 == 0) { tr.ppq = c * loopQ + i / SR * QPS; eng->beginBlock (hb, tr); }
+                    float l, r; eng->renderSample (l, r);
+                    if (c == 2) out[(size_t) i] = l;
+                }
+            return out;
+        };
+        AtomicDrumPattern sp;
+        for (int i = 0; i < kNumPads; ++i) sp.clearLane (i);
+        sp.setLane (0, "x...x...x...x...");
+        sp.setLane (1, "....x.......x...");
+        sp.setLane (2, "..x...x...x...x.");
+        const auto mix = stem (sp, -1), kick = stem (sp, 0), snare = stem (sp, 1), hat = stem (sp, 2), none = stem (sp, 5);
+        std::vector<float> sum (mix.size());
+        for (size_t i = 0; i < mix.size(); ++i) sum[i] = kick[i] + snare[i] + hat[i];
+        double err = 0, ref = 0;
+        for (size_t i = 0; i < mix.size(); ++i) { err += (double) (mix[i] - sum[i]) * (mix[i] - sum[i]); ref += (double) mix[i] * mix[i]; }
+        std::printf ("      stems vs mix: error %.4f of %.4f\n", std::sqrt (err / mix.size()), std::sqrt (ref / mix.size()));
+        CHECK (rms (kick, 0, (int) kick.size()) > 0.01 && rms (snare, 0, (int) snare.size()) > 0.01, "a stem has the pad's hits in it");
+        CHECK (rms (none, 0, (int) none.size()) < 1.0e-6, "a pad with no hits gives a silent stem");
+        CHECK (std::sqrt (err / ref) < 0.12, "the stems add up to the full mix");
+        CHECK (std::fabs (kick[0]) > 0.001f || std::fabs (kick[40]) > 0.001f, "the hit on step 1 sits right at the start of the loop");
+    }
+
     std::printf ("\n%s (%d failures)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;
 }
