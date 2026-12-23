@@ -56,6 +56,8 @@ public:
         for (auto& row : phase) row.fill (0.0f);
         pitch = targetPitch = 48.0f;
         accentCur = accentTarget = 0.0f;
+        velOff = 0.0f;
+        velCur = 1.0f;
         gate = false;
         penvLevel = 0.0f;
         aenv.reset();
@@ -145,8 +147,10 @@ public:
     }
 
     // legato == true while a note is held: glide to the new pitch without retriggering (303 "slide")
-    void noteOn (int note, bool accent, bool legato)
+    // velocity: how hard the key was hit, as (velocity - 100) / 100; 0 leaves level and envelope alone (the sequencer)
+    void noteOn (int note, bool accent, bool legato, float velocity = 0.0f)
     {
+        velOff = velocity;
         targetPitch  = (float) note;
         accentTarget = accent ? 1.0f : 0.0f;
 
@@ -157,6 +161,7 @@ public:
         pitch = targetPitch;
         catchUp();
         if (silent) accentCur = accentTarget;                                // nothing is sounding: no ramp needed
+        if (silent) velCur = 1.0f + params.velo * velOff;
         if (analog > 0.0f)
         {
             if (freshPhases) randomisePhases();                             // from then on they run free
@@ -195,8 +200,10 @@ public:
         sNoise.snap(); sSmp.snap(); sCutoff.snap(); sReso.snap(); sEnvAmt.snap(); sVolume.snap();
         sDrive.snap(); sMix.snap(); sFm21.snap(); sFm32.snap(); sTune.snap();
         sCutoff2.snap(); sReso2.snap(); sMix2.snap(); sEnvAmt2.snap();
+        velCur = 1.0f + params.velo * velOff;
     }
 
+    float getPitch() const { return pitch; }
     bool  isSounding() const { return gate || aenv.isActive(); }
     float getAmpLevel() const { return aenv.getLevel(); }
     float getFilterLevel() const { return fenv.getLevel(); }
@@ -240,6 +247,7 @@ public:
         pitch     += (targetPitch  - pitch)     * glideCoef;
         accentCur += (accentTarget - accentCur) * sc;
         penvLevel -= penvLevel * penvCoef;
+        velCur    += (1.0f + params.velo * velOff - velCur) * sc;           // VELO: scales level and envelope depth
 
         const float ae  = aenv.next();
         const float fe  = fenv.next();
@@ -335,7 +343,7 @@ public:
 
         // ---- filter (the nonlinear types run at twice the rate; every path is delayed alike, so nothing combs)
         const float res = std::clamp (resC + m.reso, 0.0f, 1.0f);
-        float cutLog2 = cutoffC + m.cutoffOct + cutVar + envAmtC * fe * (5.0f + acc)
+        float cutLog2 = cutoffC + m.cutoffOct + cutVar + envAmtC * velCur * fe * (5.0f + acc)
                       + params.accentAmt * store * kStoreOct * (0.7f + 0.6f * res)
                       + params.keyTrack * (pitch + tuneC - 60.0f) * (1.0f / 12.0f);
         float fc = std::exp2 (cutLog2) * (1.0f + 0.2f * acc);
@@ -353,7 +361,7 @@ public:
         yL = thruL; yR = thruR;
         if (mix2C > 0.001f)
         {
-            const float cut2 = cutoff2C + m.cutoffOct + cutVar + envAmt2C * fe * 5.0f
+            const float cut2 = cutoff2C + m.cutoffOct + cutVar + envAmt2C * velCur * fe * 5.0f
                              + params.keyTrack * (pitch + tuneC - 60.0f) * (1.0f / 12.0f);
             const float fc2 = std::clamp (std::exp2 (cut2), 20.0f, 0.45f * sampleRate);
             const int type2 = params.filter2Type;
@@ -363,7 +371,7 @@ public:
         }
 
         // ---- amp + distortion (an accent also punches the level, following the filter envelope)
-        const float a = ae * (1.0f + acc * (0.7f + 0.35f * fe)) * m.ampGain;
+        const float a = ae * (1.0f + acc * (0.7f + 0.35f * fe)) * m.ampGain * velCur;
         yL *= a;
         yR *= a;
 
@@ -472,6 +480,7 @@ private:
     float pitch = 48.0f, targetPitch = 48.0f, glideCoef = 0.01f;
     float accentCur = 0.0f, accentTarget = 0.0f;
     float penvLevel = 0.0f, penvCoef = 0.01f;
+    float velOff = 0.0f, velCur = 1.0f;
     bool  gate = false, initialised = false;
     SampleSource src;
     double smpPos = 0.0;

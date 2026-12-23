@@ -17,6 +17,7 @@ enum P : int
     UNISON, UNI_DETUNE, UNI_SPREAD,
     TUNING, GLIDE, VOLUME, PENV_AMT, PENV_TIME,
     ANALOG,                 // drift, free-running oscillators, note-to-note variation
+    VELO,                   // how much key velocity scales level and filter-envelope depth
     // ---- filter + envelopes
     F_TYPE, CUTOFF, RESO, ENV_AMT, KEY_TRACK, ACCENT,
     F2_TYPE, F2_CUTOFF, F2_RESO, F2_ENV, F2_MIX, F2_ROUTE,     // second filter (serial or parallel)
@@ -46,6 +47,7 @@ enum P : int
     RAND_AMT,
     MACRO1, MACRO2, MACRO3, MACRO4,    // global performance knobs: not part of a scene or a preset
     POLY,                              // chord mode: play several notes at once (a setting of the plugin, not of a preset)
+    BEND,                              // pitch-bend range: set for your controller, so presets leave it alone
     P_COUNT
 };
 
@@ -87,7 +89,13 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC",
     "L1 RATE|L1 DEPTH|L2 RATE|L2 DEPTH|" \
     "DRIVE|DIST MIX|DLY MIX|DLY FB|DLY TONE|" \
     "FX1 MIX|FX1 P1|FX1 P2|FX1 P3|FX2 MIX|FX2 P1|FX2 P2|FX2 P3|FX3 MIX|FX3 P1|FX3 P2|FX3 P3|FX4 MIX|FX4 P1|FX4 P2|FX4 P3|ANALOG"
-#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
+// live sources (things that move while notes play) follow the knob names in the source list
+enum LiveSource { SRC_LFO1, SRC_LFO2, SRC_FILT_ENV, SRC_AMP_ENV, SRC_VELOCITY, SRC_NOTE, SRC_WHEEL, SRC_AFTERTOUCH, SRC_RANDOM, kNumLiveSources };
+#define ACID_LIVE_NAMES "LFO 1|LFO 2|FILT ENV|AMP ENV|VELOCITY|NOTE|MOD WHEEL|AFTERTOUCH|RANDOM"
+constexpr int kFirstLiveSrc = 1 + kNumMacros + 65;     // the source choice of LFO 1
+// saved projects store source positions: a knob added to kMappable from now on must be listed AFTER the live names here
+static_assert (kMappableCount == 65, "a new mappable knob must not move the live sources");
+#define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES "|" ACID_LIVE_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
 inline const ParamSpec kSpecs[P_COUNT] = {
@@ -135,6 +143,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (PENV_AMT, "penvamt", "Pitch Env",  -24.0f, 24.0f, 0.0f, 1.0f, "st"),
     fl (PENV_TIME,"penvtime","Pitch Env Time", 0.01f, 1.0f, 0.08f, 0.4f, "time"),
     fl (ANALOG,   "analog",  "Analog",     0.0f, 1.0f, 0.25f, 1.0f, "pct"),
+    fl (VELO,     "velo",    "Velocity",   0.0f, 1.0f, 0.4f, 1.0f, "pct"),
     // ---- filter
     ch (F_TYPE,   "ftype",   "Filter Type", ACID_FILTER_TYPES, 0),
     fl (CUTOFF,   "cutoff",  "Cutoff",     40.0f, 12000.0f, 600.0f, 0.3f, "hz"),
@@ -279,6 +288,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (MACRO3,   "macro3",  "Macro 3",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     fl (MACRO4,   "macro4",  "Macro 4",           0.0f, 1.0f, 0.0f, 1.0f, "pct"),
     bl (POLY,     "poly",    "Chord Mode (Poly)", false),
+    it (BEND,     "bend",    "Bend Range", 1, 12, 2, "int"),
 };
 
 #undef ACID_LFO_DESTS

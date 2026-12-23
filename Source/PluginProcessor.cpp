@@ -120,6 +120,10 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         if (msg.isNoteOn())                                   { engine.noteOn (msg.getNoteNumber(), msg.getVelocity()); uiNotes.fetch_add (1u); }
         else if (msg.isNoteOff())                               engine.noteOff (msg.getNoteNumber());
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())    engine.allNotesOff();
+        else if (msg.isPitchWheel())                            engine.pitchBend (juce::jlimit (-1.0f, 1.0f, (float) (msg.getPitchWheelValue() - 8192) / 8191.0f));
+        else if (msg.isControllerOfType (1))                    engine.modWheel ((float) msg.getControllerValue() / 127.0f);
+        else if (msg.isResetAllControllers())                   engine.resetControllers();
+        else if (msg.isChannelPressure())                       engine.aftertouch ((float) msg.getChannelPressureValue() / 127.0f);
 #endif
     }
 

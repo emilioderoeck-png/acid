@@ -35,7 +35,7 @@ namespace Assistant
         switch (p)
         {
             case O1_OCT: case O1_SEMI: case O1_FINE: case O2_OCT: case O2_SEMI: case O2_FINE: case O3_OCT: case O3_SEMI: case O3_FINE:
-            case SMP_ROOT: case SMP_SEMI: case SMP_FINE: case TUNING: case PENV_AMT: case PENV_TIME:
+            case SMP_ROOT: case SMP_SEMI: case SMP_FINE: case TUNING: case PENV_AMT: case PENV_TIME: case BEND:
                 return true;
             default:
                 return false;
@@ -45,7 +45,7 @@ namespace Assistant
     // never: pitch, level, the chord switch, the sequencer, the generator and the randomiser
     inline bool neverTouch (int p)
     {
-        return pitchLike (p) || p == VOLUME || p == POLY || p == RAND_AMT || (p >= SEQ_ON && p <= GEN_RANGE);
+        return pitchLike (p) || p == VOLUME || p == VELO || p == POLY || p == RAND_AMT || (p >= SEQ_ON && p <= GEN_RANGE);
     }
 
     // may it be touched right now? (depends on what the modulation matrix and the LFOs are routed to)

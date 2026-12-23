@@ -151,6 +151,7 @@ public:
         noise = knob (NOISE, "NOISE");        fm21 = knob (FM21, "FM 2>1");       fm32 = knob (FM32, "FM 3>2");      fmEnv = knob (FM_ENV, "FM ENV");
         unison = knob (UNISON, "UNISON");     detune = knob (UNI_DETUNE, "DETUNE"); spread = knob (UNI_SPREAD, "SPREAD"); glide = knob (GLIDE, "GLIDE");
         analog = knob (ANALOG, "ANALOG");
+        velo = knob (VELO, "VELO");           bend = knob (BEND, "BEND");
         tune = knob (TUNING, "TUNE", true);   penv = knob (PENV_AMT, "P.ENV", true); ptime = knob (PENV_TIME, "P.TIME");   vol = knob (VOLUME, "LEVEL");
     }
 
@@ -201,16 +202,12 @@ public:
         view->setBounds (right.removeFromTop (92));
         right.removeFromTop (6);
 
-        const int cw = right.getWidth() / 4;
-        for (auto row : { std::array<KnobWidget*, 4> { noise, fm21, fm32, fmEnv },
-                          std::array<KnobWidget*, 4> { tune, penv, ptime, vol } })
+        for (auto row : { std::array<KnobWidget*, 5> { noise, fm21, fm32, fmEnv, velo },          // five to a row
+                          std::array<KnobWidget*, 5> { tune, penv, ptime, vol, bend },
+                          std::array<KnobWidget*, 5> { unison, detune, spread, glide, analog } })
         {
             auto r = right.removeFromTop (kKnobH - 6);
-            for (auto* c : row) c->setBounds (r.removeFromLeft (cw));
-        }
-        {
-            auto r = right.removeFromTop (kKnobH - 6);          // unison, glide and analog: five to a row
-            for (auto* c : { unison, detune, spread, glide, analog }) c->setBounds (r.removeFromLeft (right.getWidth() / 5));
+            for (auto* c : row) c->setBounds (r.removeFromLeft (right.getWidth() / 5));
         }
         right.removeFromTop (4);
         {
@@ -303,7 +300,7 @@ private:
     SampleView* smpView = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
     WaveView* view = nullptr;
-    KnobWidget *noise, *fm21, *fm32, *fmEnv, *unison, *detune, *spread, *glide, *tune, *penv, *ptime, *vol, *analog;
+    KnobWidget *noise, *fm21, *fm32, *fmEnv, *unison, *detune, *spread, *glide, *tune, *penv, *ptime, *vol, *analog, *velo, *bend;
 };
 
 // ====================================================================== FILTER
@@ -511,7 +508,11 @@ public:
         }
 
         right.removeFromTop (6);
+#if ACID_HEARTBREAK
         note (right.removeFromTop (14), "SOURCE = A MACRO (DOUBLE-CLICK ITS NAME TO RENAME) OR ANY KNOB.");
+#else
+        note (right.removeFromTop (14), "SOURCE = A MACRO (DOUBLE-CLICK ITS NAME TO RENAME), ANY KNOB, OR LIVE.");
+#endif
         note (right.removeFromTop (14), "TARGET MOVES BY AMOUNT x SOURCE. A KNOB CAN DRIVE ANOTHER KNOB.");
     }
 
@@ -549,6 +550,15 @@ private:
                 sub.addItem (first + pos + 1, n[1 + kNumMacros + pos], true, cur == first + pos);
             menu.addSubMenu (grp.name, sub);
         }
+#if ! ACID_HEARTBREAK
+        if (source)
+        {
+            juce::PopupMenu live;                                   // these move while you play
+            for (int k = 0; k < kNumLiveSources; ++k)
+                live.addItem (kFirstLiveSrc + k + 1, n[kFirstLiveSrc + k], true, cur == kFirstLiveSrc + k);
+            menu.addSubMenu ("LIVE", live);
+        }
+#endif
     }
 
     juce::String matrixText (int v, bool source) const

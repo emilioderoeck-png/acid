@@ -48,7 +48,7 @@ namespace Params
            #if ACID_HEARTBREAK
             const int versionHint = 1;
            #else
-            const int versionHint = i == ANALOG ? 2 : 1;       // added after release: a higher hint keeps Logic's saved automation in place
+            const int versionHint = i == VELO || i == BEND ? 3 : i == ANALOG ? 2 : 1;    // added after release: a higher hint keeps Logic's saved automation in place
            #endif
             const juce::ParameterID pid { s.id, versionHint };
 

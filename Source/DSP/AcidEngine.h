@@ -15,6 +15,7 @@
 #include "AcidVoice.h"
 #include "DspUtil.h"
 #include "HostClock.h"
+#include "MacroMatrix.h"
 #include "SampleData.h"
 #include "Fx.h"
 #include "Pattern.h"
@@ -61,6 +62,14 @@ public:
         delay.prepare (sr, 4.0);
         rack.prepare (sr);
         allNotesOff();
+        resetControllers();
+        snapControllers();
+        for (auto& p : player) p = Player {};
+        lead = 0;
+        modCount = 0;
+        rndState = 0x2545f491u;
+        bendCoef = 1.0f - std::exp (-1.0f / (0.005f * (float) sr));
+        modCoef  = 1.0f - std::exp (-(float) kModStep / (0.004f * (float) sr));
         clock.reset();
         seqPpq = 0.0;
         stepCutC = stepCutT = 0.0f;
@@ -71,9 +80,11 @@ public:
     {
         synth = sp;
         gen   = genSettings;
-        voice.setParams (sp.voice);
-        voice.setSampleSource (sampleSourceFor (sp.voice.sample));
-        for (auto& v : pv) { v.setParams (sp.voice); v.setSampleSource (sampleSourceFor (sp.voice.sample)); }
+        // with live routes, a sounding voice gets its own modulated settings (applyLive below), never the plain ones
+        const bool live = synth.live.n > 0;
+        if (! live) { voice.setParams (sp.voice); voice.setSampleSource (sampleSourceFor (sp.voice.sample)); }
+        for (auto& v : pv)
+            if (! live || ! v.isSounding()) { v.setParams (sp.voice); v.setSampleSource (sampleSourceFor (sp.voice.sample)); }
 
         const bool wasOn = seq.on;
         seq = seqp;
@@ -88,17 +99,8 @@ public:
         ppqPerSample = ppqPerSecond / sampleRate;
         clock.beginBlock (t.playing, t.havePpq, t.ppq, ppqPerSample);
 
-        for (int i = 0; i < 2; ++i)
-        {
-            const auto& lp = sp.lfo[i];
-            lfo[(size_t) i].setShape (lp.shape);
-            const float hz = lp.sync ? (float) (ppqPerSecond / lfoDivisionQuarters (lp.div)) : lp.rate;
-            lfo[(size_t) i].setRateHz (hz);
-        }
-
-        const float delaySamples = (float) (delayTimeQuarters (sp.delay.time) / ppqPerSecond * sampleRate);
-        const float toneHz = 800.0f * std::pow (15.0f, sp.delay.tone);          // 800 Hz .. 12 kHz
-        delay.setParams (delaySamples, sp.delay.feedback, toneHz, sp.delay.mix);
+        applyGlobals (sp);
+        if (live) applyLive();
 
         // chord mode on or off: let go of whatever the other mode was playing
         if (seq.poly != polyNow)
@@ -106,7 +108,7 @@ public:
             polyNow = seq.poly;
             releasePoly();
             if (polyNow) { if (! seq.on) voice.noteOff(); }
-            else if (! seq.on && numHeld > 0) fire (held[(size_t) (numHeld - 1)], false, false);
+            else if (! seq.on && numHeld > 0) fireHeld (false);
         }
 
         if (seq.on != wasOn)
@@ -120,7 +122,7 @@ public:
             }
             else if (numHeld > 0)
             {
-                fire (held[(size_t) (numHeld - 1)], false, false);
+                fireHeld (false);
             }
         }
     }
@@ -132,6 +134,8 @@ public:
 
     void noteOn (int note, int velocity)
     {
+        if (velocity <= 0) { noteOff (note); return; }      // MIDI's other way of saying note off
+        heldVel[(size_t) (note & 127)] = velocity;
         const bool otherKeyHeld = numHeld > 0;
         removeHeld (note);
         pushHeld (note);
@@ -139,7 +143,7 @@ public:
         if (! seq.on)
         {
             if (polyNow) { polyNoteOn (note, velocity); return; }
-            fire (note, velocity >= 100, otherKeyHeld, (float) velocity / 127.0f);   // legato = slide
+            fire (note, velocity >= 100, otherKeyHeld, velocity);   // legato = slide
             return;
         }
 
@@ -156,7 +160,7 @@ public:
         {
             if (polyNow) { polyNoteOff (note); return; }
             if (numHeld == 0) voice.noteOff();
-            else              fire (held[(size_t) (numHeld - 1)], false, true);
+            else              fireHeld (true);
             return;
         }
 
@@ -184,13 +188,22 @@ public:
         delay.reset();
         delay.snap();
         rack.reset();
+        snapControllers();                      // the wheels are where the player left them
+        for (auto& p : player) p.fresh = true;
     }
+
+    // ---- controllers (audio thread, between samples)
+    void pitchBend (float amount)  { bendIn = std::clamp (amount, -1.0f, 1.0f); }     // -1..1 of the BEND range
+    void modWheel (float amount)   { wheelIn = std::clamp (amount, 0.0f, 1.0f); }
+    void aftertouch (float amount) { touchIn = std::clamp (amount, 0.0f, 1.0f); }
+    void resetControllers()        { bendIn = wheelIn = touchIn = 0.0f; }
 
     // the file the sampler plays when its sound is set to "your sample" (owned by the processor)
     void setUserSample (const UserSample* s) { userSample.store (s); }
 
     void allNotesOff()
     {
+        bendIn = touchIn = 0.0f;                // they spring back; the mod wheel stays put
         numHeld = 0;
         root = -1;
         voice.noteOff();
@@ -229,14 +242,31 @@ public:
         }
 
         // ---- LFOs -> voice modulation
+        const float lfoOut[2] = { lfo[0].next(), lfo[1].next() };
+        lfoNow[0] = lfoOut[0]; lfoNow[1] = lfoOut[1];
+
+        // ---- live matrix sources, at control rate
+        if (synth.live.n > 0 && --modCount <= 0)
+        {
+            modCount = kModStep;
+            stepSources();
+            applyLive();
+        }
+
         VoiceMods m;
         stepCutC += (stepCutT - stepCutC) * 0.002f;      // smooth per-step cutoff locks
         m.cutoffOct += stepCutC;
 
+        // ---- pitch bend, and the mod wheel's own job while no matrix slot uses it
+        glideTo (bendSemis, bendIn * (float) synth.bendRange);
+        glideTo (wheelOct, synth.live.wheelUsed ? 0.0f : 2.0f * wheelIn);
+        m.pitchSemi += bendSemis;
+        m.cutoffOct += wheelOct;
+
         for (int i = 0; i < 2; ++i)
         {
             const auto& lp = synth.lfo[i];
-            const float v = lfo[(size_t) i].next();
+            const float v = lfoOut[i];
             if (lp.dest == 0 || lp.depth <= 0.0f) continue;
 
             const float md = v * lp.depth;
@@ -356,12 +386,132 @@ private:
         return ((idx - seq.shift) % len + len) % len;
     }
 
-    void fire (int note, bool accent, bool legato, float vel = -1.0f)
+    // velocity 0 = a sequencer note: VELO leaves it alone, and as a matrix source it counts as 80 (127 when accented)
+    void fire (int note, bool accent, bool legato, int velocity = 0)
     {
-        voice.noteOn (note, accent, legato);
+        const float source = velocity > 0 ? (float) velocity / 127.0f : (accent ? 1.0f : kSeqVelocity);
+        startPlayer (0, voice, note, source, legato);
+        voice.noteOn (note, accent, legato, velocityOffset (velocity));
         uiNote.store (note);
-        uiVel.store (vel >= 0.0f ? vel : (accent ? 1.0f : 0.62f));
+        uiVel.store (velocity > 0 ? source : (accent ? 1.0f : 0.62f));
         uiTriggers.fetch_add (1u);
+    }
+
+    void fireHeld (bool legato)
+    {
+        const int note = held[(size_t) (numHeld - 1)];
+        fire (note, false, legato, heldVel[(size_t) (note & 127)]);
+    }
+
+    static float velocityOffset (int velocity) { return velocity > 0 ? (float) (velocity - 100) / 100.0f : 0.0f; }
+
+    // ---- live matrix sources. Player 0 is the mono voice, 1.. are the chord voices.
+    struct Player
+    {
+        float velocity = 0.0f, random = 0.0f;      // of the note it is playing
+        float src[kNumLiveSources] = {};           // the sources as they are applied (smoothed)
+        bool  fresh = true;                        // nothing to glide from
+    };
+
+    AcidVoice& voiceOf (int i) { return i == 0 ? voice : pv[(size_t) (i - 1)]; }
+
+    void readSources (Player& p, const AcidVoice& v, float note, float coef)
+    {
+        const float target[kNumLiveSources] = {
+            lfoNow[0], lfoNow[1], v.getFilterLevel(), v.getAmpLevel(), p.velocity,
+            std::clamp ((note - 60.0f) / 36.0f, -1.0f, 1.0f), wheelIn, touchIn, p.random };
+        for (int s = 0; s < kNumLiveSources; ++s)
+        {
+            const bool direct = p.fresh || s == SRC_FILT_ENV || s == SRC_AMP_ENV;      // envelopes are smooth already
+            p.src[s] += (target[s] - p.src[s]) * (direct ? 1.0f : coef);
+        }
+        p.fresh = false;
+    }
+
+    void stepSources()
+    {
+        for (int i = 0; i <= kPolyVoices; ++i)
+            if (i == 0 || i == lead || voiceOf (i).isSounding())
+                readSources (player[(size_t) i], voiceOf (i), voiceOf (i).getPitch(), modCoef);
+    }
+
+    // the settings as this player's sources leave them
+    SynthParams modulated (const Player& p)
+    {
+        auto& live = synth.live;
+        for (int a = 0; a < live.n; ++a)
+        {
+            const auto& r = live.route[(size_t) a];
+            float n = r.base;
+            for (int b = 0; b < live.n; ++b)
+                if (live.route[(size_t) b].param == r.param) n += live.route[(size_t) b].amt * p.src[live.route[(size_t) b].src];
+            live.values[(size_t) r.param] = normToParam (r.param, n);
+        }
+        return makeSynthParams (live.values.data());
+    }
+
+    void applyVoice (int i)
+    {
+        const SynthParams s = modulated (player[(size_t) i]);
+        voiceOf (i).setParams (s.voice);
+        voiceOf (i).setSampleSource (sampleSourceFor (s.voice.sample));
+    }
+
+    // every sounding voice, then what they share (LFO rate and depth, delay, effects), which follows the newest note
+    void applyLive()
+    {
+        for (int i = 0; i <= kPolyVoices; ++i)
+            if (i == 0 || voiceOf (i).isSounding()) applyVoice (i);
+
+        const SynthParams s = modulated (player[(size_t) lead]);
+        applyGlobals (s);
+        synth.lfo[0] = s.lfo[0]; synth.lfo[1] = s.lfo[1];
+        synth.delay = s.delay;
+        for (int k = 0; k < kNumFxSlots; ++k) synth.fx[k] = s.fx[k];
+    }
+
+    void applyGlobals (const SynthParams& sp)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& lp = sp.lfo[i];
+            lfo[(size_t) i].setShape (lp.shape);
+            const float hz = lp.sync ? (float) (ppqPerSecond / lfoDivisionQuarters (lp.div)) : lp.rate;
+            lfo[(size_t) i].setRateHz (hz);
+        }
+
+        const float delaySamples = (float) (delayTimeQuarters (sp.delay.time) / ppqPerSecond * sampleRate);
+        const float toneHz = 800.0f * std::pow (15.0f, sp.delay.tone);          // 800 Hz .. 12 kHz
+        delay.setParams (delaySamples, sp.delay.feedback, toneHz, sp.delay.mix);
+    }
+
+    // a note is about to start on this voice: take its velocity and a new random number, and settle the sources before it sounds
+    void startPlayer (int i, AcidVoice& v, int note, float velocity, bool legato)
+    {
+        auto& p = player[(size_t) i];
+        rndState ^= rndState << 13; rndState ^= rndState >> 17; rndState ^= rndState << 5;
+        p.velocity = velocity;
+        p.random = (float) (rndState & 0xffffffu) / 16777216.0f;
+        lead = i;
+        if (synth.live.n <= 0) { p.fresh = true; return; }
+
+        const bool silent = ! v.isSounding() || v.getAmpLevel() < 0.002f;
+        if (silent) p.fresh = true;
+        readSources (p, v, legato && ! silent ? v.getPitch() : (float) note, modCoef);
+        applyVoice (i);
+        if (silent) v.snapSmoothers();
+    }
+
+    void glideTo (float& value, float target) const
+    {
+        value += (target - value) * bendCoef;
+        if (std::fabs (target - value) < 1.0e-5f) value = target;
+    }
+
+    void snapControllers()
+    {
+        bendSemis = bendIn * (float) synth.bendRange;
+        wheelOct = synth.live.wheelUsed ? 0.0f : 2.0f * wheelIn;
     }
 
     void onStep (long long abs, double start, double len)
@@ -433,8 +583,9 @@ private:
             for (size_t i = 0; i < pv.size(); ++i) if (pvAge[i] < oldest) { oldest = pvAge[i]; idx = (int) i; }
         }
         auto& v = pv[(size_t) idx];
+        startPlayer (idx + 1, v, note, (float) velocity / 127.0f, false);
         if (! v.isSounding()) v.snapSmoothers();
-        v.noteOn (note, velocity >= 100, false);
+        v.noteOn (note, velocity >= 100, false, velocityOffset (velocity));
         pvNote[(size_t) idx] = note;
         pvAge[(size_t) idx] = ++pvClock;
         uiNote.store (note);
@@ -511,6 +662,16 @@ private:
 
     double seqPpq = 0.0, ppqPerSample = 0.0, ppqPerSecond = 2.0;
     static constexpr double graceSeconds = 0.03;
+
+    static constexpr int kModStep = 16;                      // samples between live modulation updates
+    static constexpr float kSeqVelocity = 80.0f / 127.0f;
+    std::array<Player, 1 + kPolyVoices> player {};
+    std::array<int, 128> heldVel {};
+    int   lead = 0, modCount = 0;
+    uint32_t rndState = 0x2545f491u;
+    float lfoNow[2] = { 0.0f, 0.0f };
+    float bendIn = 0.0f, wheelIn = 0.0f, touchIn = 0.0f, bendSemis = 0.0f, wheelOct = 0.0f;
+    float bendCoef = 0.01f, modCoef = 0.1f;
 
     std::array<int, 16> held {};
     int  numHeld = 0;

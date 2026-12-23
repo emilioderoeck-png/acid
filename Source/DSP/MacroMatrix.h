@@ -56,6 +56,9 @@ inline void applyMatrix (const float* in, float* out)
         const int dst = (int) std::lround (snapshot[base + 1]);
         const float amt = snapshot[base + 2];
         if (src <= 0 || dst <= 0 || dst > kMappableCount || amt == 0.0f) continue;
+#if ! ACID_HEARTBREAK
+        if (src >= kFirstLiveSrc) continue;                       // live sources are the engine's job
+#endif
 
         const int target = kMappable[dst - 1];
         offset[target] += amt * matrixSourceValue (snapshot, src);

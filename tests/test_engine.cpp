@@ -1,5 +1,7 @@
 // Offline tests for the DSP core (no JUCE needed):
 //   g++ -std=c++17 -O2 -Wall -Wextra -I../Source/DSP test_engine.cpp -o test_engine && ./test_engine [out_dir]
+#include <algorithm>
+#include <functional>
 #include <set>
 #include <sstream>
 #include <cmath>
@@ -150,7 +152,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < P_COUNT; ++i) if (kSpecs[i].index != i) order = false;
         CHECK (order, "parameter table matches the enum order");
         bool counts = countChoices (kSpecs[MX1_DST].choices) == kMappableCount + 1
-                   && countChoices (kSpecs[MX1_SRC].choices) == kMappableCount + 1 + kNumMacros;
+                   && countChoices (kSpecs[MX1_SRC].choices) == kMappableCount + 1 + kNumMacros + kNumLiveSources;
         CHECK (counts, "matrix menu lengths match the mappable knob list");
         bool floats = true;
         for (int i = 0; i < kMappableCount; ++i) if (kSpecs[kMappable[i]].type != PType::Float) floats = false;
@@ -1009,6 +1011,223 @@ int main (int argc, char** argv)
             r.block(); r.engine.noteOn (60, 100);
             auto a = r.render (2.0);
             CHECK (peakOf (a) > 0.05f && finite (a), "a sample plays from the step sequencer");
+        }
+    }
+
+    // ------------------------------------------------------------ velocity, bend, wheel, aftertouch and the live matrix sources
+    {
+        const float A4 = 440.0f;
+        // a plain sine, half level, so that level and pitch can be read straight off the output
+        auto setup = [] (Rig& r) { r.values[SEQ_ON] = 0; r.values[O1_WAVE] = 0; r.values[ANALOG] = 0; r.values[VOLUME] = 0.5f; r.values[VELO] = 0; r.values[F_TYPE] = 4; };
+        auto route = [] (Rig& r, int slot, int source, int target, float amt)
+        {
+            int pos = 0; while (kMappable[pos] != target) ++pos;
+            r.values[MX1_SRC + slot * 3] = (float) (kFirstLiveSrc + source); r.values[MX1_DST + slot * 3] = (float) (pos + 1); r.values[MX1_AMT + slot * 3] = amt;
+        };
+        auto hz = [] (const Audio& a, double from = 0.1, double len = 0.3)          // from the upward zero crossings
+        {
+            double first = -1, last = 0; int n = 0;
+            for (size_t i = (size_t) (from * SR); i + 1 < (size_t) ((from + len) * SR); ++i)
+                if (a.l[i] <= 0 && a.l[i + 1] > 0) { const double t = i + a.l[i] / (double) (a.l[i] - a.l[i + 1]); if (first < 0) first = t; else ++n; last = t; }
+            return n > 0 ? (float) (n * SR / (last - first)) : 0.0f;
+        };
+        auto level = [] (const Audio& a, double from = 0.1, double len = 0.3)
+        { double e = 0; const size_t s = (size_t) (from * SR), n = (size_t) (len * SR); for (size_t i = s; i < s + n; ++i) e += (double) a.l[i] * a.l[i]; return (float) std::sqrt (e / (double) n); };
+        auto bright = [] (const Audio& a)
+        { double d = 0, e = 1e-12; for (size_t i = SR / 10; i < a.l.size(); ++i) { d += std::pow ((double) a.l[i] - a.l[i - 1], 2); e += (double) a.l[i] * a.l[i]; } return (float) std::sqrt (d / e); };
+        auto same = [] (const Audio& a, const Audio& b) { return a.l == b.l && a.r == b.r; };
+
+        // ---- names and menus
+        {
+            const std::string names = std::string (kSpecs[MX1_SRC].choices);
+            std::vector<std::string> n; std::stringstream ss (names); std::string part; while (std::getline (ss, part, '|')) n.push_back (part);
+            CHECK ((int) n.size() == kFirstLiveSrc + kNumLiveSources && n[(size_t) kFirstLiveSrc] == "LFO 1" && n.back() == "RANDOM" && n[(size_t) kFirstLiveSrc - 1] == "ANALOG",
+                   "the live sources follow the knob names, so older source positions are unchanged");
+            const auto p = presetdata::parse ("X/Y/-/velo=0.7 mx5src=LFO_1 mx5dst=CUTOFF mx5amt=0.2 mx6src=MOD_WHEEL mx6dst=RESO mx7src=FILT_ENV mx7dst=DRIVE");
+            float v[P_COUNT]; presetToValues (p, v);
+            CHECK (presetdata::errors().empty() && v[VELO] == 0.7f && v[MX5_SRC] == kFirstLiveSrc + SRC_LFO1 && v[MX6_SRC] == kFirstLiveSrc + SRC_WHEEL && v[MX7_SRC] == kFirstLiveSrc + SRC_FILT_ENV,
+                   "presets can write velo and the live source names");
+            CHECK (VELO < kSoundEnd && BEND >= kSeqEnd, "VELO is part of the sound; BEND is a setting presets leave alone");
+        }
+
+        // ---- a route that does nothing costs nothing and changes nothing
+        {
+            Rig a, b; setup (a); setup (b); route (b, 0, SRC_LFO1, VOLUME, 0.0f);
+            const auto sp = buildSynthParams (b.values, b.values, 0.0f, b.values);
+            a.block(); b.block(); a.engine.noteOn (69, 100); b.engine.noteOn (69, 100);
+            CHECK (sp.live.n == 0 && same (a.render (0.3), b.render (0.3)), "no live source in use = the plain render, bit for bit");
+        }
+
+        // ---- every source moves its target, with the right polarity
+        auto tone = [&] (int source, float amt, int note, int velocity, const std::function<void (Rig&)>& before)
+        {
+            Rig r; setup (r); route (r, 0, source, TUNING, amt);
+            r.block(); if (before) before (r); r.engine.noteOn (note, velocity);
+            const auto a = r.render (0.6);
+            return 12.0f * std::log2 (hz (a) / (A4 * std::exp2 ((note - 69) / 12.0f)));      // semitones of shift (amt 0.25 = 6 per unit)
+        };
+        {
+            const float at0 = tone (SRC_AFTERTOUCH, 0.25f, 69, 100, nullptr), at1 = tone (SRC_AFTERTOUCH, 0.25f, 69, 100, [] (Rig& r) { r.engine.aftertouch (1.0f); });
+            const float atn = tone (SRC_AFTERTOUCH, -0.25f, 69, 100, [] (Rig& r) { r.engine.aftertouch (1.0f); });
+            const float mw = tone (SRC_WHEEL, 0.25f, 69, 100, [] (Rig& r) { r.engine.modWheel (0.5f); });
+            const float ve = tone (SRC_VELOCITY, 0.25f, 69, 127, nullptr), vs = tone (SRC_VELOCITY, 0.25f, 69, 32, nullptr);
+            const float nl = tone (SRC_NOTE, 0.25f, 42, 100, nullptr), nm = tone (SRC_NOTE, 0.25f, 60, 100, nullptr), nh = tone (SRC_NOTE, 0.25f, 78, 100, nullptr);
+            std::printf ("live: aftertouch %.2f %.2f %.2f, wheel %.2f, velocity %.2f %.2f, note %.2f %.2f %.2f st\n", at0, at1, atn, mw, ve, vs, nl, nm, nh);
+            CHECK (std::fabs (at0) < 0.1f && std::fabs (at1 - 6) < 0.15f && std::fabs (atn + 6) < 0.15f, "AFTERTOUCH moves its target, either way");
+            CHECK (std::fabs (mw - 3) < 0.15f, "MOD WHEEL moves its target");
+            CHECK (std::fabs (ve - 6) < 0.15f && std::fabs (vs - 6 * 32 / 127.0f) < 0.15f, "VELOCITY follows how hard the key is hit (0..1)");
+            CHECK (std::fabs (nl + 3) < 0.2f && std::fabs (nm) < 0.1f && std::fabs (nh - 3) < 0.2f, "NOTE is bipolar around C4");
+
+            const auto env = [&] (int source, float sustain)
+            {
+                Rig r; setup (r); route (r, 0, source, TUNING, 0.25f);
+                if (source == SRC_FILT_ENV) { r.values[FE_S] = sustain; r.values[FE_D] = 0.02f; } else r.values[AE_S] = sustain;
+                r.block(); r.engine.noteOn (69, 100);
+                return 12.0f * std::log2 (hz (r.render (0.6), 0.25) / A4);
+            };
+            const float f1 = env (SRC_FILT_ENV, 1.0f), f5 = env (SRC_FILT_ENV, 0.5f), a1 = env (SRC_AMP_ENV, 1.0f), a5 = env (SRC_AMP_ENV, 0.5f);
+            std::printf ("live: filter env %.2f / %.2f, amp env %.2f / %.2f st at sustain 1 / .5\n", f1, f5, a1, a5);
+            CHECK (std::fabs (f1 - 6) < 0.15f && std::fabs (f5 - 3) < 0.15f, "FILT ENV moves its target");
+            CHECK (std::fabs (a1 - 6) < 0.15f && std::fabs (a5 - 3) < 0.15f, "AMP ENV moves its target");
+
+            for (int l = 0; l < 2; ++l)
+            {
+                Rig r; setup (r); route (r, 0, l == 0 ? SRC_LFO1 : SRC_LFO2, TUNING, 0.25f);
+                r.values[l == 0 ? L1_SHAPE : L2_SHAPE] = 3; r.values[l == 0 ? L1_RATE : L2_RATE] = 1.0f;       // square, 1 Hz
+                r.block(); r.engine.noteOn (69, 100);
+                const auto a = r.render (1.0);
+                const float up = 12.0f * std::log2 (hz (a, 0.05, 0.4) / A4), down = 12.0f * std::log2 (hz (a, 0.55, 0.4) / A4);
+                CHECK (std::fabs (up - 6) < 0.15f && std::fabs (down + 6) < 0.15f, l == 0 ? "LFO 1 is bipolar (and needs no depth of its own)" : "LFO 2 is bipolar");
+            }
+
+            Rig r; setup (r); route (r, 0, SRC_RANDOM, TUNING, 0.5f); r.block();
+            std::vector<float> got;
+            for (int n = 0; n < 8; ++n) { r.engine.noteOn (69, 100); got.push_back (12.0f * std::log2 (hz (r.render (0.3), 0.05, 0.2) / A4)); r.engine.noteOff (69); r.render (0.2); }
+            const auto mm = std::minmax_element (got.begin(), got.end());
+            std::printf ("live: random %.2f .. %.2f st\n", *mm.first, *mm.second);
+            CHECK (*mm.first > -0.1f && *mm.second < 12.1f && *mm.second - *mm.first > 3.0f, "RANDOM takes a new value (0..1) with every note");
+        }
+
+        // ---- an LFO keeps doing its own job while it is also a source
+        {
+            Rig a, b; setup (a); setup (b);
+            for (Rig* r : { &a, &b }) { r->values[L1_DEST] = 2; r->values[L1_DEPTH] = 0.5f; r->values[L1_RATE] = 3.0f; }
+            route (b, 0, SRC_LFO1, DLY_FB, 0.3f);                  // the delay is off, so this route is silent
+            a.block(); b.block(); a.engine.noteOn (69, 100); b.engine.noteOn (69, 100);
+            const auto x = a.render (0.5), y = b.render (0.5);
+            double d = 0; for (size_t i = 0; i < x.l.size(); ++i) d = std::max (d, (double) std::fabs (x.l[i] - y.l[i]));
+            CHECK (d < 0.02, "an LFO's own target works as before");
+        }
+
+        // ---- chord mode: per voice
+        {
+            Rig r; setup (r); r.values[POLY] = 1; route (r, 0, SRC_VELOCITY, TUNING, 0.25f); r.block();
+            r.engine.noteOn (69, 127); r.engine.noteOn (76, 32);
+            const auto a = r.render (1.0);
+            auto at = [&] (float st) { return goertzel (a.l, SR / 4, 16384, A4 * std::exp2 (st / 12.0f)); };
+            CHECK (at (6.0f) > 0.05 && at (7 + 6 * 32 / 127.0f) > 0.05 && at (0.0f) < at (6.0f) * 0.1 && at (7.0f) < at (6.0f) * 0.1,
+                   "chord mode: each voice follows its own velocity");
+        }
+
+        // ---- a global target (the delay) follows too, and LFO rate can be played
+        {
+            Rig r; setup (r); route (r, 0, SRC_AFTERTOUCH, DLY_MIX, 1.0f); r.values[DLY_FB] = 0.5f; r.values[DLY_TIME] = 3;
+            r.block(); r.engine.noteOn (69, 100); r.render (0.1); r.engine.noteOff (69);
+            const float dry = level (r.render (1.0), 0.3, 0.6);
+            r.engine.aftertouch (1.0f); r.engine.noteOn (69, 100); r.render (0.1); r.engine.noteOff (69);
+            CHECK (dry < 1e-4f && level (r.render (1.0), 0.3, 0.6) > 0.01f, "aftertouch can open the delay");
+
+            Rig q; setup (q); route (q, 0, SRC_WHEEL, L1_RATE, 0.5f); q.values[L1_RATE] = 0.5f; q.block(); q.engine.noteOn (69, 100);
+            q.render (0.2); const float p0 = q.engine.getUiLfoPhase (0); q.render (0.1); const float slow = std::fmod (q.engine.getUiLfoPhase (0) - p0 + 1.0f, 1.0f);
+            q.engine.modWheel (1.0f); q.render (0.2); const float p1 = q.engine.getUiLfoPhase (0); q.render (0.02); const float quick = std::fmod (q.engine.getUiLfoPhase (0) - p1 + 1.0f, 1.0f) * 5.0f;
+            CHECK (quick > slow * 3.0f, "the wheel can speed up an LFO");
+        }
+
+        // ---- mod wheel without a slot: opens the cutoff
+        {
+            auto run = [&] (float wheel, bool slot)
+            {
+                Rig r; setup (r); r.values[O1_WAVE] = 2; r.values[CUTOFF] = 300; if (slot) route (r, 0, SRC_WHEEL, VOLUME, -0.3f);
+                r.block(); r.engine.modWheel (wheel); r.engine.noteOn (45, 100); return r.render (0.6);
+            };
+            const auto off = run (0, false), on = run (1, false), slotted = run (1, true);
+            std::printf ("wheel: brightness %.4f off, %.4f up, %.4f up with a slot\n", bright (off), bright (on), bright (slotted));
+            CHECK (bright (on) > bright (off) * 1.5f, "with no slot on it the mod wheel opens the cutoff");
+            CHECK (std::fabs (bright (slotted) - bright (off)) < bright (off) * 0.05f && level (slotted) < level (off) * 0.8f, "once a slot uses the wheel, only the slot acts");
+        }
+
+        // ---- pitch bend
+        {
+            auto run = [&] (float range, float bend)
+            {
+                Rig r; setup (r); r.values[BEND] = range; r.block(); r.engine.noteOn (69, 100); r.engine.pitchBend (bend);
+                return 12.0f * std::log2 (hz (r.render (0.6)) / A4);
+            };
+            const float u = run (2, 1.0f), d = run (2, -1.0f), o = run (12, 1.0f), h = run (7, 0.5f);
+            std::printf ("bend: %.2f %.2f %.2f %.2f st\n", u, d, o, h);
+            CHECK (std::fabs (u - 2) < 0.1f && std::fabs (d + 2) < 0.1f && std::fabs (o - 12) < 0.1f && std::fabs (h - 3.5f) < 0.1f, "pitch bend covers the BEND range");
+            CHECK (kSpecs[BEND].def == 2.0f && kSpecs[BEND].min == 1.0f && kSpecs[BEND].max == 12.0f, "BEND is 1..12 semitones, 2 by default");
+
+            Rig r; setup (r); r.block(); r.engine.noteOn (69, 100); r.engine.pitchBend (1.0f); r.engine.modWheel (1.0f); r.engine.aftertouch (1.0f);
+            r.engine.allNotesOff(); r.render (0.3); r.engine.noteOn (69, 100);
+            CHECK (std::fabs (hz (r.render (0.6)) - A4) < 1.0f, "all-notes-off lets the bend go back");
+        }
+
+        // ---- no zipper noise: a jump in a controller never makes a bigger step in the wave than the settled tone has
+        {
+            auto step = [] (const Audio& a, size_t from, size_t to) { float m = 0; for (size_t i = from + 1; i < to; ++i) m = std::max (m, std::fabs (a.l[i] - a.l[i - 1])); return m; };
+            auto worst = [&] (const std::function<void (Rig&)>& patch, const std::function<void (Rig&)>& jump)
+            {
+                Rig r; setup (r); patch (r); r.block(); r.engine.noteOn (69, 100);
+                const auto a = r.render (0.3); jump (r); const auto b = r.render (0.05); const auto c = r.render (0.3);
+                const float settled = std::max (step (a, a.l.size() / 2, a.l.size()), step (c, c.l.size() / 2, c.l.size()));
+                return std::max (step (b, 1, b.l.size()), std::fabs (b.l[0] - a.l.back())) / settled;
+            };
+            const auto touch = [] (Rig& r) { r.engine.aftertouch (1.0f); };
+            const float lv = worst ([&] (Rig& r) { route (r, 0, SRC_AFTERTOUCH, VOLUME, 0.5f); }, touch);
+            const float cu = worst ([&] (Rig& r) { r.values[CUTOFF] = 200; route (r, 0, SRC_AFTERTOUCH, CUTOFF, 0.6f); }, touch);
+            const float pw = worst ([] (Rig&) {}, [] (Rig& r) { r.engine.pitchBend (1.0f); });
+            std::printf ("smoothness: largest step against a settled tone: level %.3f, cutoff %.3f, bend %.3f\n", lv, cu, pw);
+            CHECK (lv < 1.05f && cu < 1.1f && pw < 1.05f, "controller jumps are smoothed");
+
+            Rig r; setup (r); route (r, 0, SRC_LFO1, VOLUME, 0.4f); r.values[L1_SHAPE] = 3; r.values[L1_RATE] = 7.0f; r.block(); r.engine.noteOn (69, 100);
+            const auto a = r.render (1.0);
+            const float loud = level (a, 0.02, 0.04);
+            CHECK (step (a, SR / 20, a.l.size()) < loud * 1.4142f * 2.0f * std::sin (3.14159265f * A4 / SR) * 1.15f, "even a square LFO makes no clicks");
+        }
+
+        // ---- velocity and the VELO knob
+        {
+            auto key = [&] (float velo, int velocity, int what)
+            {
+                Rig r; setup (r); r.values[O1_WAVE] = 2; r.values[VELO] = velo; r.values[CUTOFF] = what == 1 ? 200.0f : 12000.0f; r.values[ENV_AMT] = what == 1 ? 0.8f : 0.0f; r.values[FE_S] = 1.0f;
+                r.block(); r.engine.noteOn (45, velocity); return r.render (0.6);
+            };
+            const float soft = level (key (0.4f, 30, 0)), mid = level (key (0.4f, 99, 0)), hard = level (key (1.0f, 1, 0));
+            std::printf ("velocity: level %.3f at 30, %.3f at 99 (VELO .4), %.3f at 1 (VELO 1)\n", soft, mid, hard);
+            CHECK (soft < mid * 0.8f && soft > mid * 0.6f && hard < mid * 0.05f, "VELO sets how much velocity scales the level");
+            CHECK (bright (key (1.0f, 30, 1)) < bright (key (1.0f, 99, 1)) * 0.7f, "velocity also scales the envelope depth");
+            CHECK (same (key (0.0f, 30, 1), key (0.0f, 99, 1)), "with VELO at 0 all soft velocities sound alike");
+            CHECK (! same (key (0.0f, 99, 1), key (0.0f, 100, 1)), "velocity 100 and up still accents");
+
+            auto seq = [] (float velo)
+            {
+                Rig r; r.values[SEQ_ON] = 1; r.values[VELO] = velo; r.values[CUTOFF] = 500; r.values[ENV_AMT] = 0.7f; r.block(); r.engine.noteOn (36, 30); return r.render (2.0);
+            };
+            CHECK (same (seq (0.0f), seq (1.0f)), "sequences do not change when VELO moves");
+
+            Rig z; setup (z); z.block(); z.engine.noteOn (69, 90); z.render (0.2); z.engine.noteOn (69, 0); z.render (0.3);
+            CHECK (peakOf (z.render (0.2)) < 1e-3f, "a note on with velocity 0 is a note off");
+
+            Rig c; setup (c); c.values[POLY] = 1; c.values[VELO] = 1.0f; c.block(); c.engine.noteOn (69, 99); c.engine.noteOn (76, 25);
+            const auto a = c.render (0.6);
+            const double g1 = goertzel (a.l, SR / 4, 16384, 440.0), g2 = goertzel (a.l, SR / 4, 16384, 659.255);
+            CHECK (g2 / g1 > 0.18 && g2 / g1 < 0.35, "chord mode: each voice has its own loudness");
+
+            Rig b; setup (b); b.values[VELO] = 1.0f; b.block(); b.engine.noteOn (69, 30); b.engine.noteOn (81, 99); b.render (0.3); b.engine.noteOff (81);
+            const float back = level (b.render (0.6));
+            Rig s; setup (s); s.values[VELO] = 1.0f; s.block(); s.engine.noteOn (69, 30);
+            CHECK (std::fabs (back - level (s.render (0.6))) < 0.01f, "going back to a held key returns to its velocity");
         }
     }
 

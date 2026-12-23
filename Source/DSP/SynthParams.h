@@ -2,6 +2,7 @@
 // Plain-data snapshot of all sound parameters, built from an array of real-unit values.
 // No JUCE dependency.
 
+#include <array>
 #include <cmath>
 #include "CommonParams.h"
 #include "ParamSpec.h"
@@ -21,6 +22,7 @@ struct VoiceParams
     float uniDetune = 0.3f, uniSpread = 0.6f;
     float tuning = 0.0f, glideMs = 60.0f, volume = 0.7f;
     float analog = 0.25f;
+    float velo = 0.4f;
     float pitchEnvAmt = 0.0f, pitchEnvTime = 0.08f;
     int   filterType = 0;
     float cutoff = 600.0f, reso = 0.6f, envAmt = 0.6f, keyTrack = 0.0f, accentAmt = 0.7f;
@@ -32,12 +34,24 @@ struct VoiceParams
     float distDrive = 0.35f, distMix = 1.0f;
 };
 
+// matrix routes from live sources: the engine applies them while notes play, on top of the knobs and macros
+struct LiveRoute { int src = 0; int param = 0; float amt = 0.0f, base = 0.0f; };      // base: the target in knob travel
+struct LiveMod
+{
+    int  n = 0;
+    bool wheelUsed = false;                            // a slot listens to the mod wheel, so its built-in cutoff job is off
+    std::array<LiveRoute, kNumMatrixSlots> route {};
+    std::array<float, P_COUNT> values {};              // the settled parameter values; the engine writes the live targets into them
+};
+
 struct SynthParams
 {
     VoiceParams voice;
     LfoParams   lfo[2];
     DelayParams delay;
     FxSlotParams fx[kNumFxSlots];
+    int bendRange = 2;
+    LiveMod live;
 };
 
 inline SynthParams makeSynthParams (const float* v)
@@ -63,6 +77,7 @@ inline SynthParams makeSynthParams (const float* v)
     x.unison = I (UNISON); x.uniDetune = v[UNI_DETUNE]; x.uniSpread = v[UNI_SPREAD];
     x.tuning = v[TUNING]; x.glideMs = v[GLIDE]; x.volume = v[VOLUME];
     x.analog = v[ANALOG];
+    x.velo = v[VELO];
     x.pitchEnvAmt = v[PENV_AMT]; x.pitchEnvTime = v[PENV_TIME];
     x.filterType = I (F_TYPE); x.cutoff = v[CUTOFF]; x.reso = v[RESO]; x.envAmt = v[ENV_AMT];
     x.keyTrack = v[KEY_TRACK]; x.accentAmt = v[ACCENT];
@@ -84,6 +99,7 @@ inline SynthParams makeSynthParams (const float* v)
         l.dest  = I (base + (L1_DEST - L1_SHAPE));
     }
 
+    s.bendRange = I (BEND);
     s.delay = { I (DLY_TIME), v[DLY_MIX], v[DLY_FB], v[DLY_TONE] };
 
     for (int k = 0; k < kNumFxSlots; ++k)
