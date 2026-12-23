@@ -51,6 +51,9 @@ set(ACID_SOURCES
     Source/UI/Look/Skin.h
     Source/UI/Look/Parts.h
     Source/UI/Look/PageFilter.h
+    Source/UI/Look/PageSeq.h
+    Source/UI/Look/PageOsc.h
+    Source/UI/Look/PageMod.h
     Source/UI/Look/Pages.h
     Source/UI/Look/Front.h
     Source/DSP/ChangeGate.h

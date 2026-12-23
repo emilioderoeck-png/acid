@@ -195,7 +195,7 @@ namespace Look
             e->grabKeyboardFocus();
         }
 
-        void typeValue (int param, juce::Rectangle<int> area)
+        void typeValue (int param, juce::Rectangle<int> area) override
         {
             auto* p = shared.proc.apvts.getParameter (kSpecs[param].id);
             if (p == nullptr) return;

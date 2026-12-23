@@ -14,6 +14,7 @@ namespace Look
         virtual void removeControl (juce::Component*) = 0;
         virtual int stateOf (const juce::Component&) const = 0;        // 0 idle, 1 hovered, 2 being moved
         virtual bool focusShown (const juce::Component&) const = 0;
+        virtual void typeValue (int param, juce::Rectangle<int> area) = 0;     // a text field over `area` for this parameter
     };
 
     struct PageContext

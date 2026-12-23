@@ -100,7 +100,7 @@ namespace Look
             clear.setBounds (66, 712, 50, 19);
             loop.setBounds (120, 712, 44, 19);
             Knob* s[5] = { &smpLevel, &smpRoot, &smpSemi, &smpFine, &smpStart };
-            for (int i = 0; i < 5; ++i) s[i]->setBounds (212 + i * 83 - 18, 684, 78, 38);
+            for (int i = 0; i < 5; ++i) s[i]->setBounds (212 + i * 80 - 18, 684, 78, 38);
             Knob* m[3][5] = { { &noise, &fm21, &fm32, &fmEnv, &velo }, { &tune, &penv, &ptime, &volume, &bend }, { &unison, &detune, &spread, &glide, &analog } };
             for (int j = 0; j < 3; ++j)
                 for (int i = 0; i < 5; ++i) m[j][i]->setBounds (646 + i * 74 - 33, 410 + j * 104 - 26, 66, 66);
@@ -187,10 +187,10 @@ namespace Look
                 d.button (66, 712, "Clear", false, K, pal.c, ctx.host.stateOf (clear), ctx.host.focusShown (clear), 7.4f);
                 d.button (120, 712, "Loop", loop.getToggleState(), K, pal.c, ctx.host.stateOf (loop), ctx.host.focusShown (loop), 7.4f);
                 small (smpLevel, SMP_LEVEL, 212, 703, 12, "Level", K, K, false, 1.0f, true);
-                small (smpRoot,  SMP_ROOT,  295, 703, 12, "Root",  K, K, false, 1.0f, true);
-                small (smpSemi,  SMP_SEMI,  378, 703, 12, "Semi",  K, K, true,  1.0f, true);
-                small (smpFine,  SMP_FINE,  461, 703, 12, "Fine",  K, K, true,  1.0f, true);
-                small (smpStart, SMP_START, 544, 703, 12, "Start", K, K, false, 1.0f, true);
+                small (smpRoot,  SMP_ROOT,  292, 703, 12, "Root",  K, K, false, 1.0f, true);
+                small (smpSemi,  SMP_SEMI,  372, 703, 12, "Semi",  K, K, true,  1.0f, true);
+                small (smpFine,  SMP_FINE,  452, 703, 12, "Fine",  K, K, true,  1.0f, true);
+                small (smpStart, SMP_START, 532, 703, 12, "Start", K, K, false, 1.0f, true);
             }
 
             // ---- mix, fm, pitch and unison: the edge is the pitch envelope
