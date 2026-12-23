@@ -59,18 +59,11 @@ namespace Look
             frontAlpha.resize (kW, kH, 0);
             textLayer.resize (kW, kH, 0);
             out.resize (kW, kH, kBlack);
-            line.resize (kW, kH, 0);
-            for (int y = 0; y < kH; ++y)
-                for (int x = 0; x < kW; ++x)
-                {
-                    float ph = ((float) x * 0.5f + (float) y * 0.87f) / 8.0f;
-                    ph -= std::floor (ph);
-                    line.row (y)[x] = (uint8_t) juce::roundToInt (std::abs (ph - 0.5f) * 2.0f * 255.0f);
-                }
+            makeLine (line);
             // the first light level that takes no ink at all
             firstClean = 0;
             while (firstClean < 255 && (((255 - firstClean) * 287) >> 8) - 13 > 0) ++firstClean;
-            makeGrain();
+            grain = grainTable();
             // (a shadow thrown 8 px down, blurred by 12: the edge of the band seen through a normal curve)
             for (int y = 0; y < 92; ++y)
             {
@@ -123,6 +116,62 @@ namespace Look
         static Rect tileRect (int t)
         {
             return Rect ((t % kTilesX) * kTile, (t / kTilesX) * kTile, kTile, kTile).getIntersection ({ 0, 0, kW, kH });
+        }
+
+        // the print grain: two blurs of noise, fixed to the window, in steps of 1/32 of its own strength
+        static const std::vector<int8_t>& grainTable()
+        {
+            static const auto shared = []
+            {
+                auto noise = [] (float sigma, uint32_t seed)
+                {
+                    const int radius = (int) std::ceil (sigma * 3.0f);
+                    std::vector<float> k;
+                    for (int i = -radius; i <= radius; ++i) k.push_back (std::exp (-(float) (i * i) / (2.0f * sigma * sigma)));
+                    std::vector<float> a ((size_t) kW * kH), b ((size_t) kW * kH);
+                    uint32_t s = seed;
+                    auto uni = [&s] { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s >> 8) * (1.0f / 16777216.0f); };
+                    for (auto& v : a) v = uni() + uni() + uni() + uni() - 2.0f;
+                    for (int y = 0; y < kH; ++y)
+                        for (int x = 0; x < kW; ++x)
+                        {
+                            float sum = 0;
+                            for (int i = -radius; i <= radius; ++i) sum += k[(size_t) (i + radius)] * a[(size_t) y * kW + (size_t) ((x + i + kW) % kW)];
+                            b[(size_t) y * kW + (size_t) x] = sum;
+                        }
+                    for (int y = 0; y < kH; ++y)
+                        for (int x = 0; x < kW; ++x)
+                        {
+                            float sum = 0;
+                            for (int i = -radius; i <= radius; ++i) sum += k[(size_t) (i + radius)] * b[(size_t) ((y + i + kH) % kH) * kW + (size_t) x];
+                            a[(size_t) y * kW + (size_t) x] = sum;
+                        }
+                    double sq = 0;
+                    for (float v : a) sq += (double) v * v;
+                    const float norm = (float) (1.0 / std::sqrt (sq / (double) a.size()));
+                    for (auto& v : a) v *= norm;
+                    return a;
+                };
+                const auto fine = noise (0.75f, 0x1234567u), coarse = noise (2.2f, 0x7654321u);
+                std::vector<int8_t> g ((size_t) kW * kH);
+                for (size_t i = 0; i < g.size(); ++i)
+                    g[i] = (int8_t) juce::jlimit (-127, 127, juce::roundToInt ((fine[i] * 0.95f + coarse[i] * 0.16f) * 32.0f));
+                return g;
+            }();
+            return shared;
+        }
+
+        // the engraved line screen: how far each buffer pixel is from the middle of its line
+        static void makeLine (Plane<uint8_t>& to)
+        {
+            to.resize (kW, kH, 0);
+            for (int y = 0; y < kH; ++y)
+                for (int x = 0; x < kW; ++x)
+                {
+                    float ph = ((float) x * 0.5f + (float) y * 0.87f) / 8.0f;
+                    ph -= std::floor (ph);
+                    to.row (y)[x] = (uint8_t) juce::roundToInt (std::abs (ph - 0.5f) * 2.0f * 255.0f);
+                }
         }
 
     private:
@@ -742,47 +791,5 @@ namespace Look
             }
         }
 
-        // the print grain: two blurs of noise, fixed to the window, in steps of 1/32 of its own strength
-        void makeGrain()
-        {
-            static const auto shared = []
-            {
-                auto noise = [] (float sigma, uint32_t seed)
-                {
-                    const int radius = (int) std::ceil (sigma * 3.0f);
-                    std::vector<float> k;
-                    for (int i = -radius; i <= radius; ++i) k.push_back (std::exp (-(float) (i * i) / (2.0f * sigma * sigma)));
-                    std::vector<float> a ((size_t) kW * kH), b ((size_t) kW * kH);
-                    uint32_t s = seed;
-                    auto uni = [&s] { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s >> 8) * (1.0f / 16777216.0f); };
-                    for (auto& v : a) v = uni() + uni() + uni() + uni() - 2.0f;
-                    for (int y = 0; y < kH; ++y)
-                        for (int x = 0; x < kW; ++x)
-                        {
-                            float sum = 0;
-                            for (int i = -radius; i <= radius; ++i) sum += k[(size_t) (i + radius)] * a[(size_t) y * kW + (size_t) ((x + i + kW) % kW)];
-                            b[(size_t) y * kW + (size_t) x] = sum;
-                        }
-                    for (int y = 0; y < kH; ++y)
-                        for (int x = 0; x < kW; ++x)
-                        {
-                            float sum = 0;
-                            for (int i = -radius; i <= radius; ++i) sum += k[(size_t) (i + radius)] * b[(size_t) ((y + i + kH) % kH) * kW + (size_t) x];
-                            a[(size_t) y * kW + (size_t) x] = sum;
-                        }
-                    double sq = 0;
-                    for (float v : a) sq += (double) v * v;
-                    const float norm = (float) (1.0 / std::sqrt (sq / (double) a.size()));
-                    for (auto& v : a) v *= norm;
-                    return a;
-                };
-                const auto fine = noise (0.75f, 0x1234567u), coarse = noise (2.2f, 0x7654321u);
-                std::vector<int8_t> g ((size_t) kW * kH);
-                for (size_t i = 0; i < g.size(); ++i)
-                    g[i] = (int8_t) juce::jlimit (-127, 127, juce::roundToInt ((fine[i] * 0.95f + coarse[i] * 0.16f) * 32.0f));
-                return g;
-            }();
-            grain = shared;
-        }
     };
 }

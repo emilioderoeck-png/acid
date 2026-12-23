@@ -14,6 +14,7 @@
  #include "UI/Cables.h"
  #include "UI/Assistant.h"
  #include "UI/Look/Front.h"
+ #include "UI/Look/Picker.h"
 #endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,

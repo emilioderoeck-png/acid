@@ -136,7 +136,7 @@ namespace Look
             if (renderer->take (areas))
                 for (const auto& r : areas) shared.editor.repaint (r);
 
-            if (! visible) return;                 // hidden: nothing is posted, the render thread sleeps
+            if (! visible || covered) return;      // hidden or covered: nothing is posted, the render thread sleeps
             auto s = snapshot();
             const bool busy = s.active || s.page != lastPosted;
             if (s.active) stillFor = 0; else ++stillFor;
@@ -153,6 +153,9 @@ namespace Look
             if (img.getWidth() == kLogicalW) g.drawImageAt (img, 0, 0);
             else g.drawImageTransformed (img, juce::AffineTransform::scale (0.5f));
         }
+
+        // something opaque lies over the whole window: no frames are asked for until it goes
+        void setCovered (bool c) { covered = c; }
 
         // for tests
         bool caughtUp() const { return renderer != nullptr && renderer->caughtUp(); }
@@ -266,6 +269,7 @@ namespace Look
         std::unique_ptr<Renderer> renderer;
         std::shared_ptr<const List> lastPosted;
         std::shared_ptr<const List> lastList;
+        bool covered = false;
         bool isActive = false, keyboardFocus = false;
         int pageIndex = -1, stillFor = 0;
         unsigned lastTriggers = 0;

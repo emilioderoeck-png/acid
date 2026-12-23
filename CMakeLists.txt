@@ -56,6 +56,7 @@ set(ACID_SOURCES
     Source/UI/Look/PageOsc.h
     Source/UI/Look/PageMod.h
     Source/UI/Look/PageFx.h
+    Source/UI/Look/Picker.h
     Source/UI/Look/Pages.h
     Source/UI/Look/Front.h
     Source/DSP/ChangeGate.h
@@ -95,7 +96,16 @@ juce_add_binary_data(ACIDsquaredArt SOURCES
     Source/UI/Look/art/razor.chr
     Source/UI/Look/art/agent.chr
     Source/UI/Look/art/megalodon.chr
-    Source/UI/Look/art/ouroboros.chr)
+    Source/UI/Look/art/ouroboros.chr
+    Source/UI/Look/art/tall_kraken.chr
+    Source/UI/Look/art/tall_skrim.chr
+    Source/UI/Look/art/tall_luna.chr
+    Source/UI/Look/art/tall_static.chr
+    Source/UI/Look/art/tall_maw.chr
+    Source/UI/Look/art/tall_razor.chr
+    Source/UI/Look/art/tall_agent.chr
+    Source/UI/Look/art/tall_megalodon.chr
+    Source/UI/Look/art/tall_ouroboros.chr)
 set_target_properties(ACIDsquaredArt PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 function(add_acid_plugin target productName bundleId pluginCode heartbreak)

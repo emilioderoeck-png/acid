@@ -316,6 +316,14 @@ bool AcidSynthAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 #if ! ACID_HEARTBREAK
     if (look != nullptr && k.getKeyCode() == juce::KeyPress::tabKey) look->keyboardUsed (true);
 #endif
+#if ! ACID_HEARTBREAK
+    if (k == juce::KeyPress::escapeKey)
+        if (auto* picker = dynamic_cast<Look::Picker*> (themeOverlay.get()))
+        {
+            picker->requestClose();
+            return true;
+        }
+#endif
     // Cmd-Z / Cmd-Shift-Z (the host may keep these keys for itself; the buttons always work)
     if (k.getModifiers().isCommandDown() && k.getKeyCode() == 'Z')
     {
@@ -389,7 +397,15 @@ void AcidSynthAudioProcessorEditor::openTheme()
     themeOverlay->panel.showColours (TE::orange, TE::indigo);
     themeOverlay->panel.onTheme = [this] (juce::Colour body, juce::Colour ink, bool finished) { applyTheme (body, ink, finished); };
 #else
-    themeOverlay = std::make_unique<Monsters::MonsterOverlay>();
+    if (look != nullptr && look->active())
+    {
+        auto picker = std::make_unique<Look::Picker>();                 // the same overlay, drawn as the nine slices
+        picker->onLeaving = [this] { if (look != nullptr) look->setCovered (false); };
+        themeOverlay = std::move (picker);
+        look->setCovered (true);                                        // nothing of the page can be seen: it rests
+    }
+    else
+        themeOverlay = std::make_unique<Monsters::MonsterOverlay>();
     themeOverlay->onPick = [this] (int index) { applyMonster (index); };
     themeOverlay->onAssistant = [this] (bool) { syncAssistant (false); };
     themeOverlay->onFlyer = [this] (bool on)
@@ -414,6 +430,9 @@ void AcidSynthAudioProcessorEditor::closeTheme()
 {
     if (themeDirty) refreshTheme();
     themeOverlay.reset();
+#if ! ACID_HEARTBREAK
+    if (look != nullptr) look->setCovered (false);
+#endif
     repaint();
 }
 
