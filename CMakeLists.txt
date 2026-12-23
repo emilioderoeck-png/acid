@@ -89,7 +89,13 @@ set(ACID_SOURCES
 juce_add_binary_data(ACIDsquaredArt SOURCES
     Source/UI/Look/art/kraken.chr
     Source/UI/Look/art/skrim.chr
-    Source/UI/Look/art/luna.chr)
+    Source/UI/Look/art/luna.chr
+    Source/UI/Look/art/static.chr
+    Source/UI/Look/art/maw.chr
+    Source/UI/Look/art/razor.chr
+    Source/UI/Look/art/agent.chr
+    Source/UI/Look/art/megalodon.chr
+    Source/UI/Look/art/ouroboros.chr)
 set_target_properties(ACIDsquaredArt PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 function(add_acid_plugin target productName bundleId pluginCode heartbreak)

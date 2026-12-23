@@ -17,9 +17,15 @@ namespace Look
     {
         switch (theme)
         {
-            case 0: data = BinaryData::skrim_chr;  size = BinaryData::skrim_chrSize;  return true;
-            case 5: data = BinaryData::luna_chr;   size = BinaryData::luna_chrSize;   return true;
-            case 6: data = BinaryData::kraken_chr; size = BinaryData::kraken_chrSize; return true;
+            case 0: data = BinaryData::skrim_chr;     size = BinaryData::skrim_chrSize;     return true;
+            case 1: data = BinaryData::static_chr;    size = BinaryData::static_chrSize;    return true;
+            case 2: data = BinaryData::maw_chr;       size = BinaryData::maw_chrSize;       return true;
+            case 3: data = BinaryData::razor_chr;     size = BinaryData::razor_chrSize;     return true;
+            case 4: data = BinaryData::agent_chr;     size = BinaryData::agent_chrSize;     return true;
+            case 5: data = BinaryData::luna_chr;      size = BinaryData::luna_chrSize;      return true;
+            case 6: data = BinaryData::kraken_chr;    size = BinaryData::kraken_chrSize;    return true;
+            case 7: data = BinaryData::megalodon_chr; size = BinaryData::megalodon_chrSize; return true;
+            case 8: data = BinaryData::ouroboros_chr; size = BinaryData::ouroboros_chrSize; return true;
             default: return false;
         }
     }

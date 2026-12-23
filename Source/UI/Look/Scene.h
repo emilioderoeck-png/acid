@@ -158,6 +158,9 @@ namespace Look
         uint64_t skyKey = 0, faceKey = 0;
         int faceTick = 0;
         float faceJaw = 0;
+        int faceSlip = 0;
+        int slipFrames = 0, barTicks = 1000;     // the torn picture; time since the bar began
+        float lastAccent = 0;
         bool headerDrawn[2] {};
         uint64_t headerFace[2] {};
         std::array<uint16_t, 92> headerShadow {};
@@ -241,6 +244,12 @@ namespace Look
             history.push_front ({ shape, accentLevel });
             if (history.size() > 34) history.pop_back();
 
+            // (an accent has just landed)
+            if (accentLevel > 0.9f && lastAccent <= 0.9f) slipFrames = 4;
+            else if (slipFrames > 0) --slipFrames;
+            lastAccent = accentLevel;
+            if (s.step >= 0 && newStep && s.step % 16 == 0) barTicks = 0; else ++barTicks;
+
             accentLevel *= 0.80f;
             hit *= 0.72f;
             env = s.filterEnv;
@@ -252,12 +261,13 @@ namespace Look
         {
             auto q = [] (float v, float steps) { return (int64_t) juce::roundToInt (v * steps) + 512; };
             uint64_t key = (uint64_t) f.phase;
-            for (auto part : { q (f.jaw, 12), q (f.gain, 24), q (f.lookX, 16), q (f.lookY, 6), q (f.bob, 1), q (f.scale, 200), q (f.blink, 3) })
+            for (auto part : { q (f.jaw, 12), q (f.gain, 24), q (f.lookX, 16), q (f.lookY, 6), q (f.bob, 1), q (f.scale, 200), q (f.blink, 3), q (f.drift, 1), (int64_t) f.slip, q (f.runner, 24) })
                 key = key * 1031 + (uint64_t) part;
             if (key == faceKey) return;
-            if (faceKey != 0 && tick - faceTick < 3 && f.jaw < faceJaw + 0.3f) return;
-            faceKey = key; faceTick = tick; faceJaw = f.jaw;
+            if (faceKey != 0 && tick - faceTick < 3 && f.jaw < faceJaw + 0.3f && f.slip == faceSlip) return;
+            faceKey = key; faceTick = tick; faceJaw = f.jaw; faceSlip = f.slip;
             face.prepare (f, line, 0, 660, kHeader, character->behindX0 * 2, character->behindX1 * 2);
+            face.slipRows (f.slip);
         }
 
         // ------------------------------------------------------------ the sky, the character, the header and the floor
@@ -317,9 +327,11 @@ namespace Look
             shade.fill ({ 0, 660, kW, kDynamicRows - 660 }, 255);
 
             // the character
+            using Move = CharacterData::Move;
+            const auto move = character->move;
             FaceState f;
             const int phases = character->phases;
-            f.phase = phases > 1 ? ((int) (beat * 16.0f / 8.0f)) % phases : 0;
+            f.phase = phases > 1 ? ((int) (beat * 16.0f / (move == Move::slow ? 16.0f : 8.0f))) % phases : 0;
             f.jaw = juce::jmin (1.0f, accentLevel * 1.05f);
             f.gain = 0.86f + 0.16f * juce::jmin (1.0f, s.peak * 3.5f) + 0.42f * accentLevel;
             const bool resting = s.step >= 0 && ! s.gate[(size_t) (s.step % 16)];
@@ -328,6 +340,14 @@ namespace Look
             f.scale = 1.0f + 0.022f * accentLevel;
             f.lookX = lookX; f.lookY = lookY;
             f.blink = juce::jmax (0.0f, 1.0f - std::abs ((float) (tick % 97) - 50.0f) / 2.5f);
+            if (move == Move::still && accentLevel < 0.2f) { f.phase = 0; f.bob = 0.0f; f.gain = 0.92f; f.jaw = 0.0f; f.scale = 1.0f; }
+            if (move == Move::drift) f.drift = 10.0f * std::sin (beat * juce::MathConstants<float>::pi / 8.0f);
+            if (move == Move::slices) f.slip = slipFrames > 2 ? 1 : slipFrames > 0 ? 2 : 0;
+            if (move == Move::visor)
+            {
+                const float t = s.step >= 0 ? (float) barTicks / 20.0f : s.active ? std::fmod (beat, 4.0f) / 1.3f : 2.0f;
+                f.runner = t <= 1.0f ? t : -1.0f;
+            }
             prepareFace (f);
             face.put (art, shade, { 0, kHeader, kW, 660 - kHeader });
 
@@ -354,6 +374,7 @@ namespace Look
                 face.put (art, shade, { bx0, 0, bx1 - bx0, kHeader });
             }
             face.put (art, shade, { bx0, kHeader, bx1 - bx0, 660 - kHeader });
+            if (move == Move::drool && s.active) drawDrool (f, art, shade);
             drawFloor (s, art, shade);
 
             // which tiles differ from the frame before
@@ -370,6 +391,35 @@ namespace Look
                             break;
                         }
                 }
+        }
+
+        // a few drops falling from the jaws, each on its own count
+        void drawDrool (const FaceState& f, Plane<uint32_t>& art, Plane<uint8_t>& shade)
+        {
+            const float x = character->fx * 0.5f + character->mouthX / (float) character->w * character->fw * 0.5f;
+            const float y = character->fy * 0.5f + character->mouthY / (float) character->h * character->fh * 0.5f + f.bob * 0.5f;
+            for (int i = 0; i < 3; ++i)
+            {
+                float t = (float) tick / (38.0f + 9.0f * (float) i) + 0.37f * (float) i;
+                t -= std::floor (t);
+                const float dx = (float) (i - 1) * 26.0f, fall = 52.0f * t * t, r = 2.2f + 1.6f * juce::jmin (1.0f, t * 3.0f);
+                juce::Path drop;
+                drop.addEllipse (x + dx - r, y + fall - r, r * 2.0f, r * 2.0f);
+                drop.addTriangle (x + dx - r * 0.85f, y + fall - r * 0.4f, x + dx + r * 0.85f, y + fall - r * 0.4f, x + dx, y + fall - r * (2.2f + 2.0f * t));
+                juce::Path rim;
+                juce::PathStrokeType (2.0f).createStrokedPath (rim, drop);
+                for (auto part : { std::make_pair (&rim, kBlack), std::make_pair (&drop, opaque (character->pal.p)) })
+                    scanPath (*part.first, x2(), { 0, 0, kW, 660 }, [&] (int py, int px, int n, int a)
+                    {
+                        uint32_t* d = art.row (py) + px;
+                        uint8_t* v = shade.row (py) + px;
+                        for (int k = 0; k < n; ++k)
+                        {
+                            d[k] = scale (d[k], 255u - (uint32_t) juce::jmin (a, 255)) + scale (part.second, (uint32_t) juce::jmin (a, 255));
+                            if (a > 127) v[k] = 255;
+                        }
+                    });
+            }
         }
 
         void drawFloor (const Snapshot& s, Plane<uint32_t>& art, Plane<uint8_t>& shade)
