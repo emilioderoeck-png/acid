@@ -160,8 +160,8 @@ namespace Look
                 if (img.getWidth() == kLogicalW) g.drawImageAt (img, x, y);
                 else g.drawImageTransformed (img, juce::AffineTransform::scale (0.5f).translated ((float) x, (float) y));
             };
-            blit (0, 0);                                        // (kicked: the shifted picture over the still one, so no edge shows)
-            if (kickX != 0 || kickY != 0) blit (kickX, kickY);
+            if (kickX != 0 || kickY != 0) g.fillAll (colourOf (kBlack));       // (kicked: black shows at the edge it left)
+            blit (kickX, kickY);
         }
 
         // SHAKE: a hard hit knocks the drawn picture a few pixels aside; the controls stay where the pointer expects them
@@ -178,8 +178,7 @@ namespace Look
                 hitStrength = juce::jlimit (0.45f, 1.0f, rawPeak * 4.0f);
             }
             previousPeak = rawPeak;
-            kickLevel = juce::jmax (juce::jlimit (0.0f, 1.0f, rawPeak * 3.5f), kickLevel * 0.82f);
-            const float e = juce::jmax (std::exp (-hitAge * 14.0f) * hitStrength, kickLevel * 0.35f);
+            const float e = std::exp (-hitAge * 14.0f) * hitStrength;       // (the hits only: a held note does not rattle on)
             if (! TE::shake || e <= 0.16f) { setKick (0, 0); return; }
             auto j = [this, e] { return juce::roundToInt ((kickRnd.nextFloat() * 2.0f - 1.0f) * 4.0f * e); };
             const int x = j(), y = j();
@@ -321,7 +320,7 @@ namespace Look
         std::shared_ptr<const List> lastList;
         bool covered = false, holeWanted = false;
         float headShake = 0;
-        float rawPeak = 0, previousPeak = 0, hitAge = 9.0f, hitStrength = 0.7f, kickLevel = 0;
+        float rawPeak = 0, previousPeak = 0, hitAge = 9.0f, hitStrength = 0.7f;
         int kickX = 0, kickY = 0;
         unsigned kickTriggers = 0;
         juce::Random kickRnd { 7 };
