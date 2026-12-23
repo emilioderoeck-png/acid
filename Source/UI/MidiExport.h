@@ -212,12 +212,11 @@ public:
         const auto file = MidiExport::makeFile (proc);
         if (file == juce::File()) return;
 
-        chooser = std::make_shared<juce::FileChooser> ("Save the pattern as a MIDI file",
+        chooser = std::make_unique<juce::FileChooser> ("Save the pattern as a MIDI file",
                                                         juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (file.getFileName()),
                                                         "*.mid");
-        auto keep = chooser;
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                              [file, keep] (const juce::FileChooser& fc)
+                              [file] (const juce::FileChooser& fc)
                               {
                                   auto dest = fc.getResult();
                                   if (dest != juce::File()) file.copyFileTo (dest.withFileExtension ("mid"));
@@ -227,5 +226,5 @@ public:
 private:
     AcidSynthAudioProcessor& proc;
     bool dragging = false;
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::FileChooser> chooser;       // owned here only, so closing the window closes its dialog
 };

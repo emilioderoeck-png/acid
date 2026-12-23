@@ -469,7 +469,7 @@ private:
             m.addItem (n, juce::String (n) + (n == 16 ? "  (FULL BAR)" : (n == 12 ? "  (TRIPLET FEEL)" : "")), true, n == cur);
 
         juce::Component::SafePointer<DrumsPage> self (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows[(size_t) pad].length).withParentComponent (getTopLevelComponent()),
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows[(size_t) pad].length).withParentComponent (findParentComponentOfClass<juce::AudioProcessorEditor>()),
                          [self, pad] (int id) { if (self != nullptr && id > 0) { self->proc.drumPattern.setLength (pad, id); self->grid->repaint(); } });
     }
 

@@ -108,8 +108,8 @@ public:
     // are fragile inside Logic's plugin host)
     void parentHierarchyChanged() override
     {
-        if (auto* top = getTopLevelComponent())
-            if (top != this) slider.setPopupDisplayEnabled (true, true, top);
+        if (auto* editor = findParentComponentOfClass<juce::AudioProcessorEditor>())      // (not the top level: see TELookAndFeel.h)
+            slider.setPopupDisplayEnabled (true, true, editor);
     }
 
 private:
@@ -150,7 +150,7 @@ private:
         juce::PopupMenu m;
         builder (m, value);
         juce::Component::SafePointer<MenuParamButton> self (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button).withParentComponent (getTopLevelComponent()).withMinimumWidth (juce::jmax (button.getWidth(), 120)),
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button).withParentComponent (findParentComponentOfClass<juce::AudioProcessorEditor>()).withMinimumWidth (juce::jmax (button.getWidth(), 120)),
                          [self] (int id)
                          {
                              if (self == nullptr || id <= 0) return;
