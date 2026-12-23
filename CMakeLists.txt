@@ -59,7 +59,9 @@ set(ACID_SOURCES
     Source/UI/Look/PickerArt.h
     Source/UI/Look/Picker.h
     Source/UI/Look/Head.h
+    Source/UI/Critters.h
     Source/UI/Look/Poster.h
+    Source/UI/Look/Arms.h
     Source/UI/Look/Pages.h
     Source/UI/Look/Front.h
     Source/DSP/ChangeGate.h

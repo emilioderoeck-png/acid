@@ -16,6 +16,7 @@
  #include "UI/Look/Front.h"
  #include "UI/Look/Picker.h"
  #include "UI/Look/Poster.h"
+ #include "UI/Look/Arms.h"
 #endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -100,6 +101,7 @@ private:
     int decoDx = 0, decoDy = 0;                                 // how far the logo and the halftone corner are knocked about
     std::unique_ptr<Look::Front> look;                          // the new look (its renderer draws on a thread of its own)
     std::unique_ptr<Look::PosterPainter> posterPainter;         // draws the loose character for the assistant (after `look`: it uses it)
+    Look::Arms arms;                                            // KRAKEN's way out: only his arms come in
     unsigned posterTriggers = 0;
     float posterHit = 0;
 #endif

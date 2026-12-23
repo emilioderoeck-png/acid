@@ -100,7 +100,7 @@ namespace Look
                 else if (buttons[2].contains (p)) { TE::background = ! TE::background; if (onFlyer) onFlyer (TE::flyer); }
                 else if (buttons[3].contains (p))
                 {
-                    if (TE::monster < Monsters::kFirstGiant)                          // the titans are too big to climb out
+                    if (TE::monster <= Monsters::kFirstGiant)                         // two titans are too big even to reach in
                     {
                         TE::assistant = ! TE::assistant;
                         if (onAssistant) onAssistant (TE::assistant);
@@ -421,7 +421,7 @@ namespace Look
             {
                 const auto& pal = art->head[(size_t) juce::jlimit (0, kSlices - 1, TE::monster)]->pal;
                 word ("PICK YOUR CHARACTER", 13.0f, 8.0f, juce::AffineTransform::translation (18.0f, 697.0f), opaque (pal.c));
-                const bool titan = TE::monster >= Monsters::kFirstGiant;
+                const bool titan = TE::monster > Monsters::kFirstGiant;           // (KRAKEN reaches in with his arms)
                 const juce::String labels[4] { TE::flyer ? "FLY: ON" : "FLY: OFF", TE::shake ? "SHAKE: ON" : "SHAKE: OFF", TE::background ? "BG: ON" : "BG: OFF",
                                                titan ? "TOO BIG TO EXIT" : (TE::assistant ? "YOU LIL' FUCKER" : "PLEASE LET ME OUT") };
                 const bool on[4] { TE::flyer, TE::shake, TE::background, TE::assistant };

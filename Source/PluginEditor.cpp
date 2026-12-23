@@ -82,6 +82,7 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     giants.setBackground (TE::background);
     setupAssistant();
     addAndMakeVisible (assistant);                  // over the controls, under the critters
+    addAndMakeVisible (arms);
     flyer.setTheme (TE::monster);                   // added last, so it flies over everything and never takes a click
     addAndMakeVisible (flyer);
     flyer.setVisible (TE::flyer);
@@ -129,6 +130,7 @@ AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
     stopTimer();
     juce::PopupMenu::dismissAllActiveMenus();       // nothing may stay open on a window that is going away
 #if ! ACID_HEARTBREAK
+    arms.restoreNow();
     assistant.restoreNow();                         // the knobs it turned go back
     assistant.setPoster (nullptr);
 #endif
@@ -161,6 +163,7 @@ void AcidSynthAudioProcessorEditor::showPage (int index)
 #if ! ACID_HEARTBREAK
     updateCableObstacles();
     assistant.pageChanged();
+    arms.pageChanged();
     applyLook();
 #endif
 }
@@ -201,6 +204,12 @@ void AcidSynthAudioProcessorEditor::setupAssistant()
     };
     assistant.batch = [this] (bool begin) { if (begin) proc.beginUndoBatch(); else proc.endUndoBatch(); };
     assistant.setTheme (TE::monster);
+
+    arms.findTargets = assistant.findTargets;
+    arms.getNorm = assistant.getNorm;
+    arms.getReal = assistant.getReal;
+    arms.setNorm = assistant.setNorm;
+    arms.gesture = assistant.gesture;
 }
 
 // in the new look he lives on the poster: the hole is where the big head was, and everything else is where it is drawn now
@@ -221,6 +230,7 @@ void AcidSynthAudioProcessorEditor::placeAssistantOnPoster()
 void AcidSynthAudioProcessorEditor::syncAssistant (bool instant)
 {
     assistant.setWanted (TE::assistant && TE::monster < Monsters::kFirstGiant, instant);
+    arms.setWanted (TE::assistant && TE::monster == Monsters::kFirstGiant && look != nullptr && look->active());     // KRAKEN
 }
 
 // every knob, slider and button on the page that is showing (and the macros): where they are and where a hand goes
@@ -253,7 +263,13 @@ std::vector<Assistant::Target> AcidSynthAudioProcessorEditor::collectAssistantTa
             const auto b = c->getBounds();
             const auto param = (int) c->getProperties().getWithDefault ("param", -1);
             const auto toggle = (int) c->getProperties().getWithDefault ("switchParam", -1);
-            if (param >= 0) add (b, param, Assistant::kKnob, b.getCentre());
+            if (param >= 0)                                             // (a knob sits at the top of its control, or at its left)
+            {
+                const bool bar = b.getWidth() > 180 || dynamic_cast<Look::AmountBar*> (c) != nullptr;
+                const bool side = b.getWidth() * 5 > b.getHeight() * 8;
+                add (b, param, Assistant::kKnob, bar ? b.getCentre() : side ? juce::Point<int> (b.getX() + b.getHeight() / 2, b.getCentreY())
+                                                                              : juce::Point<int> (b.getCentreX(), b.getY() + juce::jmin (b.getWidth(), b.getHeight()) / 2));
+            }
             if (toggle >= 0) add (b, toggle, Assistant::kToggle, b.getCentre());
         }
         return out;
@@ -314,7 +330,7 @@ void AcidSynthAudioProcessorEditor::applyLook()
     {
         if (! look->active())
         {
-            for (auto* c : std::initializer_list<juce::Component*> { &stage, &electric, &flyer }) c->setVisible (false);
+            for (auto* c : std::initializer_list<juce::Component*> { &stage, &electric }) c->setVisible (false);
             shaking = false;
             decoDx = decoDy = 0;
             for (auto& page : pages) page->setTransform ({});
@@ -324,12 +340,20 @@ void AcidSynthAudioProcessorEditor::applyLook()
         look->setVisible (true);
         setLookAndFeel (&look->lookAndFeel());
         placeAssistantOnPoster();
+        const auto colours = posterPainter->colours (TE::monster);
+        flyer.setPosterStyle (juce::Colour (0xff060607), juce::Colour (colours.p), juce::Colour (colours.s));
+        flyer.setVisible (TE::flyer);
+        arms.setColours (juce::Colour (0xff060607), juce::Colour (colours.c), juce::Colour (colours.p), juce::Colour (colours.s));
+        arms.toFront (false);
+        arms.setWanted (TE::assistant && TE::monster == Monsters::kFirstGiant);
+        flyer.toFront (false);                                      // over everything, him included
         if (themeOverlay != nullptr) themeOverlay->toFront (false);
         sendLookAndFeelChange();
         repaint();
     }
     else if (look->active())
     {
+        arms.restoreNow();
         assistant.setPoster (nullptr);
         look->release();
         look->setVisible (false);
@@ -337,6 +361,7 @@ void AcidSynthAudioProcessorEditor::applyLook()
         stage.setVisible (true);
         electric.setVisible (true);
         assistant.setVisible (true);
+        flyer.clearPosterStyle();
         flyer.setVisible (TE::flyer);
         resized();
         refreshTheme();
@@ -390,6 +415,8 @@ void AcidSynthAudioProcessorEditor::timerCallback()
         if (triggers != posterTriggers) posterHit = 1.0f;
         posterTriggers = triggers;
         assistant.update (look->level(), posterHit);
+        const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+        arms.update (mouse.isDragging() && getScreenBounds().contains (mouse.getScreenPosition().toInt()));
         posterHit *= 0.72f;
         if (themeDirty && ++themeTicks >= 3) refreshTheme();
         return;
@@ -449,7 +476,7 @@ void AcidSynthAudioProcessorEditor::openTheme()
     themeOverlay->onAssistant = [this] (bool) { syncAssistant (false); };
     themeOverlay->onFlyer = [this] (bool on)
     {
-        flyer.setVisible (on && ! (look != nullptr && look->active()));
+        flyer.setVisible (on);
         ThemeStore::save();
         giants.setBackground (TE::background);
         if (! TE::background) cables.clear();
@@ -653,6 +680,7 @@ void AcidSynthAudioProcessorEditor::resized()
 
 #if ! ACID_HEARTBREAK
     stage.setBounds (macroHint.withTrimmedTop (2).withBottom (tabArea.getBottom() - 2));
+    arms.setBounds (getLocalBounds());
     flyer.setBounds (getLocalBounds());
     updateCableObstacles();
     assistant.setBounds (getLocalBounds());
