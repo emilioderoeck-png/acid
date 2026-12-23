@@ -3,11 +3,6 @@
 #include "Character.h"
 #include "Floor.h"
 #include <deque>
-#if defined (__SSE2__) || defined (_M_X64)
- #include <emmintrin.h>
-#elif defined (__ARM_NEON) || defined (_M_ARM64)
- #include <arm_neon.h>
-#endif
 
 // The whole window, painted by one renderer into its own buffers at 2x:
 //   art    colour
@@ -743,66 +738,7 @@ namespace Look
                         for (int x = juce::jmax (r.getX(), m.getX()); x < juce::jmin (r.getRight(), m.getRight()); ++x)
                             out.row (y)[x] = markColour;
 
-                addGrain (out.row (y) + r.getX(), grain.data() + (size_t) y * kW + r.getX(), r.getWidth());
-            }
-        }
-
-        // the grain: c + noise * (c * 10 + 486 - peak * 488 / 256) / 8192 on every channel, in sixteen-bit steps so that
-        // four pixels go at once (the scalar loop does the same sum)
-        static void addGrain (uint32_t* pixels, const int8_t* g, int n)
-        {
-            int x = 0;
-           #if defined (__SSE2__) || defined (_M_X64)
-            const auto zero = _mm_setzero_si128();
-            const auto low = _mm_set1_epi32 (255);
-            for (; x + 4 <= n; x += 4)
-            {
-                const auto p = _mm_loadu_si128 (reinterpret_cast<const __m128i*> (pixels + x));
-                auto peak = _mm_max_epu8 (p, _mm_max_epu8 (_mm_srli_epi32 (p, 8), _mm_srli_epi32 (p, 16)));
-                peak = _mm_and_si128 (peak, low);                                  // one value per pixel, in 32 bits
-                peak = _mm_packs_epi32 (peak, peak);                               // p0 p1 p2 p3 p0 p1 p2 p3 (16 bit)
-                auto base = _mm_sub_epi16 (_mm_set1_epi16 (486), _mm_srli_epi16 (_mm_mullo_epi16 (peak, _mm_set1_epi16 (122)), 6));
-                base = _mm_unpacklo_epi16 (base, base);                            // p0 p0 p1 p1 p2 p2 p3 p3
-                int packed;
-                std::memcpy (&packed, g + x, 4);
-                auto noise = _mm_cvtsi32_si128 (packed);
-                noise = _mm_srai_epi16 (_mm_unpacklo_epi8 (noise, noise), 8);     // signed, 16 bit
-                noise = _mm_unpacklo_epi16 (noise, noise);                         // n0 n0 n1 n1 n2 n2 n3 n3
-                auto half = [&] (__m128i c, __m128i b, __m128i nz)
-                {
-                    const auto m = _mm_srai_epi16 (_mm_add_epi16 (_mm_mullo_epi16 (c, _mm_set1_epi16 (10)), b), 4);
-                    return _mm_add_epi16 (c, _mm_srai_epi16 (_mm_add_epi16 (_mm_mullo_epi16 (nz, m), _mm_set1_epi16 (256)), 9));
-                };
-                const auto lo = half (_mm_unpacklo_epi8 (p, zero), _mm_unpacklo_epi32 (base, base), _mm_unpacklo_epi32 (noise, noise));
-                const auto hi = half (_mm_unpackhi_epi8 (p, zero), _mm_unpackhi_epi32 (base, base), _mm_unpackhi_epi32 (noise, noise));
-                _mm_storeu_si128 (reinterpret_cast<__m128i*> (pixels + x), _mm_or_si128 (_mm_packus_epi16 (lo, hi), _mm_set1_epi32 ((int) 0xff000000u)));
-            }
-           #elif defined (__ARM_NEON) || defined (_M_ARM64)
-            for (; x + 2 <= n; x += 2)
-            {
-                const auto p = vld1_u8 (reinterpret_cast<const uint8_t*> (pixels + x));
-                const auto c = vreinterpretq_s16_u16 (vmovl_u8 (p));
-                int16_t b[8], nz[8];
-                for (int i = 0; i < 2; ++i)
-                {
-                    const uint32_t px = pixels[x + i];
-                    const int peak = juce::jmax ((int) (px & 255u), (int) ((px >> 8) & 255u), (int) ((px >> 16) & 255u));
-                    for (int k = 0; k < 4; ++k) { b[i * 4 + k] = (int16_t) (486 - ((peak * 122) >> 6)); nz[i * 4 + k] = g[x + i]; }
-                }
-                const auto m = vshrq_n_s16 (vaddq_s16 (vmulq_n_s16 (c, 10), vld1q_s16 (b)), 4);
-                const auto v = vaddq_s16 (c, vshrq_n_s16 (vaddq_s16 (vmulq_s16 (vld1q_s16 (nz), m), vdupq_n_s16 (256)), 9));
-                vst1_u8 (reinterpret_cast<uint8_t*> (pixels + x), vqmovun_s16 (v));
-                pixels[x] |= 0xff000000u;
-                pixels[x + 1] |= 0xff000000u;
-            }
-           #endif
-            for (; x < n; ++x)
-            {
-                const uint32_t px = pixels[x];
-                const int r = (int) ((px >> 16) & 255u), gr = (int) ((px >> 8) & 255u), bl = (int) (px & 255u);
-                const int base = 486 - ((juce::jmax (r, gr, bl) * 122) >> 6), nz = g[x];
-                auto one = [&] (int c) { return (uint32_t) juce::jlimit (0, 255, c + ((nz * ((c * 10 + base) >> 4) + 256) >> 9)); };
-                pixels[x] = 0xff000000u | (one (r) << 16) | (one (gr) << 8) | one (bl);
+                grainRow (out.row (y) + r.getX(), grain.data() + (size_t) y * kW + r.getX(), r.getWidth());
             }
         }
 

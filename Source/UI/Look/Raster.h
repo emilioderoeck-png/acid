@@ -1,4 +1,5 @@
 #pragma once
+#include "Simd.h"
 #include <juce_graphics/juce_graphics.h>
 #include <algorithm>
 #include <cmath>
@@ -15,20 +16,8 @@ namespace Look
     inline constexpr int kW = kLogicalW * 2, kH = kLogicalH * 2;
 
     using Rect = juce::Rectangle<int>;
-    inline constexpr uint32_t kBlack = 0xff060607;
 
     // ---------------------------------------------------------------- pixel arithmetic
-    inline uint32_t div255 (uint32_t v) { v += 128; return (v + (v >> 8)) >> 8; }
-
-    inline uint32_t scale (uint32_t c, uint32_t a)        // every channel times a/255
-    {
-        uint32_t rb = (c & 0x00ff00ffu) * a + 0x00800080u;
-        rb = ((rb + ((rb >> 8) & 0x00ff00ffu)) >> 8) & 0x00ff00ffu;
-        uint32_t ag = ((c >> 8) & 0x00ff00ffu) * a + 0x00800080u;
-        ag = (ag + ((ag >> 8) & 0x00ff00ffu)) & 0xff00ff00u;
-        return rb | ag;
-    }
-
     inline uint32_t over (uint32_t dst, uint32_t srcPremult) { return srcPremult + scale (dst, 255u - (srcPremult >> 24)); }
 
     inline uint32_t opaque (uint32_t rgb) { return rgb | 0xff000000u; }
