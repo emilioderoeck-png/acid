@@ -41,6 +41,7 @@ private:
 
     AcidSynthAudioProcessor& proc;
     TELookAndFeel laf;
+    std::unique_ptr<juce::TooltipWindow> tips;       // hover help, drawn inside this window
 
     // header: preset browser + sound randomiser
 #if ACID_HEARTBREAK
@@ -96,7 +97,7 @@ private:
     int themeTicks = 0;
 
     juce::Rectangle<int> headerArea, stripArea, tabArea, pageArea, macroHint, randCaption;
-    std::vector<juce::Rectangle<int>> lines;
+    std::vector<juce::Rectangle<int>> lines, decks;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AcidSynthAudioProcessorEditor)
 };

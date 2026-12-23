@@ -2,6 +2,7 @@
 #include "../PluginProcessor.h"
 #include "TELookAndFeel.h"
 #include "Electric.h"
+#include "Tips.h"
 
 // Small reusable controls: a caption plus a control, bound to one parameter of the shared table.
 
@@ -48,9 +49,25 @@ public:
 
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
         param = paramIndex;
+        slider.setTooltip (Tips::forParam (paramIndex));
     }
 
     int getParamIndex() const { return param; }
+
+    // one of the big knobs that matter most: a larger value under it
+    void setStar (bool star)
+    {
+        slider.getProperties().set ("star", star);
+        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, star ? 84 : 64, star ? 18 : 16);
+    }
+
+    // 1 = normal; lower for a knob that does nothing just now (it still works)
+    void setStrength (float strength)
+    {
+        if (std::abs ((float) slider.getProperties().getWithDefault ("strength", 1.0f) - strength) < 0.01f) return;
+        slider.getProperties().set ("strength", strength);
+        slider.repaint();
+    }
 
     void resized() override
     {
@@ -99,6 +116,7 @@ public:
         addAndMakeVisible (slider);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
         param = paramIndex;
+        slider.setTooltip (Tips::forParam (paramIndex));
     }
 
     int getParamIndex() const { return param; }
@@ -134,6 +152,7 @@ public:
         auto* p = state.getParameter (kSpecs[paramIndex].id);
         attachment = std::make_unique<juce::ParameterAttachment> (*p, [this] (float v) { value = juce::roundToInt (v); refreshText(); }, nullptr);
         attachment->sendInitialUpdate();
+        button.setTooltip (Tips::forParam (paramIndex));
     }
 
     void resized() override { button.setBounds (getLocalBounds()); }
@@ -178,6 +197,7 @@ public:
         addAndMakeVisible (slider);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, kSpecs[paramIndex].id, slider);
         param = paramIndex;
+        slider.setTooltip (Tips::forParam (paramIndex));
     }
 
     int getParamIndex() const { return param; }
@@ -210,6 +230,7 @@ public:
         }
 
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, kSpecs[paramIndex].id, box);
+        box.setTooltip (Tips::forParam (paramIndex));
     }
 
     void resized() override
@@ -264,12 +285,14 @@ private:
 
 // ---------------------------------------------------------------------- a grip you drag up or down to reorder the effects rack.
 // Dragging past a neighbouring row swaps the two slots' settings (type, mix and the three knobs), so the effect itself moves.
-class SlotGrip : public juce::Component
+class SlotGrip : public juce::Component,
+                 public juce::SettableTooltipClient
 {
 public:
     SlotGrip (juce::AudioProcessorValueTreeState& s, int slotIndex, int rowHeight) : state (s), slot (slotIndex), rowH (rowHeight)
     {
         setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        if (TE::pixelUi) setTooltip ("Drag up or down to reorder. The signal runs 1, 2, 3, 4.");
     }
 
     void paint (juce::Graphics& g) override
@@ -328,6 +351,7 @@ public:
         addAndMakeVisible (button);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, kSpecs[paramIndex].id, button);
         param = paramIndex;
+        button.setTooltip (Tips::forParam (paramIndex));
     }
 
     int getParamIndex() const { return param; }

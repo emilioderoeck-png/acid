@@ -87,6 +87,18 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     flyer.setVisible (TE::flyer);
 #endif
 
+    if (TE::pixelUi)
+    {
+        tips = std::make_unique<juce::TooltipWindow> (this, 600);       // the editor is its parent: never a window of its own
+        prevBtn.setTooltip ("The previous preset.");
+        nextBtn.setTooltip ("The next preset.");
+        presetBtn.setTooltip ("Pick a sound by category.");
+        randBtn.setTooltip ("A new random sound. AMT sets how far it strays.");
+        themeBtn.setTooltip ("Pick your character.");
+        undoBtn.setTooltip ("Take back the last change.");
+        redoBtn.setTooltip ("Put it back again.");
+    }
+
     setResizable (false, false);
     setSize (980, 740);
     showPage (0);
@@ -210,6 +222,9 @@ void AcidSynthAudioProcessorEditor::updateCableObstacles()
     for (auto& m : macros) if (m != nullptr) add (m->getBounds().reduced (14, 0));      // (the gaps between the macros are free)
     for (auto& tab : tabs) add (tab.getBounds());
     add (stage.getBounds());
+
+    for (const auto& d : decks) add (d);
+    for (const auto& d : pages[(size_t) currentPage]->getDecks()) add (d.translated (pageArea.getX(), pageArea.getY()).reduced (2));
 
     std::function<void (juce::Component&)> collect = [&] (juce::Component& parent)
     {
@@ -429,6 +444,7 @@ void AcidSynthAudioProcessorEditor::showPresetMenu()
 void AcidSynthAudioProcessorEditor::resized()
 {
     lines.clear();
+    decks.clear();
     auto area = getLocalBounds().reduced (24, 18);
 
     // ---- header row
@@ -446,6 +462,11 @@ void AcidSynthAudioProcessorEditor::resized()
         randAmount->setBounds (h.removeFromLeft (70).reduced (0, 8));
         h.removeFromLeft (10);
         themeBtn.setBounds (h.removeFromLeft (70).reduced (0, 5));
+        if (TE::pixelUi)
+        {
+            decks.push_back ({ headerArea.getX() + 126, headerArea.getY() + 5, 122, 30 });                                   // the small print
+            decks.push_back (juce::Rectangle<int> (randCaption.getX() - 2, headerArea.getY() + 5, randCaption.getWidth() + 76, 30));    // AMT
+        }
         h.removeFromLeft (12);
         undoBtn.setBounds (h.removeFromLeft (40).reduced (0, 5));
         h.removeFromLeft (4);
@@ -462,6 +483,7 @@ void AcidSynthAudioProcessorEditor::resized()
         for (int i = 0; i < kNumMacros; ++i)
             macros[(size_t) i]->setBounds (m.removeFromLeft (96));
         macroHint = m.withTrimmedLeft (24);
+        if (TE::pixelUi) decks.push_back ({ stripArea.getX(), stripArea.getY() - 2, kNumMacros * 96 + 8, stripArea.getHeight() + 2 });
     }
     area.removeFromTop (4);
     lines.push_back (area.removeFromTop (1));
@@ -551,6 +573,9 @@ void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
         }
     }
 #endif
+
+    for (size_t i = 0; i < decks.size(); ++i)
+        Skins::current().drawDeck (g, decks[i], 100 + (int) i);
 
 #if ! ACID_HEARTBREAK
     // the monsters' look: a halftone corner in the theme's accent, a paper-coloured frame, the pixel ACID-squared logo

@@ -13,10 +13,7 @@ namespace ViewUtil
 {
     inline void drawPanel (juce::Graphics& g, juce::Rectangle<int> b)
     {
-        g.setColour (TE::panel);
-        g.fillRoundedRectangle (b.toFloat(), 3.0f);
-        g.setColour (TE::onPanel.withAlpha (0.10f));                        // a fine inner edge, like a bezel
-        g.drawRoundedRectangle (b.toFloat().reduced (0.5f), 3.0f, 1.0f);
+        Skins::current().drawGraphFrame (g, b);
 #if ACID_HEARTBREAK
         // a CRT-like screen: fine scanlines over the dark panel
         g.setColour (juce::Colours::black.withAlpha (0.16f));
@@ -27,23 +24,27 @@ namespace ViewUtil
 
     inline void drawTitle (juce::Graphics& g, juce::Rectangle<int> b, const juce::String& t)
     {
-        g.setColour (TE::panelGrey);
+        g.setColour (Skins::current().graphColours().title);
         g.setFont (TE::mono (9.0f, true));
         g.drawText (t, b.reduced (8, 4).removeFromTop (12), juce::Justification::centredLeft, false);
     }
 }
 
 // ------------------------------------------------------------------ ADSR with draggable points and a live level bar
-class EnvelopeView : public juce::Component
+class EnvelopeView : public juce::Component,
+                     public juce::SettableTooltipClient
 {
 public:
     EnvelopeView (AcidSynthAudioProcessor& p, int a, int d, int s, int r, const juce::String& t, std::function<float()> liveLevel)
-        : proc (p), iA (a), iD (d), iS (s), iR (r), title (t), level (std::move (liveLevel)) {}
+        : proc (p), iA (a), iD (d), iS (s), iR (r), title (t), level (std::move (liveLevel))
+    {
+        if (TE::pixelUi) setTooltip ("Drag the square points to shape how this changes over each note.");
+    }
 
     void paint (juce::Graphics& g) override
     {
         ViewUtil::drawPanel (g, getLocalBounds());
-        ViewUtil::drawTitle (g, getLocalBounds(), title + "   DRAG THE POINTS");
+        ViewUtil::drawTitle (g, getLocalBounds(), ACID_HEARTBREAK ? title + "   DRAG THE POINTS" : title);
 
         const auto p = points();
 
@@ -56,24 +57,19 @@ public:
 
         juce::Path fill (line);
         fill.closeSubPath();
-        g.setColour (TE::glow.withAlpha (0.16f));
+        const auto cols = Skins::current().graphColours();
+        g.setColour (cols.line.withAlpha (0.16f));
         g.fillPath (fill);
 
-        g.setColour (TE::glow);
-        g.strokePath (line, juce::PathStrokeType (1.6f));
+        Skins::current().strokeGraph (g, line, Skins::kMainLine, 1.6f);
 
         for (int i : { 1, 2, 4 })
-        {
-            g.setColour (TE::panel);
-            g.fillRect (juce::Rectangle<float> (7.0f, 7.0f).withCentre (p[(size_t) i]));
-            g.setColour (i == dragging ? TE::glow : TE::glow);
-            g.drawRect (juce::Rectangle<float> (7.0f, 7.0f).withCentre (p[(size_t) i]), 1.5f);
-        }
+            Skins::current().drawHandle (g, p[(size_t) i], i == dragging);
 
         // live level of the running envelope
         const auto b = plotArea();
         const float v = juce::jlimit (0.0f, 1.0f, level());
-        g.setColour (TE::glow);
+        g.setColour (cols.line);
         g.fillRect (juce::Rectangle<float> (b.getRight() + 3.0f, b.getBottom() - v * b.getHeight(), 4.0f, v * b.getHeight()));
     }
 
@@ -175,7 +171,8 @@ public:
         const auto b = getLocalBounds().toFloat().withTrimmedTop (18.0f).reduced (10.0f, 8.0f);
         const float cy = b.getCentreY();
 
-        g.setColour (TE::panelLine);
+        const auto cols = Skins::current().graphColours();
+        g.setColour (cols.grid);
         g.fillRect (juce::Rectangle<float> (b.getX(), cy - 0.5f, b.getWidth(), 1.0f));
 
         auto valueAt = [&] (float ph)
@@ -197,14 +194,14 @@ public:
             const juce::Point<float> pt (b.getX() + ph * b.getWidth(), cy - valueAt (ph) * amp);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (dest == 0 ? TE::panelGrey : TE::glow);
-        g.strokePath (path, juce::PathStrokeType (1.6f));
+        if (dest == 0) { g.setColour (cols.title); g.strokePath (path, juce::PathStrokeType (1.6f)); }
+        else           Skins::current().strokeGraph (g, path, Skins::kMainLine, 1.6f);
 
         if (dest != 0)
         {
             const float ph = index == 0 ? proc.engine.getUiLfoPhase (0) : proc.engine.getUiLfoPhase (1);
             const juce::Point<float> dot (b.getX() + ph * b.getWidth(), cy - valueAt (ph) * amp);
-            g.setColour (TE::glow);
+            g.setColour (cols.line);
             g.fillEllipse (dot.x - 4.0f, dot.y - 4.0f, 8.0f, 8.0f);
         }
     }
@@ -258,7 +255,7 @@ public:
         }
 
         const float cy = b.getCentreY();
-        g.setColour (TE::panelLine);
+        g.setColour (Skins::current().graphColours().grid);
         g.fillRect (juce::Rectangle<float> (b.getX(), cy - 0.5f, b.getWidth(), 1.0f));
 
         juce::Path path;
@@ -267,8 +264,7 @@ public:
             const juce::Point<float> pt (b.getX() + b.getWidth() * (float) i / (float) n, cy - (y[(size_t) i] / peak) * b.getHeight() * 0.48f);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (TE::glow);
-        g.strokePath (path, juce::PathStrokeType (1.6f));
+        Skins::current().strokeGraph (g, path, Skins::kMainLine, 1.6f);
     }
 
 private:
@@ -278,15 +274,19 @@ private:
 #endif
 
 // ------------------------------------------------------------------ filter frequency response (both filters, from the DSP's own model)
-class FilterView : public juce::Component
+class FilterView : public juce::Component,
+                   public juce::SettableTooltipClient
 {
 public:
-    explicit FilterView (AcidSynthAudioProcessor& p) : proc (p) {}
+    explicit FilterView (AcidSynthAudioProcessor& p) : proc (p)
+    {
+        if (TE::pixelUi) setTooltip ("What the filters let through. Dotted: cutoff at full envelope. Dim: filter 2.");
+    }
 
     void paint (juce::Graphics& g) override
     {
         ViewUtil::drawPanel (g, getLocalBounds());
-        ViewUtil::drawTitle (g, getLocalBounds(), "RESPONSE   DOTTED = CUTOFF AT FULL ENVELOPE   DIM = FILTER 2");
+        ViewUtil::drawTitle (g, getLocalBounds(), ACID_HEARTBREAK ? "RESPONSE   DOTTED = CUTOFF AT FULL ENVELOPE   DIM = FILTER 2" : "RESPONSE");
 
         const auto b = getLocalBounds().toFloat().withTrimmedTop (18.0f).reduced (12.0f, 10.0f);
         const float dbMin = -48.0f, dbMax = 24.0f;
@@ -294,14 +294,15 @@ public:
         auto yOf = [&] (float db) { return b.getBottom() - (juce::jlimit (dbMin, dbMax, db) - dbMin) / (dbMax - dbMin) * b.getHeight(); };
         auto xOf = [&] (float f) { return b.getX() + std::log (f / 20.0f) / std::log (1000.0f) * b.getWidth(); };
 
-        g.setColour (TE::panelLine);
+        const auto cols = Skins::current().graphColours();
+        g.setColour (cols.grid);
         g.fillRect (juce::Rectangle<float> (b.getX(), yOf (0.0f) - 0.5f, b.getWidth(), 1.0f));
         g.setFont (TE::mono (9.0f, true));
         for (float f : { 100.0f, 1000.0f, 10000.0f })
         {
-            g.setColour (TE::panelLine);
+            g.setColour (cols.grid);
             g.fillRect (juce::Rectangle<float> (xOf (f) - 0.5f, b.getY(), 1.0f, b.getHeight()));
-            g.setColour (TE::panelGrey);
+            g.setColour (cols.title);
             g.drawText (f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f), (int) xOf (f) + 2, (int) b.getBottom() - 11, 30, 11, juce::Justification::left, false);
         }
 
@@ -320,7 +321,7 @@ public:
         // ring modulator and frequency shifter have no fixed response: draw them as a flat line
         auto resp = [] (int type, float f, float fc, float res) { const float m = dsp::filterResponse (type, f, fc, res, 48000.0f, ! ACID_HEARTBREAK); return m < 0.0f ? 1.0f : m; };
 
-        auto curve = [&] (std::function<float (float)> mag, juce::Colour c, bool dotted, float thickness)
+        auto curve = [&] (std::function<float (float)> mag, int kind, float thickness)
         {
             juce::Path path;
             const int n = juce::jmax (32, (int) b.getWidth());
@@ -331,16 +332,7 @@ public:
                 const juce::Point<float> pt (b.getX() + b.getWidth() * (float) i / (float) n, yOf (db));
                 if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
             }
-            g.setColour (c);
-            if (dotted)
-            {
-                juce::Path dashed;
-                const float dashes[] = { 3.0f, 4.0f };
-                juce::PathStrokeType (1.2f).createDashedStroke (dashed, path, dashes, 2);
-                g.fillPath (dashed);
-            }
-            else
-                g.strokePath (path, juce::PathStrokeType (thickness));
+            Skins::current().strokeGraph (g, path, kind, thickness);
         };
 
         auto f1 = [&] (float f) { return (1.0f - mix1) + mix1 * resp (type1, f, cutoff, reso); };
@@ -351,14 +343,14 @@ public:
             return parallel ? (1.0f - mix) * a + mix * f2 (f) : a * ((1.0f - mix) + mix * f2 (f));
         };
 
-        if (std::abs (envAmt) > 0.02f) curve ([&] (float f) { return resp (type1, f, peakCut, reso); }, TE::glow, true, 1.2f);
-        if (f2on) curve (f2, TE::glow.withAlpha (0.55f), false, 1.2f);
-        curve (f2on ? std::function<float (float)> (total) : std::function<float (float)> (f1), TE::glow, false, 1.8f);
+        if (std::abs (envAmt) > 0.02f) curve ([&] (float f) { return resp (type1, f, peakCut, reso); }, Skins::kGhostLine, 1.2f);
+        if (f2on) curve (f2, Skins::kSecondLine, 1.2f);
+        curve (f2on ? std::function<float (float)> (total) : std::function<float (float)> (f1), Skins::kMainLine, 1.8f);
 
         if (type1 == dsp::FT::RINGMOD || type1 == dsp::FT::SHIFT_UP || type1 == dsp::FT::SHIFT_DN
             || (f2on && (type2 == dsp::FT::RINGMOD || type2 == dsp::FT::SHIFT_UP || type2 == dsp::FT::SHIFT_DN)))
         {
-            g.setColour (TE::panelGrey);
+            g.setColour (cols.title);
             g.setFont (TE::mono (9.0f, true));
             g.drawText ("RING MOD / SHIFTER: NO FIXED CURVE", b.toNearestInt().removeFromTop (12), juce::Justification::centredRight, false);
         }
@@ -383,7 +375,8 @@ public:
         const int type = juce::roundToInt (proc.getParam (D_TYPE));
         const float drive = proc.getParam (D_DRIVE), mix = proc.getParam (D_MIX);
 
-        g.setColour (TE::panelLine);
+        const auto cols = Skins::current().graphColours();
+        g.setColour (cols.grid);
         g.fillRect (juce::Rectangle<float> (b.getX(), b.getCentreY() - 0.5f, b.getWidth(), 1.0f));
         g.fillRect (juce::Rectangle<float> (b.getCentreX() - 0.5f, b.getY(), 1.0f, b.getHeight()));
 
@@ -391,7 +384,7 @@ public:
         juce::Path diag;
         diag.startNewSubPath (b.getX(), b.getBottom());
         diag.lineTo (b.getRight(), b.getY());
-        g.setColour (TE::panelLine);
+        g.setColour (cols.grid);
         g.strokePath (diag, juce::PathStrokeType (1.0f));
 
         juce::Path path;
@@ -404,8 +397,7 @@ public:
             const juce::Point<float> pt (b.getX() + b.getWidth() * (float) i / (float) n, b.getCentreY() - y / 1.2f * b.getHeight() * 0.5f);
             if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
         }
-        g.setColour (TE::glow);
-        g.strokePath (path, juce::PathStrokeType (1.8f));
+        Skins::current().strokeGraph (g, path, Skins::kMainLine, 1.8f);
     }
 
 private:
@@ -428,12 +420,12 @@ public:
         const auto info = get();
         const auto b = getLocalBounds().toFloat().withTrimmedTop (18.0f).reduced (10.0f, 8.0f);
         const float cy = b.getCentreY();
-        g.setColour (TE::panelLine);
+        g.setColour (Skins::current().graphColours().grid);
         g.fillRect (juce::Rectangle<float> (b.getX(), cy - 0.5f, b.getWidth(), 1.0f));
 
         if (info.data == nullptr || info.length < 2)
         {
-            g.setColour (TE::panelGrey);
+            g.setColour (Skins::current().graphColours().title);
             g.setFont (TE::mono (10.0f, true));
             g.drawText ("NO SAMPLE LOADED", b.toNearestInt(), juce::Justification::centred, false);
             return;
@@ -441,7 +433,7 @@ public:
 
         // peak envelope: one min/max column per pixel
         const int cols = juce::jmax (8, (int) b.getWidth());
-        g.setColour (TE::glow);
+        g.setColour (Skins::current().graphColours().line);
         for (int x = 0; x < cols; ++x)
         {
             const int i0 = (int) ((double) x / cols * info.length), i1 = juce::jmin (info.length, juce::jmax (i0 + 1, (int) ((double) (x + 1) / cols * info.length)));
@@ -454,15 +446,15 @@ public:
         if (info.start > 0.001f)
         {
             const float sx = b.getX() + info.start * b.getWidth();
-            g.setColour (TE::panel.withAlpha (0.55f));
+            g.setColour (Skins::current().graphColours().handle.withAlpha (0.55f));
             g.fillRect (juce::Rectangle<float> (b.getX(), b.getY(), sx - b.getX(), b.getHeight()));
-            g.setColour (TE::glow);
+            g.setColour (Skins::current().graphColours().line);
             g.fillRect (juce::Rectangle<float> (sx - 0.5f, b.getY(), 1.0f, b.getHeight()));
         }
 
         if (info.label.isNotEmpty())
         {
-            g.setColour (TE::panelGrey);
+            g.setColour (Skins::current().graphColours().title);
             g.setFont (TE::mono (9.0f, true));
             g.drawText (info.label, getLocalBounds().reduced (8, 4).removeFromTop (12), juce::Justification::centredRight, false);
         }

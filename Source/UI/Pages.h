@@ -17,8 +17,14 @@ class PageBase : public juce::Component
 public:
     explicit PageBase (AcidSynthAudioProcessor& p) : proc (p) {}
 
+    // the quiet shapes behind the sections (in page coordinates): the background lives in the gaps between them
+    const std::vector<juce::Rectangle<int>>& getDecks() const { return decks; }
+
     void paint (juce::Graphics& g) override
     {
+        for (size_t i = 0; i < decks.size(); ++i)
+            Skins::current().drawDeck (g, decks[i], (int) i);
+
         g.setFont (TE::mono (10.0f, true));
         for (const auto& l : labels)
         {
@@ -60,6 +66,16 @@ protected:
 
     void label (juce::Rectangle<int> r, const juce::String& t) { labels.push_back ({ r, t }); }
     void note (juce::Rectangle<int> r, const juce::String& t) { notes.push_back ({ r, t }); }
+    void deck (juce::Rectangle<int> r) { if (TE::pixelUi) decks.push_back (r); }
+
+    // a new section: its deck, its title inside it, and the room left for its controls
+    juce::Rectangle<int> section (juce::Rectangle<int> r, const juce::String& title)
+    {
+        deck (r);
+        r = r.reduced (4, 0).withTrimmedTop (4);
+        label (r.removeFromTop (18).withTrimmedLeft (4), title);
+        return r;
+    }
 
     // standard cells
     static constexpr int kKnobW = 84, kKnobH = 96;
@@ -67,6 +83,7 @@ protected:
     AcidSynthAudioProcessor& proc;
     std::vector<std::unique_ptr<juce::Component>> owned;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> labels, notes;
+    std::vector<juce::Rectangle<int>> decks;
 };
 
 #if ! ACID_HEARTBREAK
@@ -109,6 +126,7 @@ public:
                 proc.setParam (idx, (float) juce::Random::getSystemRandom().nextInt (n));
                 proc.endGesture (idx);
             };
+            prev.setTooltip ("The previous wave in the list.");  next.setTooltip ("The next wave in the list.");  rnd.setTooltip ("A random wave from the library.");
             for (int j = 0; j < 3; ++j) addAndMakeVisible (arrows[(size_t) k * 3 + (size_t) j]);
         }
 
@@ -128,6 +146,8 @@ public:
         addAndMakeVisible (loadBtn);
         clearBtn.onClick = [this] { proc.clearSynthSample(); };
         addAndMakeVisible (clearBtn);
+        loadBtn.setTooltip ("Load your own sound into the sampler, or drop a file here.");
+        clearBtn.setTooltip ("Forget your own sample.");
 
         smpView = add<SampleView> ([this]
         {
@@ -158,22 +178,21 @@ public:
 
     void resized() override
     {
-        labels.clear();
+        labels.clear(); notes.clear(); decks.clear();
         auto area = getLocalBounds();
         auto left = area.removeFromLeft (520);
-        area.removeFromLeft (16);
+        area.removeFromLeft (12);
         auto right = area;
 
-        // three oscillators and the sampler: four rows of the same shape
-        const int rowH = kKnobH + 14;
+        // three oscillators and the sampler: four decks of the same shape
+        const int rowH = kKnobH + 18, gap = 12;
         for (int k = 0; k < 3; ++k)
         {
-            auto row = left.removeFromTop (rowH);
-            label (row.removeFromTop (16), "OSCILLATOR " + juce::String (k + 1));
+            auto row = section (left.removeFromTop (rowH), "OSCILLATOR " + juce::String (k + 1)).withHeight (kKnobH - 4);
             {
                 auto col = row.removeFromLeft (kKnobW);
-                wave[k]->setBounds (col.withHeight (40).translated (0, 16));
-                auto ar = col.withTrimmedTop (60).withHeight (22).withTrimmedLeft (4).withTrimmedRight (2);
+                wave[k]->setBounds (col.withHeight (40).translated (0, 12));
+                auto ar = col.withTrimmedTop (56).withHeight (22).withTrimmedLeft (4).withTrimmedRight (2);
                 arrows[(size_t) k * 3].setBounds (ar.removeFromLeft (24));
                 ar.removeFromLeft (2);
                 arrows[(size_t) k * 3 + 1].setBounds (ar.removeFromLeft (24));
@@ -182,46 +201,48 @@ public:
             }
             for (auto* c : { level[k], oct[k], semi[k], fine[k], pw[k] })
                 c->setBounds (row.removeFromLeft (kKnobW));
-            left.removeFromTop (2);
+            left.removeFromTop (gap);
         }
         {
-            auto row = left.removeFromTop (rowH);
-            label (row.removeFromTop (16), "SAMPLER   A SOUND OR YOUR OWN FILE");
-            auto first = row.removeFromLeft (kKnobW + 30);
-            smpSound->setBounds (first.withHeight (28).translated (0, 10).withTrimmedRight (6));
-            auto under = first.withTrimmedTop (44).withHeight (24).withTrimmedRight (6);
-            loadBtn.setBounds (under.removeFromLeft (44));
-            under.removeFromLeft (3);
-            clearBtn.setBounds (under.removeFromLeft (44));
-            under.removeFromLeft (4);
-            smpLoop->setBounds (juce::Rectangle<int> (first.getX() + 94, first.getY() + 44, 50, 24));
+            auto row = section (left.removeFromTop (rowH), "SAMPLER").withHeight (kKnobH - 4);
+            auto first = row.removeFromLeft (kKnobW + 36);
+            smpSound->setBounds (first.withHeight (28).translated (0, 8).withTrimmedRight (6));
+            auto under = first.withTrimmedTop (42).withHeight (24);
+            loadBtn.setBounds (under.removeFromLeft (38));
+            under.removeFromLeft (1);
+            clearBtn.setBounds (under.removeFromLeft (42));
+            under.removeFromLeft (1);
+            smpLoop->setBounds (under.removeFromLeft (38));
             for (auto* c : { smpLevel, smpRoot, smpSemi, smpFine, smpStart })
-                c->setBounds (row.removeFromLeft (76));
+                c->setBounds (row.removeFromLeft (75));
         }
 
-        label (right.removeFromTop (16), "MIX / FM / UNISON / PITCH");
-        view->setBounds (right.removeFromTop (92));
-        right.removeFromTop (6);
-
+        auto mix = section (right.removeFromTop (400), "MIX / FM / UNISON / PITCH");
+        view->setBounds (mix.removeFromTop (80));
+        mix.removeFromTop (4);
+        const int cell = mix.getWidth() / 5;
         for (auto row : { std::array<KnobWidget*, 5> { noise, fm21, fm32, fmEnv, velo },          // five to a row
                           std::array<KnobWidget*, 5> { tune, penv, ptime, vol, bend },
                           std::array<KnobWidget*, 5> { unison, detune, spread, glide, analog } })
         {
-            auto r = right.removeFromTop (kKnobH - 6);
-            for (auto* c : row) c->setBounds (r.removeFromLeft (right.getWidth() / 5));
+            auto r = mix.removeFromTop (89);
+            for (auto* c : row) c->setBounds (r.removeFromLeft (cell));
         }
-        right.removeFromTop (4);
-        {
-            auto pr = right.removeFromTop (26);
-            polyT->setBounds (pr.removeFromLeft (110));
-            pr.removeFromLeft (10);
-            note (pr.withTrimmedTop (6), "CHORDS: HOLD SEVERAL KEYS (SEQ OFF).");
-        }
-        right.removeFromTop (4);
-        smpView->setBounds (right.removeFromTop (juce::jmin (right.getHeight(), 86)));
+        polyT->setBounds (mix.removeFromTop (24).removeFromLeft (110));
+
+        right.removeFromTop (gap);
+        smpView->setBounds (right.removeFromTop (80));
     }
 
-    void refresh() override { view->repaint(); smpView->repaint(); smpSound->refreshText(); }
+    void refresh() override
+    {
+        view->repaint(); smpView->repaint(); smpSound->refreshText();
+        for (int k = 0; k < 3; ++k)                                          // a silent oscillator's knobs step back
+        {
+            const float strength = proc.getParam (O1_LEVEL + k * (O2_WAVE - O1_WAVE)) <= 0.0f ? 0.55f : 1.0f;
+            for (auto* c : { level[k], oct[k], semi[k], fine[k], pw[k] }) c->setStrength (strength);
+        }
+    }
 
     // ---- drop an audio file anywhere on the page to load it into the sampler
     bool isInterestedInFileDrag (const juce::StringArray& files) override
@@ -325,53 +346,67 @@ public:
         const int f[4] = { FE_A, FE_D, FE_S, FE_R }, a[4] = { AE_A, AE_D, AE_S, AE_R };
         const char* names[4] = { "ATTACK", "DECAY", "SUSTAIN", "RELEASE" };
         for (int i = 0; i < 4; ++i) { fk[(size_t) i] = knob (f[i], names[i]); ak[(size_t) i] = knob (a[i], names[i]); }
+
+        for (auto* c : { cutoff, reso, envAmt, accent, fk[1] }) c->setStar (true);      // the five that make the sound
     }
 
     void resized() override
     {
-        labels.clear(); notes.clear();
+        labels.clear(); notes.clear(); decks.clear();
         auto area = getLocalBounds();
         auto left = area.removeFromLeft (520);
-        area.removeFromLeft (16);
+        area.removeFromLeft (12);
         auto right = area;
+        const int gap = 12;
 
-        label (left.removeFromTop (16), "FILTER RESPONSE");
-        response->setBounds (left.removeFromTop (150));
-        left.removeFromTop (6);
+        response->setBounds (section (left.removeFromTop (162), "FILTER RESPONSE").withHeight (132));
+        left.removeFromTop (gap);
 
-        label (left.removeFromTop (16), "FILTER 1");
-        auto row = left.removeFromTop (kKnobH);
-        type->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
-        for (auto* c : { cutoff, reso, envAmt, keyTrack, accent })
-            c->setBounds (row.removeFromLeft (kKnobW));
-
-        left.removeFromTop (4);
-        label (left.removeFromTop (16), "FILTER 2   MIX AT ZERO = BYPASSED");
-        auto row2 = left.removeFromTop (kKnobH);
-        type2->setBounds (row2.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
-        for (auto* c : { cutoff2, reso2, env2, mix2 })
-            c->setBounds (row2.removeFromLeft (kKnobW));
-        route2->setBounds (row2.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
-
-        left.removeFromTop (6);
-        note (left.removeFromTop (13), "SERIAL = FILTER 2 EATS FILTER 1.  PARALLEL = BOTH EAT THE OSCILLATORS.");
-        note (left.removeFromTop (13), "ON COMB / VOWEL / RINGMOD / SHIFT THE CUTOFF IS THE PITCH OF THE EFFECT.");
-
-        auto place = [&] (const char* title, EnvelopeView* v, std::array<KnobWidget*, 4>& k)
         {
-            label (right.removeFromTop (16), title);
-            v->setBounds (right.removeFromTop (118));
-            right.removeFromTop (4);
-            auto r = right.removeFromTop (kKnobH);
-            const int cw = r.getWidth() / 4;
-            for (auto* c : k) c->setBounds (r.removeFromLeft (cw));
-            right.removeFromTop (8);
-        };
-        place ("FILTER ENVELOPE", fenv, fk);
-        place ("AMP ENVELOPE", aenv, ak);
+            auto row = section (left.removeFromTop (166), "FILTER 1").withHeight (136);
+            auto first = row.removeFromLeft (kKnobW);
+            type->setBounds (first.removeFromTop (40).translated (0, 2));
+            keyTrack->setBounds (first.withTrimmedTop (8).reduced (8, 0));
+            const int cell = row.getWidth() / 4;
+            for (auto* c : { cutoff, reso, envAmt, accent })
+                c->setBounds (row.removeFromLeft (cell));
+        }
+        left.removeFromTop (gap);
+
+        {
+            auto row2 = section (left.removeFromTop (140), "FILTER 2").withTrimmedTop (8).withHeight (kKnobH);
+            type2->setBounds (row2.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
+            for (auto* c : { cutoff2, reso2, env2, mix2 })
+                c->setBounds (row2.removeFromLeft (kKnobW));
+            route2->setBounds (row2.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
+        }
+
+        {
+            auto r = section (right.removeFromTop (248), "FILTER ENVELOPE");
+            fenv->setBounds (r.removeFromTop (100));
+            r.removeFromTop (4);
+            auto row = r.removeFromTop (118);
+            const int other = (row.getWidth() - 132) / 3;
+            for (int i = 0; i < 4; ++i)                                             // DECAY is the big one
+                fk[(size_t) i]->setBounds (row.removeFromLeft (i == 1 ? 132 : other).withSizeKeepingCentre (i == 1 ? 132 : other, i == 1 ? 118 : kKnobH));
+        }
+        right.removeFromTop (gap);
+        {
+            auto r = section (right.removeFromTop (232), "AMP ENVELOPE");
+            aenv->setBounds (r.removeFromTop (104));
+            r.removeFromTop (4);
+            auto row = r.removeFromTop (kKnobH);
+            const int cw = row.getWidth() / 4;
+            for (auto* c : ak) c->setBounds (row.removeFromLeft (cw));
+        }
     }
 
-    void refresh() override { response->repaint(); fenv->repaint(); aenv->repaint(); }
+    void refresh() override
+    {
+        response->repaint(); fenv->repaint(); aenv->repaint();
+        const float strength = proc.getParam (F2_MIX) <= 0.0f ? 0.55f : 1.0f;       // filter 2 is bypassed: its knobs step back
+        for (auto* c : { cutoff2, reso2, env2, mix2 }) c->setStrength (strength);
+    }
 
 private:
     FilterView* response = nullptr;
@@ -466,6 +501,7 @@ public:
         }
     }
 
+#if ACID_HEARTBREAK
     void resized() override
     {
         labels.clear(); notes.clear();
@@ -516,6 +552,52 @@ public:
 #endif
         note (right.removeFromTop (14), "TARGET MOVES BY AMOUNT x SOURCE. A KNOB CAN DRIVE ANOTHER KNOB.");
     }
+
+#else
+    void resized() override
+    {
+        labels.clear(); notes.clear(); decks.clear();
+        auto area = getLocalBounds();
+        auto left = area.removeFromLeft (440);
+        area.removeFromLeft (12);
+        auto right = area;
+
+        for (int i = 0; i < 2; ++i)
+        {
+            auto s = section (left.removeFromTop (240), "LFO " + juce::String (i + 1)).withTrimmedTop (4);
+            auto row = s.removeFromTop (100);
+            lfoView[(size_t) i]->setBounds (row.removeFromLeft (250));
+            row.removeFromLeft (8);
+            shape[(size_t) i]->setBounds (row.removeFromLeft (84).withHeight (40).translated (0, 6));
+            dest[(size_t) i]->setBounds (row.removeFromLeft (84).withHeight (40).translated (0, 6));
+            s.removeFromTop (8);
+
+            auto row2 = s.removeFromTop (kKnobH);
+            rate[(size_t) i]->setBounds (row2.removeFromLeft (kKnobW));
+            divChoice[(size_t) i]->setBounds (row2.removeFromLeft (kKnobW).withHeight (40).translated (0, 16));
+            sync[(size_t) i]->setBounds (row2.removeFromLeft (kKnobW).withHeight (28).translated (4, 24));
+            depth[(size_t) i]->setBounds (row2.removeFromLeft (kKnobW));
+            left.removeFromTop (12);
+        }
+
+        auto m2 = section (right.removeFromTop (492), "MODULATION MATRIX").reduced (2, 0);
+        auto head = m2.removeFromTop (14);
+        label (head.removeFromLeft (156), "SOURCE");
+        label (head.removeFromLeft (140), "TARGET");
+        label (head, "AMOUNT");
+        m2.removeFromTop (6);
+
+        for (int m = 0; m < kNumMatrixSlots; ++m)
+        {
+            auto row = m2.removeFromTop (27);                            // sixteen slots share the page
+            src[(size_t) m]->setBounds (row.removeFromLeft (150).withHeight (22).translated (0, 2));
+            row.removeFromLeft (6);
+            dst[(size_t) m]->setBounds (row.removeFromLeft (134).withHeight (22).translated (0, 2));
+            row.removeFromLeft (6);
+            amt[(size_t) m]->setBounds (row.withHeight (22).translated (0, 2));
+        }
+    }
+#endif
 
     void refresh() override
     {
@@ -594,7 +676,7 @@ public:
         for (int k = 0; k < kNumFxSlots; ++k)
         {
             const int b = FX1_TYPE + k * kFxStride;
-            grip[(size_t) k] = add<SlotGrip> (proc.apvts, k, kKnobH + 2);
+            grip[(size_t) k] = add<SlotGrip> (proc.apvts, k, kRackRow);
             slotType[(size_t) k] = choice (b, "SLOT " + juce::String (k + 1));
             slotMix[(size_t) k]  = knob (b + 1, "MIX");
             for (int j = 0; j < 3; ++j)
@@ -603,6 +685,7 @@ public:
         updateSlotCaptions (true);
     }
 
+#if ACID_HEARTBREAK
     void resized() override
     {
         labels.clear(); notes.clear();
@@ -650,9 +733,59 @@ public:
         note (right.removeFromTop (14), "TRANCE GATE TAPE DUB ECHO PITCH WAVESHAPE LO-FI TRANSIENT COMB PUMP EROSION");
     }
 
+#else
+    void resized() override
+    {
+        labels.clear(); notes.clear(); decks.clear();
+        auto area = getLocalBounds();
+        auto left = area.removeFromLeft (372);
+        area.removeFromLeft (12);
+        auto right = area;
+
+        {
+            auto s = section (left.removeFromTop (312), "DISTORTION");
+            curve->setBounds (s.removeFromTop (180));
+            s.removeFromTop (6);
+            auto row = s.removeFromTop (kKnobH);
+            dtype->setBounds (row.removeFromLeft (kKnobW + 16).withHeight (40).translated (0, 16));
+            drive->setBounds (row.removeFromLeft (kKnobW));
+            dmix->setBounds (row.removeFromLeft (kKnobW));
+        }
+        left.removeFromTop (12);
+        {
+            auto s = section (left.removeFromTop (168), "PING-PONG DELAY").withTrimmedTop (22);
+            auto r2 = s.removeFromTop (kKnobH);
+            dtime->setBounds (r2.removeFromLeft (kKnobW + 16).withHeight (40).translated (0, 16));
+            dlyMix->setBounds (r2.removeFromLeft (kKnobW));
+            fb->setBounds (r2.removeFromLeft (kKnobW));
+            tone->setBounds (r2.removeFromLeft (kKnobW));
+        }
+
+        auto rack = section (right.removeFromTop (492), "EFFECTS RACK").withTrimmedTop (6);
+        for (int k = 0; k < kNumFxSlots; ++k)
+        {
+            auto r = rack.removeFromTop (kRackRow).withTrimmedTop (6).withHeight (kKnobH);
+            grip[(size_t) k]->setBounds (r.removeFromLeft (26).withHeight (60).translated (0, 14));
+            slotType[(size_t) k]->setBounds (r.removeFromLeft (136).withHeight (40).translated (0, 16).withTrimmedRight (10));
+            slotMix[(size_t) k]->setBounds (r.removeFromLeft (kKnobW));
+            for (int j = 0; j < 3; ++j)
+                slotParam[(size_t) k][(size_t) j]->setBounds (r.removeFromLeft (kKnobW));
+        }
+    }
+#endif
+
     void refresh() override { curve->repaint(); updateSlotCaptions (false); }
 
 private:
+    // an empty slot's knobs step back (their captions stay readable)
+    static void fade (KnobWidget& k, bool off)
+    {
+        if (TE::pixelUi) k.setStrength (off ? 0.55f : 1.0f);
+        else             k.setAlpha (off ? 0.35f : 1.0f);
+    }
+
+    static constexpr int kRackRow = ACID_HEARTBREAK ? kKnobH + 2 : 112;
+
     // the three knobs of each slot take the names of whatever effect is loaded there
     void updateSlotCaptions (bool force)
     {
@@ -663,11 +796,11 @@ private:
             lastType[(size_t) k] = type;
 
             slotMix[(size_t) k]->setCaption (type == 0 ? "-" : "MIX");
-            slotMix[(size_t) k]->setAlpha (type == 0 ? 0.35f : 1.0f);
+            fade (*slotMix[(size_t) k], type == 0);
             for (int j = 0; j < 3; ++j)
             {
                 slotParam[(size_t) k][(size_t) j]->setCaption (type == 0 ? "-" : juce::String (dsp::fx::paramLabel (type, j)));
-                slotParam[(size_t) k][(size_t) j]->setAlpha (type == 0 ? 0.35f : 1.0f);
+                fade (*slotParam[(size_t) k][(size_t) j], type == 0);
             }
         }
     }
@@ -721,60 +854,61 @@ public:
         copyBtn.onClick = [this] { proc.copyBarToAll (proc.getViewBar()); syncFromPattern(); };
         addAndMakeVisible (copyBtn);
 
+        randomBtn.setTooltip ("Write a new pattern with the generator's settings.");
+        mutateBtn.setTooltip ("Change a few things in the pattern, keeping its character.");
+        copyBtn.setTooltip ("Copy the bar you see to every bar.");
+        for (auto& t : barBtns) t.setTooltip ("Show and edit this bar.");
+
         for (int i = 0; i < kNumSteps; ++i) setupColumn (i);
         syncFromPattern();
     }
 
     void resized() override
     {
-        labels.clear(); notes.clear();
+        labels.clear(); notes.clear(); decks.clear();
         auto area = getLocalBounds();
 
         // ---- sequencer row
-        label (area.removeFromTop (16), "SEQUENCER");
         {
-            auto row = area.removeFromTop (kKnobH - 10);
+            auto row = section (area.removeFromTop (104), "SEQUENCER").withHeight (82);
             auto toggles = row.removeFromLeft (kKnobW);
             for (auto* t : { seqOn, latch, retrig })
             {
-                t->setBounds (toggles.removeFromTop (26).withTrimmedRight (10));
-                toggles.removeFromTop (4);
+                t->setBounds (toggles.removeFromTop (25).withTrimmedRight (10));
+                toggles.removeFromTop (3);
             }
             rate->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 8));
             bars->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 8));
             for (auto* c : { length, swing, gate, evolve })
                 c->setBounds (row.removeFromLeft (kKnobW));
-
-            row.removeFromLeft (20);
-            note (row.removeFromTop (14), "SEQ ON: THE KEY YOU HOLD IS THE ROOT NOTE.");
-            note (row.removeFromTop (14), "EVOLVE: THE PATTERN MUTATES ITSELF EVERY CYCLE.");
-            note (row.removeFromTop (14), "LOCKS: PER-STEP CUTOFF OFFSETS (LANE BELOW THE GRID).");
-            note (row.removeFromTop (14), "BARS: 2, 4 OR 8 BARS LONG. PICK A BAR BELOW TO CHANGE ONLY THAT BAR.");
         }
+        area.removeFromTop (10);
 
         // ---- generator row
-        label (area.removeFromTop (16), "GENERATOR");
         {
-            auto row = area.removeFromTop (kKnobH - 10);
+            auto row = section (area.removeFromTop (104), "GENERATOR").withHeight (82);
             mode->setBounds (row.removeFromLeft (kKnobW).withHeight (40).translated (0, 8));
             for (auto* c : { hits, rot, density, accents, slides, locks })
                 c->setBounds (row.removeFromLeft (kKnobW - 8));
             row.removeFromLeft (8);
 
             auto combos = row.removeFromLeft (kKnobW + 8);
-            scale->setBounds (combos.removeFromTop (44));
-            range->setBounds (combos.removeFromTop (44));
+            scale->setBounds (combos.removeFromTop (41));
+            range->setBounds (combos.removeFromTop (41));
 
-            auto buttons = row.removeFromLeft (110);
+            auto buttons = row.removeFromLeft (110).withTrimmedTop (6);
             randomBtn.setBounds (buttons.removeFromTop (30).withTrimmedLeft (8));
             buttons.removeFromTop (8);
             mutateBtn.setBounds (buttons.removeFromTop (30).withTrimmedLeft (8));
         }
+        area.removeFromTop (10);
 
+        deck (area);
+        area = area.reduced (8, 0).withTrimmedTop (4).withTrimmedBottom (2);
         // ---- pattern grid: 16 columns in 4 groups of 4
         {
             auto lr = area.removeFromTop (22);
-            label (lr, "PATTERN   (LENGTH = STEPS PER BAR)");
+            label (lr, "PATTERN");
             midiBtn.setBounds (lr.removeFromRight (100).reduced (0, 1));
             lr.removeFromRight (8);
             copyBtn.setBounds (lr.removeFromRight (84).reduced (0, 1));
@@ -786,11 +920,9 @@ public:
         }
         {
             // the SHIFT bar under the grid: push the whole pattern later (right) or earlier (left), to find the groove
-            auto row = area.removeFromBottom (26).withTrimmedTop (2);
+            auto row = area.removeFromBottom (24).withTrimmedTop (2);
             label (row.removeFromLeft (50), "SHIFT");
             shiftBar->setBounds (row.removeFromLeft (360));
-            row.removeFromLeft (14);
-            note (row, "PUSH THE NOTES LATER (RIGHT) OR EARLIER (LEFT). DOUBLE-CLICK = 0.");
         }
         {
             const int gap = 14;
@@ -805,17 +937,17 @@ public:
 
                 ledBounds[(size_t) i] = col.removeFromTop (16);
                 auto lockArea = col.removeFromBottom (22);
-                auto keys = col.removeFromBottom (104);
+                auto keys = col.removeFromBottom (100);
 
                 auto& c = columns[(size_t) i];
                 c.offset.setBounds (col.withTrimmedBottom (4).reduced (1, 0));
-                c.gate.setBounds   (keys.removeFromTop (30).reduced (1, 0));
-                keys.removeFromTop (4);
-                c.accent.setBounds (keys.removeFromTop (22).reduced (1, 0));
-                keys.removeFromTop (4);
-                c.slide.setBounds  (keys.removeFromTop (22).reduced (1, 0));
-                keys.removeFromTop (4);
-                c.tie.setBounds    (keys.removeFromTop (22).reduced (1, 0));
+                c.gate.setBounds   (keys.removeFromTop (28).reduced (1, 0));
+                keys.removeFromTop (3);
+                c.accent.setBounds (keys.removeFromTop (21).reduced (1, 0));
+                keys.removeFromTop (3);
+                c.slide.setBounds  (keys.removeFromTop (21).reduced (1, 0));
+                keys.removeFromTop (3);
+                c.tie.setBounds    (keys.removeFromTop (21).reduced (1, 0));
                 c.lock.setBounds   (lockArea.reduced (0, 2));
             }
             lockLabel = juce::Rectangle<int> (area.getX(), area.getBottom() - 22, 0, 0);
@@ -893,17 +1025,21 @@ private:
         addAndMakeVisible (c.lock);
 
         const bool first = (i == 0);
-        auto prep = [&] (juce::ToggleButton& b, const char* text, bool ink)
+        c.offset.setTooltip ("Semitones above the root note. Double-click for zero.");
+        c.lock.setTooltip ("Cutoff offset for this step only. Double-click for zero.");
+
+        auto prep = [&] (juce::ToggleButton& b, const char* text, int kind, const char* tip)
         {
             b.setButtonText (first ? text : "");
-            b.getProperties().set ("ink", ink);
+            b.setTooltip (tip);
+            b.getProperties().set ("step", kind);
             b.onClick = [this, i] { writeStep (i); };
             addAndMakeVisible (b);
         };
-        prep (c.gate,   "GATE",  false);
-        prep (c.accent, "ACC",   true);
-        prep (c.slide,  "SLIDE", true);
-        prep (c.tie,    "TIE",   true);
+        prep (c.gate,   "GATE",  Skins::kGate,   "Gate: this step plays a note.");
+        prep (c.accent, "ACC",   Skins::kAccent, "Accent: this step hits harder and brighter.");
+        prep (c.slide,  "SLIDE", Skins::kSlide,  "Slide: glide from this note into the next.");
+        prep (c.tie,    "TIE",   Skins::kTie,    "Tie: hold the note on through this step.");
     }
 
     void writeStep (int i)
