@@ -18,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}      # the newest version of the branch, even if the job waited in the queue
 
       # Finds the project wherever it was uploaded (repository root or a subfolder)
       - name: Locate project

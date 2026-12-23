@@ -92,7 +92,11 @@ HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TAR
 * **ANALOG** (OSC page, default 25%): oscillators run free, drift slightly, and every note differs a little. At 0 notes repeat as before. PERC presets use 0.
 * **Cleaner top end:** the nonlinear filters and the SOFT / HARD / FOLD / TUBE distortions run at twice the sample rate, and SAW and SQR alias far less (they are also a little softer above 9 kHz). The synth now reports 45 samples of latency to the host.
 * Fixed: the short filter decay of accented notes was being undone at the next audio block.
-* Preset volumes are rebalanced to sit where they did.
+* **150 new presets replace the old 469.** Each one is written by hand (`tools/presets/*.txt`; `tools/calibrate.py` balances the loudness and builds the bank). Macros 1 and 2 are set up, 3 and 4 are free.
+* **48 new patterns** of 1, 2 or 4 bars, with octave drops, slides into accents and accent runs. RANDOM writes phrases instead of rolling every step.
+* **Playing:** VELO (how much velocity matters), pitch bend with a BEND range, mod wheel (opens the cutoff until you route it) and aftertouch.
+* **Live matrix sources:** LFO 1, LFO 2, both envelopes, velocity, note, wheel, aftertouch and a random value per note can move any knob.
+* `tools/build_on_mac.sh` builds and installs both plugins on your own Mac when GitHub's queue is stuck.
 
 ## What changed in 0.24.0: meaner gremlins
 
@@ -260,7 +264,7 @@ A new look: punk and zine-like instead of Teenage Engineering. HEARTBREAK keeps 
 
 ## What changed in 0.8.0
 
-- **New ACIDsquared presets: 385 sounds** in 11 categories (ACID, BASS, LEAD, PAD, AMBIENT, PLUCK, KEYS, STAB, SEQ, PERC, FX), rebuilt around the wavetable library and the 16-slot matrix. Every sound moves: LFOs on the cutoff or the wave warp, filter envelopes, slow envelopes, detuned unison, modulated effects, and evolving sequences in the SEQ and AMBIENT sets. Distortion is much gentler (the factory sounds use a small fraction of the old drive; the default drive is lower too). Loudness is balanced across the bank. The bank is written by `tools/gen_presets.py` and balanced by `tools/calibrate.py`.
+- **New ACIDsquared presets: 385 sounds** in 11 categories (ACID, BASS, LEAD, PAD, AMBIENT, PLUCK, KEYS, STAB, SEQ, PERC, FX), rebuilt around the wavetable library and the 16-slot matrix. Every sound moves: LFOs on the cutoff or the wave warp, filter envelopes, slow envelopes, detuned unison, modulated effects, and evolving sequences in the SEQ and AMBIENT sets. Distortion is much gentler (the factory sounds use a small fraction of the old drive; the default drive is lower too). Loudness is balanced across the bank. (Replaced in 0.25.0.)
 - **Four macros again**: presets set up macros 1 and 2 (macro 1 is the CUTOFF in the factory presets, but that is only a preset choice) and leave macros 3 and 4 free, so you can connect your own without touching the preset's.
 - **Wave arrows**: each oscillator has `<` `>` buttons to step through the whole wave list and a RND button for a random wave.
 
