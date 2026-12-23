@@ -51,7 +51,11 @@ public:
         sampleRate = sr;
         pattern    = pat;
         voice.prepare (sr);
-        for (auto& v : pv) v.prepare (sr);
+        for (size_t i = 0; i < pv.size(); ++i)                 // every chord voice drifts in its own way
+        {
+            pv[i].setSeed (0x1234567u + 0x9e3779b9u * (uint32_t) (i + 1));
+            pv[i].prepare (sr);
+        }
         pvNote.fill (-1); pvAge.fill (0);
         for (auto& l : lfo) l.prepare (sr);
         delay.prepare (sr, 4.0);
@@ -252,7 +256,7 @@ public:
         voice.getNextSample (m, outL, outR);
         for (auto& v : pv)                                    // the chord voices (only the ones that are sounding cost anything)
         {
-            if (! v.isSounding()) continue;
+            if (! v.isSounding()) { v.tickIdle(); continue; }
             float pl = 0.0f, pr = 0.0f;
             v.getNextSample (m, pl, pr);
             outL += pl * kPolyGain; outR += pr * kPolyGain;

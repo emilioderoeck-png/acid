@@ -69,6 +69,8 @@ inline void randomizePatch (std::mt19937& rng, float* values, float amount)
     n[UNI_DETUNE] = uni (0.1f, 0.5f);
     n[UNI_SPREAD] = uni (0.3f, 0.9f);
 
+    n[ANALOG] = uni (0.1f, 0.6f);
+
     n[PENV_AMT] = chance (0.2f) ? uni (-12.0f, 24.0f) : 0.0f;
     n[PENV_TIME] = logUni (0.02f, 0.3f);
 

@@ -468,6 +468,7 @@ def perc_bank():
         p["dtype"] = m.c(["SOFT", "OFF", "TUBE"]); p["ddrive"] = m.r(0.03, 0.12)
         p["dlymix"] = m.r(0.1, 0.3); p["dlytime"] = m.c(["1/8D", "1/8"]); p["dlyfb"] = 0.35
         reverb(p, 1, m.r(0.1, 0.25), m.r(0.3, 0.6), 0.5)
+        p["analog"] = 0          # drums want the same tight attack every hit
         p["volume"] = 0.3
         m2 = m.c([("DECAY", "A.DEC:0.35,A.REL:0.2"), ("PITCH", "P.ENV:0.3,P.TIME:0.2"), ("SNAP", "ENV_AMT:0.3,F.DEC:0.2")])
         m.add(m.name(pool), "-", p, ("CUTOFF", "CUTOFF:0.4"), m2)

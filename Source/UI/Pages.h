@@ -150,6 +150,7 @@ public:
         view = add<WaveView> (p);
         noise = knob (NOISE, "NOISE");        fm21 = knob (FM21, "FM 2>1");       fm32 = knob (FM32, "FM 3>2");      fmEnv = knob (FM_ENV, "FM ENV");
         unison = knob (UNISON, "UNISON");     detune = knob (UNI_DETUNE, "DETUNE"); spread = knob (UNI_SPREAD, "SPREAD"); glide = knob (GLIDE, "GLIDE");
+        analog = knob (ANALOG, "ANALOG");
         tune = knob (TUNING, "TUNE", true);   penv = knob (PENV_AMT, "P.ENV", true); ptime = knob (PENV_TIME, "P.TIME");   vol = knob (VOLUME, "LEVEL");
     }
 
@@ -202,11 +203,14 @@ public:
 
         const int cw = right.getWidth() / 4;
         for (auto row : { std::array<KnobWidget*, 4> { noise, fm21, fm32, fmEnv },
-                          std::array<KnobWidget*, 4> { unison, detune, spread, glide },
                           std::array<KnobWidget*, 4> { tune, penv, ptime, vol } })
         {
             auto r = right.removeFromTop (kKnobH - 6);
             for (auto* c : row) c->setBounds (r.removeFromLeft (cw));
+        }
+        {
+            auto r = right.removeFromTop (kKnobH - 6);          // unison, glide and analog: five to a row
+            for (auto* c : { unison, detune, spread, glide, analog }) c->setBounds (r.removeFromLeft (right.getWidth() / 5));
         }
         right.removeFromTop (4);
         {
@@ -299,7 +303,7 @@ private:
     SampleView* smpView = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
     WaveView* view = nullptr;
-    KnobWidget *noise, *fm21, *fm32, *fmEnv, *unison, *detune, *spread, *glide, *tune, *penv, *ptime, *vol;
+    KnobWidget *noise, *fm21, *fm32, *fmEnv, *unison, *detune, *spread, *glide, *tune, *penv, *ptime, *vol, *analog;
 };
 
 // ====================================================================== FILTER

@@ -9,7 +9,7 @@
 #include <vector>
 #include "WaveFamilies.h"
 
-// The wavetable library: 878 single-cycle waves in 56 families (pulses, resonant saws, organs, vowels, FM, sync, folds, phase distortion,
+// The wavetable library: 890 single-cycle waves in 58 families (pulses, resonant saws, organs, vowels, FM, sync, folds, phase distortion,
 // ring mods, bells, random spectra, plucks ...), after the four classic waves. Each wave is built once from its harmonic spectrum and stored
 // as a set of band-limited tables, one per octave of pitch, so no note aliases. The pulse-width knob of an oscillator bends the phase of a
 // table wave (WARP): at 50% it is the wave as it is, anywhere else it squeezes one half of the cycle.
@@ -133,6 +133,25 @@ namespace wt
             for (int i = 0; i < kRaw; ++i) x[(size_t) i] = Cx (f ((double) i / (double) kRaw), 0.0);
             fft (x, false);
             for (int h = 1; h <= kMaxH; ++h) H.c[(size_t) h] = 2.0 * x[(size_t) h] / (double) kRaw;
+        }
+
+        // ---- the 303 shapes: a curved ramp with a soft flyback, seen through a coupling capacitor
+        // curve: how far the ramp bows (0 = straight). The ramp rises over `rise` of the cycle and swings back over the rest.
+        inline double ramp303 (double p, double curve, double rise)
+        {
+            p = frac (p);
+            if (p < rise) return 2.0 * (1.0 - std::exp (-curve * p / rise)) / (1.0 - std::exp (-curve)) - 1.0;
+            return std::cos (kPi * (p - rise) / (1.0 - rise));
+        }
+
+        // first-order highpass (corner in harmonics of the note): tilts and leans the flats. lowpass: rounds the corners.
+        inline void capacitor (Harm& H, double highpass, double lowpass)
+        {
+            for (int h = 1; h <= kMaxH; ++h)
+            {
+                const Cx s (0.0, (double) h);
+                H.c[(size_t) h] *= (s / (s + highpass)) / (1.0 + s / lowpass);
+            }
         }
 
         inline double gauss (double x, double w) { return std::exp (-(x * x) / (w * w)); }
@@ -296,6 +315,21 @@ namespace wt
             case F_OCTSTACK: { const int L = 3 + k % 4;  const double r = 0.5 + 0.15 * (k / 4);
                                fromTime (H, [&] (double p) { double v = 0, a = 1; for (int j = 0; j < L; ++j) { v += a * sawf (std::pow (2.0, j) * p); a *= r; } return v; }); break; }
             case F_BITS:    { fromTime (H, [&] (double p) { return rnd (seed, (int) std::floor (frac (p) * 16.0)) * 2.0 - 1.0; }); break; }
+
+            // ----------------------------------------------------------------------------- 303 (gentle to extreme)
+            case F_ACIDSAW:
+            {
+                fromTime (H, [&] (double p) { return ramp303 (p, 0.4 + 2.6 * t, 0.985 - 0.07 * t); });
+                capacitor (H, 0.25 + 1.0 * t, 90.0 - 50.0 * t);
+                break;
+            }
+            case F_ACIDSQR:          // the saw pushed through a saturating shaper: uneven halves, sagging tops
+            {
+                const double drive = 3.5 + 9.0 * t, bias = 0.08 + 0.34 * t;
+                fromTime (H, [&] (double p) { return std::tanh (drive * (ramp303 (p, 0.8 + 1.4 * t, 0.97) - bias)); });
+                capacitor (H, 0.2 + 0.9 * t, 120.0 - 60.0 * t);
+                break;
+            }
 
             default: addSin (H, 1, 1.0); break;
         }

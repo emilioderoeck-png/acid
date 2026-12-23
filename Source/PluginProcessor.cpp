@@ -31,6 +31,7 @@ void AcidSynthAudioProcessor::prepareToPlay (double sampleRate, int)
 #else
     engine.prepare (sampleRate, &pattern);
     engine.setUserSample (synthSample.get());
+    setLatencySamples (AcidVoice::kLatency);          // the voice's oversampling filters
 #endif
 }
 

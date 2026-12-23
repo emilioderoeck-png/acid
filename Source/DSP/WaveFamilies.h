@@ -57,4 +57,6 @@
     X(CHOP, "PLUCK & SHAPES", "CHOP", 12) \
     X(CHIRP, "PLUCK & SHAPES", "CHIRP", 16) \
     X(OCTSTACK, "PLUCK & SHAPES", "OCT STACK", 12) \
-    X(BITS, "PLUCK & SHAPES", "BITS", 16)
+    X(BITS, "PLUCK & SHAPES", "BITS", 16) \
+    X(ACIDSAW, "ACID", "ACID SAW", 6) \
+    X(ACIDSQR, "ACID", "ACID SQR", 6)

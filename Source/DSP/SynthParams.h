@@ -20,6 +20,7 @@ struct VoiceParams
     int   unison = 1;
     float uniDetune = 0.3f, uniSpread = 0.6f;
     float tuning = 0.0f, glideMs = 60.0f, volume = 0.7f;
+    float analog = 0.25f;
     float pitchEnvAmt = 0.0f, pitchEnvTime = 0.08f;
     int   filterType = 0;
     float cutoff = 600.0f, reso = 0.6f, envAmt = 0.6f, keyTrack = 0.0f, accentAmt = 0.7f;
@@ -61,6 +62,7 @@ inline SynthParams makeSynthParams (const float* v)
     x.noise = v[NOISE]; x.fm21 = v[FM21]; x.fm32 = v[FM32]; x.fmEnv = v[FM_ENV];
     x.unison = I (UNISON); x.uniDetune = v[UNI_DETUNE]; x.uniSpread = v[UNI_SPREAD];
     x.tuning = v[TUNING]; x.glideMs = v[GLIDE]; x.volume = v[VOLUME];
+    x.analog = v[ANALOG];
     x.pitchEnvAmt = v[PENV_AMT]; x.pitchEnvTime = v[PENV_TIME];
     x.filterType = I (F_TYPE); x.cutoff = v[CUTOFF]; x.reso = v[RESO]; x.envAmt = v[ENV_AMT];
     x.keyTrack = v[KEY_TRACK]; x.accentAmt = v[ACCENT];
