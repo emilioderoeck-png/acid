@@ -5,6 +5,7 @@
 #include <vector>
 #include <atomic>
 #include <random>
+#include <thread>
 #include "Parameters.h"
 #include "DSP/Presets.h"
 #if ACID_HEARTBREAK
@@ -14,6 +15,18 @@
  #include "DSP/EngineGlue.h"        // ACIDsquared: the acid synth
  #include "DSP/Pattern.h"
  #include "DSP/Randomizer.h"
+#endif
+
+#if ! ACID_HEARTBREAK
+// Builds the sampler's sound library (about half a second) on a thread of its own, so neither opening the plugin nor the
+// audio thread has to wait for it. Shared by every instance in the process; the last one to go waits for the thread, so
+// the host never unloads the plugin under it.
+struct DrumLibraryLoader
+{
+    DrumLibraryLoader()  { if (DrumLibrary::ready() == nullptr) thread = std::thread ([] { DrumLibrary::get(); }); }
+    ~DrumLibraryLoader() { if (thread.joinable()) thread.join(); }
+    std::thread thread;
+};
 #endif
 
 class AcidSynthAudioProcessor : public juce::AudioProcessor,
@@ -161,6 +174,9 @@ private:
     std::array<std::atomic<float>*, P_COUNT> raw {};
 
     std::atomic<bool> flushRequested { false };   // set when a preset loads; the audio thread clears the old sound's tails
+#if ! ACID_HEARTBREAK
+    juce::SharedResourcePointer<DrumLibraryLoader> libraryLoader;
+#endif
     int currentProgram = 0;
 
     mutable juce::CriticalSection nameLock;

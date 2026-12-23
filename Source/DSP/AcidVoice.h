@@ -42,6 +42,7 @@ public:
         sampleRate = (float) sr;
         invSr = 1.0f / sampleRate;
         smoothCoef = 1.0f - std::exp (-1.0f / (0.005f * sampleRate));
+        (void) dsp::halfbandTaps();           // built on first use: not on the audio thread
         aenv.prepare (sr);
         fenv.prepare (sr);
         filter1.useSynthModels (true, 2);

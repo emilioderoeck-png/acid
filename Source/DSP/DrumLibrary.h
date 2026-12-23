@@ -6,6 +6,7 @@
 // A category can carry a group after a slash ("KICK/HOUSE"): menus show the group as a sub-menu.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -818,13 +819,21 @@ struct DrumLibrary
 {
     std::vector<std::vector<float>> data;      // one mono sample per recipe, rendered at 44.1 kHz
 
+    // builds the library on first use (about half a second), or waits for the thread that is building it
     static const DrumLibrary& get()
     {
         static const DrumLibrary lib = [] { DrumLibrary l; l.data.reserve ((size_t) kNumDrumSamples);
                                             for (const auto& r : kDrumRecipes) l.data.push_back (drumsynth::render (r));
                                             return l; }();
+        built.store (&lib);
         return lib;
     }
+
+    // the library if it has been built, else nullptr: never builds or waits (for the audio thread)
+    static const DrumLibrary* ready() { return built.load(); }
+
+private:
+    inline static std::atomic<const DrumLibrary*> built { nullptr };
 };
 
 inline const char* drumSampleName (int i)      { return kDrumRecipes[std::clamp (i, 0, kNumDrumSamples - 1)].name; }

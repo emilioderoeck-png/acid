@@ -25,6 +25,9 @@ AcidSynthAudioProcessor::AcidSynthAudioProcessor()
 
 void AcidSynthAudioProcessor::prepareToPlay (double sampleRate, int)
 {
+#if ! ACID_HEARTBREAK
+    if (isNonRealtime()) DrumLibrary::get();          // a bounce must have the sampler from its first note: wait here
+#endif
 #if ACID_HEARTBREAK
     engine.prepare (sampleRate, &drumPattern);
     attachUserSamples();
@@ -48,6 +51,10 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+
+#if ! ACID_HEARTBREAK
+    engine.setMayWaitForLibrary (isNonRealtime());       // live, the audio thread never builds or waits for the sample library
+#endif
 
     // ---- every parameter as a real-unit value
     float live[P_COUNT];
