@@ -57,6 +57,8 @@ jobs:
           # the window's pixel loops: the SSE2 / NEON versions must give the same bytes as the plain ones
           c++ -std=c++17 -O2 -I"$SRC/Source/UI/Look" "$SRC/tests/test_simd_rows.cpp" -o /tmp/test_simd_rows
           /tmp/test_simd_rows
+          c++ -std=c++17 -O1 -fsanitize=address -I"$SRC/Source/DSP" "$SRC/tests/test_delay_edge.cpp" -o /tmp/test_delay_edge
+          /tmp/test_delay_edge
           # HEARTBREAK (the drum machine)
           c++ -std=c++17 -O2 -DACID_HEARTBREAK=1 -I"$SRC/Source/DSP" "$SRC/tests/test_drums.cpp" -o /tmp/test_drums
           /tmp/test_drums
