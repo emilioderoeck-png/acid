@@ -536,8 +536,12 @@ struct Waveshape
 struct LoFi
 {
     DelayLine d[2]; Svf f[2]; Rng rng; float t = 0.0f, sr = 44100.0f;
+    float quiet = 0.0f;                   // seconds since anything came in
+    // the hiss and crackle are the only sound in the rack that makes itself: they stop when nothing has been played for
+    // a while (longer than any echo gap), or an idle instrument would never fall silent
+    static constexpr float kNoiseHold = 5.0f, kNoiseFade = 3.0f;
     void prepare (float s) { sr = s; d[0].init ((int) (0.02f * s)); d[1].init ((int) (0.02f * s)); }
-    void reset() { d[0].clear(); d[1].clear(); f[0].reset(); f[1].reset(); t = 0.0f; }
+    void reset() { d[0].clear(); d[1].clear(); f[0].reset(); f[1].reset(); t = 0.0f; quiet = 0.0f; }
     void process (float& l, float& r, float p1, float p2, float p3, const Ctx&)
     {
         t += 1.0f / sr;
@@ -545,6 +549,8 @@ struct LoFi
         const float wob = (std::sin (kTwoPi * 0.7f * t) + 0.5f * std::sin (kTwoPi * 2.9f * t)) * p3 * 0.002f * sr;
         float x[2] = { l, r };
         const float crackle = rng.uni() < p2 * 0.0004f ? rng.next() * 0.3f : 0.0f;
+        quiet = std::fabs (l) + std::fabs (r) > 1.0e-3f ? 0.0f : std::min (quiet + 1.0f / sr, kNoiseHold + kNoiseFade);
+        const float noise = quiet <= kNoiseHold ? 1.0f : 1.0f - (quiet - kNoiseHold) / kNoiseFade;
         for (int c = 0; c < 2; ++c)
         {
             d[c].write (x[c]);
@@ -552,7 +558,8 @@ struct LoFi
             f[c].run (y, hz, 0.7f, sr);
             const float hp = f[c].hp;
             f[c].run (hp, lz, 0.7f, sr);
-            y = f[c].lp + rng.next() * 0.02f * p2 * p2 + crackle;
+            if (noise >= 1.0f) y = f[c].lp + rng.next() * 0.02f * p2 * p2 + crackle;       // (exactly as it always was)
+            else               y = f[c].lp + (rng.next() * 0.02f * p2 * p2 + crackle) * noise;
             x[c] = std::tanh (y * 1.3f);
         }
         l = x[0]; r = x[1];
@@ -679,8 +686,18 @@ public:
 
         float wl = l, wr = r;
         run (type, wl, wr, c);
-        l += (wl - l) * smMix;
-        r += (wr - r) * smMix;
+        const float outL = l + (wl - l) * smMix, outR = r + (wr - r) * smMix;
+
+        // last resort: the effect has become non-finite. Clear it and let the dry signal through for this sample.
+        if (! std::isfinite (outL + outR))
+        {
+            resetType (type);
+            s1 = p.p1; s2 = p.p2; s3 = p.p3; smMix = 0.0f;
+            if (! std::isfinite (l + r)) l = r = 0.0f;
+            return;
+        }
+        l = outL;
+        r = outR;
     }
 
 private:

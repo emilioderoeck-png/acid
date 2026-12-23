@@ -386,6 +386,9 @@ public:
         const float out = volC * 0.55f;
         outL = yL * out;
         outR = yR * out;
+
+        // last resort: something in the voice has become non-finite. Start it again rather than stay silent or loud.
+        if (! std::isfinite (outL + outR)) { reset(); outL = outR = 0.0f; }
     }
 
 private:

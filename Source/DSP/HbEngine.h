@@ -215,6 +215,13 @@ public:
         const float dr = std::clamp (drvC + drvMod, 0.0f, 1.0f);
         l = dist[0].process (params.distType, l, dr, params.distMix);
         r = dist[1].process (params.distType, r, dr, params.distMix);
+        if (! std::isfinite (l + r))                      // last resort: clear the bus rather than stay silent or loud
+        {
+            for (auto& f : filter) f.reset();
+            for (auto& d : dist) d.reset();
+            initialised = false;
+            l = r = 0.0f;
+        }
         delay.process (l, r);
 
         dsp::fx::Ctx fxCtx;
