@@ -25,14 +25,21 @@ AcidSynthAudioProcessor::AcidSynthAudioProcessor()
 
 void AcidSynthAudioProcessor::prepareToPlay (double sampleRate, int)
 {
+    for (int i = 0; i < P_COUNT; ++i) playing[(size_t) i] = raw[(size_t) i]->load();
+    playSequence (readSequence());
+    playingRate = sampleRate;
+    cleanSwitch.prepare (sampleRate);
+    quietSamples = 1 << 30;
+    heldSamples = 0;
+    numWaiting = 0;
 #if ! ACID_HEARTBREAK
     if (isNonRealtime()) DrumLibrary::get();          // a bounce must have the sampler from its first note: wait here
 #endif
 #if ACID_HEARTBREAK
-    engine.prepare (sampleRate, &drumPattern);
+    engine.prepare (sampleRate, &playingSequence);
     attachUserSamples();
 #else
-    engine.prepare (sampleRate, &pattern);
+    engine.prepare (sampleRate, &playingSequence);
     engine.setUserSample (synthSample.get());
     setLatencySamples (AcidVoice::kLatency);          // the voice's oversampling filters
 #endif
@@ -42,6 +49,76 @@ bool AcidSynthAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts
 {
     const auto out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+AcidSynthAudioProcessor::SoundChange::SoundChange (AcidSynthAudioProcessor& p, bool alwaysClean) : proc (p), always (alwaysClean)
+{
+    proc.gate.begin();
+    for (int i = 0; i < P_COUNT; ++i) before[(size_t) i] = proc.raw[(size_t) i]->load();
+}
+
+AcidSynthAudioProcessor::SoundChange::~SoundChange()
+{
+    // one changed setting is a knob turn: it is one step already, and must not cut the sound. More than one is a new sound.
+    int changed = 0;
+    for (int i = 0; i < P_COUNT; ++i) changed += proc.raw[(size_t) i]->load() != before[(size_t) i] ? 1 : 0;
+    proc.gate.end (always || changed > 1);
+}
+
+// every parameter as a real-unit value, and the sequence, but never a half-changed set
+void AcidSynthAudioProcessor::readSettings (int numSamples)
+{
+    float now[P_COUNT];
+    Sequence sequence {};
+    auto copy = [this, &now, &sequence] { for (int i = 0; i < P_COUNT; ++i) now[i] = raw[(size_t) i]->load(); sequence = readSequence(); };
+    auto play = [this, &now, &sequence] { std::copy (now, now + P_COUNT, playing.begin()); playSequence (sequence); };
+    uint32_t cleanNumber = 0;
+    settled = false;
+
+    if (gate.tryRead (copy, cleanNumber))
+    {
+        heldSamples = 0;
+        if (cleanNumber == cleanDone)
+        {
+            play();                                          // the usual case: knobs and automation, at once
+            settled = ! cleanSwitch.pending();
+        }
+        else
+        {
+            std::copy (now, now + P_COUNT, upNext.begin());
+            upNextSequence = sequence;
+            cleanNext = cleanNumber;
+            cleanSwitch.request();
+        }
+    }
+    else if ((heldSamples += numSamples) > (long long) (2.0 * playingRate))
+    {
+        copy();                          // (should never happen: a change that never finishes must not freeze the knobs)
+        play();
+    }
+}
+
+void AcidSynthAudioProcessor::switchSettings()
+{
+    playing = upNext;
+    playSequence (upNextSequence);
+    cleanDone = cleanNext;
+    engine.flush();                      // the old sound's tails go before the new settings are applied
+}
+
+void AcidSynthAudioProcessor::handleMidi (const juce::MidiMessage& msg)
+{
+#if ACID_HEARTBREAK
+    if (msg.isNoteOn())                                     engine.noteOn (msg.getNoteNumber(), msg.getVelocity());   // C1..G1 play the pads; other keys are ignored
+#else
+    if (msg.isNoteOn())                                   { engine.noteOn (msg.getNoteNumber(), msg.getVelocity()); uiNotes.fetch_add (1u); }
+    else if (msg.isNoteOff())                               engine.noteOff (msg.getNoteNumber());
+    else if (msg.isAllNotesOff() || msg.isAllSoundOff())    engine.allNotesOff();
+    else if (msg.isPitchWheel())                            engine.pitchBend (juce::jlimit (-1.0f, 1.0f, (float) (msg.getPitchWheelValue() - 8192) / 8191.0f));
+    else if (msg.isControllerOfType (1))                    engine.modWheel ((float) msg.getControllerValue() / 127.0f);
+    else if (msg.isResetAllControllers())                   engine.resetControllers();
+    else if (msg.isChannelPressure())                       engine.aftertouch ((float) msg.getChannelPressureValue() / 127.0f);
+#endif
 }
 
 void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -56,20 +133,9 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     engine.setMayWaitForLibrary (isNonRealtime());       // live, the audio thread never builds or waits for the sample library
 #endif
 
-    // ---- every parameter as a real-unit value
-    float live[P_COUNT];
-    for (int i = 0; i < P_COUNT; ++i) live[i] = raw[(size_t) i]->load();
-
-    // ---- macros and matrix -> engine settings
-    const float* sceneA = live;      // (the A/B scene morph is gone: both sides are simply the knobs)
-    const float* sceneB = live;
 #if ACID_HEARTBREAK
-    const HbParams hbParams = buildHbParams (sceneA, sceneB, 0.0f, live);
     HbEngine::Transport tr;
 #else
-    const SynthParams synth = buildSynthParams (sceneA, sceneB, 0.0f, live);
-    const AcidEngine::SeqParams seq = makeSeqParams (live);
-    const GenSettings gen = makeGenSettings (live);
     AcidEngine::Transport tr;
 #endif
     if (auto* ph = getPlayHead())
@@ -90,15 +156,44 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
     }
 
-    // a preset was just loaded: clear the old sound's tails before the new settings are applied
-    if (flushRequested.exchange (false))
-        engine.flush();
+    readSettings (numSamples);
 
-#if ACID_HEARTBREAK
-    engine.beginBlock (hbParams, tr);
-#else
-    engine.beginBlock (synth, seq, gen, tr);
+    // a new sound while nothing is sounding: switch right away, so the first note after it is on time
+    bool switched = false;
+    if (cleanSwitch.pending() && quietSamples >= 512)
+    {
+        switchSettings();
+        cleanSwitch.switchedInSilence();
+        switched = true;
+    }
+#if ! ACID_HEARTBREAK
+    engine.setEvolveAlso (settled ? &pattern : nullptr);      // what EVOLVE changes is shown and saved (never over a new sound)
 #endif
+
+    // ---- macros and matrix -> engine settings (called again part-way through a block when the sound switches)
+    auto beginEngineBlock = [this, &tr] (int atSample)
+    {
+        const float* live = playing.data();
+        const float* sceneA = live;      // (the A/B scene morph is gone: both sides are simply the knobs)
+        const float* sceneB = live;
+        auto t = tr;
+        if (atSample > 0 && t.playing)
+            t.ppq += atSample * (t.bpm > 1.0 ? t.bpm : 120.0) / 60.0 / playingRate;
+#if ACID_HEARTBREAK
+        engine.beginBlock (buildHbParams (sceneA, sceneB, 0.0f, live), t);
+#else
+        engine.beginBlock (buildSynthParams (sceneA, sceneB, 0.0f, live), makeSeqParams (live), makeGenSettings (live), t);
+#endif
+    };
+    beginEngineBlock (0);
+
+    auto playWaiting = [this]
+    {
+        for (int i = 0; i < numWaiting; ++i)
+            handleMidi (juce::MidiMessage (waiting[(size_t) i][0], waiting[(size_t) i][1], waiting[(size_t) i][2]));
+        numWaiting = 0;
+    };
+    if (switched || ! cleanSwitch.pending()) playWaiting();
 
     // ---- render, splitting the block at each MIDI event for sample-accurate timing
     auto* left  = buffer.getWritePointer (0);
@@ -109,8 +204,27 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     {
         for (; pos < end; ++pos)
         {
+            if (cleanSwitch.pending() && cleanSwitch.fadedOut())
+            {
+#if ! ACID_HEARTBREAK
+                engine.endBlock();
+#endif
+                switchSettings();
+                cleanSwitch.switched();
+                beginEngineBlock (pos);
+                playWaiting();
+            }
+
             float l = 0.0f, r = 0.0f;
             engine.renderSample (l, r);
+            if (! cleanSwitch.idle())
+            {
+                const float g = cleanSwitch.next();
+                l *= g;  r *= g;
+            }
+            if (std::abs (l) + std::abs (r) > 2.0e-4f) quietSamples = 0;
+            else if (quietSamples < (1 << 30))         ++quietSamples;
+
             if (right != nullptr) { left[pos] = l; right[pos] = r; }
             else                  { left[pos] = 0.5f * (l + r); }
         }
@@ -121,17 +235,16 @@ void AcidSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         renderTo (juce::jlimit (0, numSamples, metadata.samplePosition));
 
         const auto msg = metadata.getMessage();
-#if ACID_HEARTBREAK
-        if (msg.isNoteOn())                                     engine.noteOn (msg.getNoteNumber(), msg.getVelocity());   // C1..G1 play the pads; other keys are ignored
-#else
-        if (msg.isNoteOn())                                   { engine.noteOn (msg.getNoteNumber(), msg.getVelocity()); uiNotes.fetch_add (1u); }
-        else if (msg.isNoteOff())                               engine.noteOff (msg.getNoteNumber());
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff())    engine.allNotesOff();
-        else if (msg.isPitchWheel())                            engine.pitchBend (juce::jlimit (-1.0f, 1.0f, (float) (msg.getPitchWheelValue() - 8192) / 8191.0f));
-        else if (msg.isControllerOfType (1))                    engine.modWheel ((float) msg.getControllerValue() / 127.0f);
-        else if (msg.isResetAllControllers())                   engine.resetControllers();
-        else if (msg.isChannelPressure())                       engine.aftertouch ((float) msg.getChannelPressureValue() / 127.0f);
-#endif
+        // during a fade-out the old sound is about to be cleared: hold the event back the few milliseconds, or a note
+        // that arrives with a preset change would be lost
+        if (cleanSwitch.pending() && numWaiting < kMaxWaitingEvents && msg.getRawDataSize() <= 3)
+        {
+            auto& w = waiting[(size_t) numWaiting++];
+            w = { 0, 0, 0 };
+            std::copy (msg.getRawData(), msg.getRawData() + msg.getRawDataSize(), w.begin());
+        }
+        else
+            handleMidi (msg);
     }
 
     renderTo (numSamples);
@@ -234,9 +347,12 @@ void AcidSynthAudioProcessor::randomizeSound()
     randomizePatch (rng, after, before[RAND_AMT]);
 #endif
 
-    for (int i = 0; i < kSoundEnd; ++i)
-        if (after[i] != before[i])
-            setParam (i, after[i]);
+    {
+        const SoundChange change (*this);
+        for (int i = 0; i < kSoundEnd; ++i)
+            if (after[i] != before[i])
+                setParam (i, after[i]);
+    }
     endUndoBatch();
 }
 
@@ -265,6 +381,7 @@ void AcidSynthAudioProcessor::loadPreset (int index)
     float vals[P_COUNT];
     presetToValues (ps[(size_t) index], vals);
 
+    const SoundChange change (*this, true);
     for (int i = 0; i < kSeqEnd; ++i)
         setParam (i, vals[i]);
 
@@ -294,7 +411,6 @@ void AcidSynthAudioProcessor::loadPreset (int index)
 #endif
 
     currentProgram = index;
-    flushRequested.store (true);
     endUndoBatch();
 }
 
@@ -340,6 +456,7 @@ AcidSynthAudioProcessor::UndoState AcidSynthAudioProcessor::captureUndo() const
 void AcidSynthAudioProcessor::applyUndo (const UndoState& u)
 {
     ++undoSuppress;                                      // putting things back must not record new steps
+    const SoundChange change (*this);
     for (int i = 0; i < P_COUNT; ++i)
         if (raw[(size_t) i]->load() != u.params[(size_t) i])
             setParam (i, u.params[(size_t) i]);
@@ -642,6 +759,7 @@ void AcidSynthAudioProcessor::setStateInformation (const void* data, int sizeInB
         const juce::ScopedLock sl (undoLock);           // a loaded session starts with a clean undo history
         undoStack.clear(); redoStack.clear();
     }
+    const SoundChange change (*this);
     auto vt = juce::ValueTree::fromXml (*xml);
     auto sc = vt.getChildWithName ("SCENES");
 #if ! ACID_HEARTBREAK

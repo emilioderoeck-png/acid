@@ -7,6 +7,7 @@
 #include <random>
 #include <thread>
 #include "Parameters.h"
+#include "DSP/ChangeGate.h"
 #include "DSP/Presets.h"
 #if ACID_HEARTBREAK
  #include "DSP/HbEngine.h"          // HEARTBREAK: the drum machine and its bus effects
@@ -173,7 +174,48 @@ private:
     std::mt19937 rng { std::random_device{}() };
     std::array<std::atomic<float>*, P_COUNT> raw {};
 
-    std::atomic<bool> flushRequested { false };   // set when a preset loads; the audio thread clears the old sound's tails
+    // A whole new sound goes in behind the gate: the audio thread keeps playing the old settings until all of it is in,
+    // fades out, clears the old sound's tails, and fades the new one in. Make one of these around any bulk change.
+    class SoundChange
+    {
+    public:
+        SoundChange (AcidSynthAudioProcessor&, bool alwaysClean = false);
+        ~SoundChange();
+    private:
+        AcidSynthAudioProcessor& proc;
+        const bool always;
+        std::array<float, P_COUNT> before {};
+        JUCE_DECLARE_NON_COPYABLE (SoundChange)
+    };
+    ChangeGate gate;
+
+    // ---- audio thread
+    void readSettings (int numSamples);
+    void switchSettings();                                // the new settings become the ones being played
+    // the sequence switches with the sound, so the engine plays a copy of its own (the editor keeps editing the shared one)
+#if ACID_HEARTBREAK
+    using Sequence = DrumPatternData;
+    AtomicDrumPattern playingSequence;
+    Sequence readSequence() const { return drumPattern.snapshot(); }
+    void playSequence (const Sequence& s) { playingSequence.assign (s); }
+#else
+    using Sequence = std::array<Step, kMaxSteps>;
+    AtomicPattern playingSequence;
+    Sequence readSequence() const { Sequence s; for (int i = 0; i < kMaxSteps; ++i) s[(size_t) i] = pattern.get (i); return s; }
+    void playSequence (const Sequence& s) { for (int i = 0; i < kMaxSteps; ++i) playingSequence.set (i, s[(size_t) i]); }
+#endif
+    Sequence upNextSequence {};
+    bool settled = true;                                  // this block plays the current settings: no change under way
+    std::array<float, P_COUNT> playing {}, upNext {};     // what is being played, and what will be once the old sound has faded
+    uint32_t cleanDone = 0, cleanNext = 0;
+    CleanSwitch cleanSwitch;
+    double playingRate = 44100.0;                         // as given to prepareToPlay
+    long long heldSamples = 0;                            // how long the gate has been shut
+    int quietSamples = 1 << 30;                           // how long the output has been silent
+    static constexpr int kMaxWaitingEvents = 128;
+    std::array<std::array<juce::uint8, 3>, kMaxWaitingEvents> waiting {};   // MIDI that arrived during a fade-out
+    int numWaiting = 0;
+    void handleMidi (const juce::MidiMessage&);
 #if ! ACID_HEARTBREAK
     juce::SharedResourcePointer<DrumLibraryLoader> libraryLoader;
 #endif

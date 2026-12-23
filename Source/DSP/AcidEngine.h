@@ -206,6 +206,9 @@ public:
     // instead of making the caller build it (about half a second). True (the default) for offline rendering.
     void setMayWaitForLibrary (bool may) { mayWaitForLibrary = may; }
 
+    // when the engine plays a private copy of the pattern: the one EVOLVE's changes are written to as well (or nullptr)
+    void setEvolveAlso (AtomicPattern* p) { evolveAlso = p; }
+
     void allNotesOff()
     {
         bendIn = touchIn = 0.0f;                // they spring back; the mod wheel stays put
@@ -540,6 +543,7 @@ private:
                 mutatePattern (evolveRng, p, gen, 1, 2);
                 pattern->assign (p, target);
                 pattern->mirror (target, seq.bars);
+                if (evolveAlso != nullptr) { evolveAlso->assign (p, target); evolveAlso->mirror (target, seq.bars); }
             }
         }
 
@@ -663,6 +667,7 @@ private:
     bool mayWaitForLibrary = true;
 
     AtomicPattern* pattern = nullptr;
+    AtomicPattern* evolveAlso = nullptr;
     SynthParams synth;
     SeqParams seq;
     GenSettings gen;

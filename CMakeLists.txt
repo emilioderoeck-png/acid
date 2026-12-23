@@ -39,6 +39,7 @@ set(ACID_SOURCES
     Source/UI/Electric.h
     Source/UI/Giants.h
     Source/UI/Cables.h
+    Source/DSP/ChangeGate.h
     Source/DSP/ParamSpec.h
     Source/DSP/SpecCommon.h
     Source/DSP/SynthSpec.h
