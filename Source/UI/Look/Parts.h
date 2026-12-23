@@ -185,6 +185,17 @@ namespace Look
             if (state > 0 || focus) list.rect (x, y + 3.0f, w, 1.5f, arrow);
         }
 
+        // a flat button: filled when on, outlined when not. Returns its width
+        float button (float x, float y, const juce::String& s, bool on, uint32_t ink, uint32_t bg, int state, bool focus, float h = 8.4f, float alpha = 1.0f)
+        {
+            const float w = Letters::get().textWidth (s, h) + 18.0f;
+            if (on) list.rect (x, y, w, 19.0f, ink, alpha);
+            else    list.frame (x, y, w, 19.0f, 1.6f, ink, alpha);
+            list.cut (x + 9.0f, y + 5.3f + h, s, h, on ? bg : ink, -1, alpha);
+            if (state > 0 || focus) list.rect (x, y + 20.5f, w, 1.5f, ink);
+            return w;
+        }
+
         void title (float x, float y, const juce::String& s, uint32_t colour) { list.word (x, y, 11.0f, s, colour); }
     };
 

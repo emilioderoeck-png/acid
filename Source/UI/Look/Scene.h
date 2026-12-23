@@ -38,6 +38,7 @@ namespace Look
         float cutoff = 330, envAmt = 0, reso = 0.6f;
         int response = 0;
         std::shared_ptr<const std::vector<float>> floorSamples;    // the other pages' cross-section
+        int floorId = 1;                        // which page's floor: its past is forgotten when the page changes
 
         // where the envelopes are now (the filter page)
         bool envLines = false;
@@ -155,6 +156,7 @@ namespace Look
         unsigned lastTrigger = 0;
         float fx = -1, accentLevel = 0, hit = 0, lookX = 0, lookY = 0, beat = 0, env = 0;
         std::deque<std::pair<FloorShape, float>> history;      // cross-section and the line's extra width, newest first
+        int floorShown = 0;
         uint64_t skyKey = 0, faceKey = 0;
         int faceTick = 0;
         float faceJaw = 0;
@@ -235,6 +237,7 @@ namespace Look
                 shape.amp = 52.0f + 70.0f * s.reso + 16.0f * accentLevel;
                 shape.response = s.response;
             }
+            if (s.floorId != floorShown) { history.clear(); floorShown = s.floorId; }
             history.push_front ({ shape, accentLevel });
             if (history.size() > 34) history.pop_back();
 

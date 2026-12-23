@@ -43,6 +43,7 @@ namespace Look
         float front = 436.0f, horizon = 292.0f;
         int rows = 15, columns = 40;
         float clipTop = 240.0f;
+        float wide = 1.55f;          // how much wider the front row is than the back one
 
         // q across, n rows back: the point on screen
         juce::Point<float> point (float q, float n, float height) const
@@ -50,7 +51,7 @@ namespace Look
             const float k = std::pow (juce::jmax (0.0f, n) / (float) rows, 0.66f);
             if (filterPage)
                 return { 330.0f + (q - 0.36f) * 980.0f * (1.55f - k * 0.62f), front - k * (front - horizon) - height * (1.0f - 0.62f * k) };
-            const float spread = 1.0f + (1.0f / 1.55f - 1.0f) * k * 1.05f;
+            const float spread = 1.0f + (1.0f / wide - 1.0f) * k * 1.05f;
             return { 980.0f * (0.5f + (q - 0.5f) * spread), front - k * (front - horizon) - height * (1.0f - 0.62f * k) };
         }
         float firstQ() const { return filterPage ? 0.0f : -0.4f; }
