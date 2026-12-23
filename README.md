@@ -27,7 +27,7 @@ Both: colour wheels (THEME), remembered, shared by the two plugins. The effects 
    defaults read ~/Library/Audio/Plug-Ins/Components/ACIDsquared.component/Contents/Info CFBundleShortVersionString
    defaults read ~/Library/Audio/Plug-Ins/Components/HEARTBREAK.component/Contents/Info CFBundleShortVersionString
    ```
-   Both should print `0.24.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
+   Both should print `0.25.0`. In Logic: *AU Instruments > AcidLab > ACIDsquared* and *HEARTBREAK*. If they do not appear, use *Plug-in Manager > Reset & Rescan Selection*.
 
 **Important:** these are new plugins (new names and IDs). Old projects that contain "AcidSynth" will not open them; the old plugin can stay installed or be removed.
 If the build fails, open the failing step in the Actions log and paste me the lines containing `error:`.
@@ -83,6 +83,16 @@ tests/                                       offline tests: test_engine (synth),
 `Source/DSP/SynthPresetData.h` / `HbPresetData.h`: one preset per line, `CATEGORY/NAME/PATTERN/id=value ...` (ids are in the spec tables; values are numbers or choice names; `_` is a space).
 HEARTBREAK adds `padNsmp=SOUND_NAME` and `dN=x..X...` lanes. `mNname=NAME mN=TARGET:amount,...` names and connects a macro. The offline tests report any line they cannot read.
 
+
+## What changed in 0.25.0 (ACIDsquared only): a new 303 core
+
+* **LP18 303 is now a diode ladder** with the saturation inside the feedback loop. The resonance keeps its height as CUTOFF opens and the peak stays on the knob. At low resonance it opens up like a plain lowpass. Saved sounds that use it will sound different.
+* **New waves:** ACID SAW and ACID SQR (6 of each, gentle to extreme), at the end of the wave list.
+* **Accents build:** consecutive accents charge up and open the filter further; the charge drains over a fraction of a second. ACCENT at 0 means no accent effect.
+* **ANALOG** (OSC page, default 25%): oscillators run free, drift slightly, and every note differs a little. At 0 notes repeat as before. PERC presets use 0.
+* **Cleaner top end:** the nonlinear filters and the SOFT / HARD / FOLD / TUBE distortions run at twice the sample rate, and SAW and SQR alias far less (they are also a little softer above 9 kHz). The synth now reports 45 samples of latency to the host.
+* Fixed: the short filter decay of accented notes was being undone at the next audio block.
+* Preset volumes are rebalanced to sit where they did.
 
 ## What changed in 0.24.0: meaner gremlins
 
