@@ -438,7 +438,7 @@ void AcidSynthAudioProcessorEditor::openTheme()
 #else
     if (look != nullptr && look->active())
     {
-        auto picker = std::make_unique<Look::Picker>();                 // the same overlay, drawn as the nine slices
+        auto picker = std::make_unique<Look::Picker> (look->readyPickerArt());                 // the same overlay, drawn as the nine slices
         picker->onLeaving = [this] { if (look != nullptr) look->setCovered (false); };
         themeOverlay = std::move (picker);
         look->setCovered (true);                                        // nothing of the page can be seen: it rests

@@ -1,5 +1,5 @@
 #pragma once
-#include "Scene.h"
+#include "PickerArt.h"
 #include <juce_events/juce_events.h>
 #include <atomic>
 
@@ -11,7 +11,8 @@ namespace Look
     class Renderer : private juce::Thread
     {
     public:
-        explicit Renderer (bool hiResolution) : juce::Thread ("ACIDsquared screen"), hi (hiResolution)
+        // `ahead`: the picker's heads, made in the gaps between frames so that THEME answers at once
+        Renderer (bool hiResolution, std::shared_ptr<PickerArt> ahead) : juce::Thread ("ACIDsquared screen"), hi (hiResolution), art (std::move (ahead))
         {
             for (auto& s : stale) s.assign (Scene::kTiles, 1);
             repaintTiles.assign (Scene::kTiles, 0);
@@ -79,6 +80,7 @@ namespace Look
             uint32_t* pixels[3] {};
             int strides[3] {};
             double last = juce::Time::getMillisecondCounterHiRes();
+            int frames = 0;
             while (! threadShouldExit())
             {
                 Snapshot s;
@@ -87,7 +89,15 @@ namespace Look
                     const juce::ScopedLock sl (inLock);
                     if (hasPending) { s = std::move (pending); hasPending = false; serial = posted; }
                 }
-                if (serial == 0) { wait (-1); continue; }
+                if (serial == 0)
+                {
+                    // nothing to draw: one head for the picker (once the window has been up for a moment), else sleep
+                    if (art != nullptr && frames > 4 && art->prepareNext()) continue;
+                    wait (art != nullptr && ! art->ready.load() ? 40 : -1);
+                    if (art != nullptr && ! art->ready.load()) ++frames;
+                    continue;
+                }
+                ++frames;
 
                 const double now = juce::Time::getMillisecondCounterHiRes();
                 const double seconds = juce::jlimit (0.0, 0.25, (now - last) * 0.001);
@@ -155,6 +165,7 @@ namespace Look
         int postedCount() const { const juce::ScopedLock sl (inLock); return posted; }
 
         const bool hi;
+        const std::shared_ptr<PickerArt> art;
         juce::CriticalSection inLock, outLock;
         Snapshot pending;
         bool hasPending = false;

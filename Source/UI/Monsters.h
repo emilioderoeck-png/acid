@@ -1278,9 +1278,9 @@ namespace Monsters
         std::function<void (bool)> onAssistant;
         std::function<void()> onClose;
 
-        MonsterOverlay()
+        explicit MonsterOverlay (bool withPictures = true)          // (the new look draws its own)
         {
-            for (int i = 0; i < kCount; ++i)
+            for (int i = 0; i < kCount && withPictures; ++i)
                 images[(size_t) i] = render (i, false, 1u, 2);
         }
 
