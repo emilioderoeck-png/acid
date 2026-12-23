@@ -8,6 +8,7 @@
 #include "MonsterThemes.h"
 #include "TELookAndFeel.h"
 #include "PixelFont.h"
+#include "Critters.h"
 
 // ACIDsquared's monsters: six little pixel creatures on a 28 x 28 grid, a small pixel font for the logo and the
 // names, the stage that shows the chosen monster dancing to the sound, and the picker that opens from THEME.
@@ -595,6 +596,29 @@ namespace Monsters
                     frames[(size_t) s][(size_t) f] = renderFrame (s, theme, f);
         }
 
+        // the new look: drawn as black shapes in the poster's colours (black, pale edge, the signal colour alive)
+        void setPosterStyle (juce::Colour black, juce::Colour pale, juce::Colour signal)
+        {
+            if (! poster) { splats.clear(); drops.clear(); }
+            poster = true; posterK = black; posterP = pale; posterS = signal;
+            repaint();
+        }
+        // for tests: one critter of a kind at a spot, and a swat
+        void testPlace (int species, juce::Point<float> at)
+        {
+            Critter c; c.species = species; c.pos = at; c.resting = true; c.restT = 1000.0f;
+            critters.push_back (c); pending = false; repaint();
+        }
+        void testSwat (int index) { if (index >= 0 && index < (int) critters.size()) kill (index); }
+        void testAge (float seconds) { for (int i = 0; i < (int) (seconds * 60.0f); ++i) { ageSplats (1.0f / 60.0f); tickDrops (1.0f / 60.0f); } }
+
+        void clearPosterStyle()
+        {
+            if (! poster) return;
+            poster = false; splats.clear(); drops.clear();
+            repaint();
+        }
+
         void timerCallback() override
         {
             auto* parent = getParentComponent();
@@ -650,6 +674,7 @@ namespace Monsters
 
         void paint (juce::Graphics& g) override
         {
+            if (poster) { paintPoster (g); return; }
             for (const auto& sp : splats)
             {
                 g.setOpacity (sp.alpha);
@@ -682,6 +707,61 @@ namespace Monsters
         }
 
     private:
+        bool poster = false;
+        juce::Colour posterK, posterP, posterS;
+
+        void paintPoster (juce::Graphics& g)
+        {
+            for (const auto& sp : splats)
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                if (sp.surf.kind == 1) { juce::Path c; c.addEllipse (sp.surf.c.x - sp.surf.r, sp.surf.c.y - sp.surf.r, sp.surf.r * 2, sp.surf.r * 2); g.reduceClipRegion (c); }
+                else if (sp.surf.kind == 2) g.reduceClipRegion (sp.surf.rect.getSmallestIntegerContainer());
+                const float q = sp.alpha;                                   // it goes by getting thinner, never see-through
+                g.setColour (posterS);
+                if (q > 0.0f)
+                    g.fillPath (sp.blob, juce::AffineTransform::scale (q, q, sp.centre.x, sp.centre.y));
+                for (const auto& d : sp.spots)
+                    g.fillEllipse (d.x - d.r * q, d.y - d.r * q, 2 * d.r * q, 2 * d.r * q);
+            }
+            for (const auto& sp : splats)                                   // what has run goes past the edge of what it hit
+            {
+                const float q = sp.alpha;
+                g.setColour (posterS);
+                for (const auto& r : sp.runners)
+                {
+                    const float w = (float) r.w * q;
+                    if (w <= 0.05f) continue;
+                    if (! r.trail.isEmpty())
+                        g.strokePath (r.trail, juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                    if (r.mode == 2)
+                        g.fillEllipse (r.p.x - w, r.p.y - w * 0.5f, 2 * w, w * 1.6f + juce::jmin (5.0f, r.hangT * 12.0f) * q);
+                }
+            }
+            g.setColour (posterS);
+            for (const auto& d : drops)
+                g.fillEllipse (d.p.x, d.p.y, 3.5f, 4.5f);
+
+            static constexpr int shapeOf[kSpecies] { Critters::kEye, Critters::kBat, Critters::kFly, Critters::kWorm, Critters::kBug,
+                                                     Critters::kBat, Critters::kBug, Critters::kAnt, Critters::kWorm };
+            for (const auto& c : critters)
+            {
+                auto t = juce::AffineTransform::scale (1.1f);
+                t = spec (c.species).rotate ? t.rotated (c.heading) : t.scaled ((float) c.facing, 1.0f).rotated (c.tilt);
+                Critters::draw (g, shapeOf[c.species], c.flap, t.translated (c.pos.x, c.pos.y), posterK, posterP, posterS);
+
+                if (c.alarmed && ((int) (time * 12.0f) % 2 == 0))
+                {
+                    juce::Path mark;
+                    mark.addQuadrilateral (c.pos.x - 3.5f, c.pos.y - 39.0f, c.pos.x + 3.5f, c.pos.y - 39.0f,
+                                           c.pos.x + 1.3f, c.pos.y - 27.0f, c.pos.x - 1.3f, c.pos.y - 27.0f);
+                    mark.addEllipse (c.pos.x - 2.3f, c.pos.y - 24.0f, 4.6f, 4.6f);
+                    g.setColour (posterK); g.strokePath (mark, juce::PathStrokeType (3.0f));
+                    g.setColour (posterS); g.fillPath (mark);
+                }
+            }
+        }
+
         struct Spec { bool crawler, rotate; float wander, flee, zig, flapCalm, flapPanic; };
         static const Spec& spec (int s)
         {
@@ -716,6 +796,7 @@ namespace Monsters
             float ang = 0.0f, speed = 40.0f, delay = 0.0f, hang = 0.0f, hangT = 0.0f, drift = 0.0f;
             int w = 2;
             bool alive = true;
+            juce::Path trail;                                                   // (new look: where it has run)
         };
 
         struct Splat
@@ -726,9 +807,34 @@ namespace Monsters
             std::vector<Runner> runners;
             juce::Colour dark, bright;
             float age = 0.0f, alpha = 1.0f;
+            juce::Path blob;                                                    // (new look: drawn, not painted into img)
+            struct Spot { float x, y, r; };
+            std::vector<Spot> spots;
+            juce::Point<float> centre;
         };
 
         struct Drop { juce::Point<float> p, v; float life; juce::Colour col; };
+
+        void splatPoster (Splat& sp, juce::Point<float> at)
+        {
+            sp.centre = at;
+            const int points = 18;
+            for (int i = 0; i < points; ++i)                                // a flat, ragged blot
+            {
+                const float a = (float) i * juce::MathConstants<float>::twoPi / (float) points;
+                const float r = (i % 2 == 0 ? 13.0f + rnd.nextFloat() * 9.0f : 7.0f + rnd.nextFloat() * 4.0f);
+                const juce::Point<float> p (at.x + std::cos (a) * r, at.y + std::sin (a) * r);
+                if (i == 0) sp.blob.startNewSubPath (p); else sp.blob.lineTo (p);
+            }
+            sp.blob.closeSubPath();
+            const int n = 5 + rnd.nextInt (5);                              // hard drops thrown round it
+            for (int i = 0; i < n; ++i)
+            {
+                const float a = ((float) i + rnd.nextFloat() * 0.6f) * juce::MathConstants<float>::twoPi / (float) n;
+                const float r = 21.0f + rnd.nextFloat() * 12.0f;
+                sp.spots.push_back ({ at.x + std::cos (a) * r, at.y + std::sin (a) * r, 1.8f + rnd.nextFloat() * 2.4f });
+            }
+        }
 
         // ------------------------------------------------------------------ movement
         void step (Critter& c, float dt, juce::Rectangle<float> area, juce::Point<float> mouse, bool inWindow)
@@ -857,7 +963,17 @@ namespace Monsters
             if (auto* sl = dynamic_cast<juce::Slider*> (c))
             {
                 const auto b = toParent (sl, sl->getLookAndFeel().getSliderLayout (*sl).sliderBounds.toFloat());
-                if (sl->isRotary())
+                if (poster && b.getWidth() <= 180.0f)                  // new look: the knob sits at the top (or left) of its control
+                {
+                    const auto whole = toParent (sl, sl->getLocalBounds().toFloat());
+                    const bool side = whole.getWidth() > whole.getHeight() * 1.6f;
+                    s.r = side ? juce::jmax (8.0f, whole.getHeight() * 0.5f - 2.0f) : juce::jmax (10.0f, whole.getWidth() * 0.5f - 9.0f);
+                    const float half = side ? whole.getHeight() * 0.5f : whole.getWidth() * 0.5f;
+                    s.c = { whole.getX() + half, whole.getY() + half };
+                    if (p.getDistanceFrom (s.c) > s.r + 1.0f) return Surface();
+                    s.kind = 1;
+                }
+                else if (sl->isRotary())
                 {
                     s.c = b.getCentre();
                     s.r = juce::jmax (8.0f, juce::jmin (b.getWidth(), b.getHeight()) * 0.5f - 3.0f);
@@ -900,15 +1016,19 @@ namespace Monsters
             else                        b = sp.surf.rect.getSmallestIntegerContainer().expanded (8);
             b = b.getIntersection (getLocalBounds().expanded (40));
             if (b.isEmpty()) return;
-            sp.origin = b.getPosition();
-            sp.img = juce::Image (juce::Image::ARGB, b.getWidth(), b.getHeight(), true);
-
             auto inside = [&sp] (float x, float y)                                               // (window coordinates)
             {
                 if (sp.surf.kind == 1) return std::hypot (x - sp.surf.c.x, y - sp.surf.c.y) <= sp.surf.r;
                 if (sp.surf.kind == 2) return sp.surf.rect.contains (x, y);
                 return true;
             };
+
+            sp.origin = b.getPosition();
+            if (poster)
+                splatPoster (sp, c.pos);
+            else
+            {
+            sp.img = juce::Image (juce::Image::ARGB, b.getWidth(), b.getHeight(), true);
 
             // the splat itself, in 3 px cells, clipped to what it landed on
             constexpr int scale = 3;
@@ -939,6 +1059,8 @@ namespace Monsters
                         cell ((int) std::lround (ix + std::cos (a) * (float) s), (int) std::lround (iy + std::sin (a) * (float) s),
                               (s - 5) < len - 2 ? sp.bright : sp.dark);
                 }
+            }
+
             }
 
             // on a surface the blood runs: round the rim of a knob, down the face of a box, and off the bottom
@@ -996,17 +1118,21 @@ namespace Monsters
             for (const auto& r : sp.runners) any = any || r.alive;
             if (! any) return;
 
-            juce::Graphics g (sp.img);
+            std::unique_ptr<juce::Graphics> g;
+            if (! poster) g = std::make_unique<juce::Graphics> (sp.img);
             auto put = [&] (juce::Point<float> p, int w, juce::Colour col)
             {
-                g.setColour (col);
-                g.fillRect ((int) p.x - sp.origin.x - w / 2, (int) p.y - sp.origin.y - w / 2, w, w);
+                if (g == nullptr) return;
+                g->setColour (col);
+                g->fillRect ((int) p.x - sp.origin.x - w / 2, (int) p.y - sp.origin.y - w / 2, w, w);
             };
 
             for (auto& r : sp.runners)
             {
                 if (! r.alive) continue;
                 if (r.delay > 0.0f) { r.delay -= dt; continue; }
+                if (poster && r.trail.isEmpty()) r.trail.startNewSubPath (r.p);
+                const auto before = r.p;
 
                 if (r.mode == 0)
                 {
@@ -1025,6 +1151,7 @@ namespace Monsters
                         if (r.p.y >= sp.surf.rect.getBottom() - 1.5f) { r.p.y = sp.surf.rect.getBottom() - 1.5f; r.mode = 2; r.hang = 0.25f + rnd.nextFloat() * 0.3f; }
                     }
                     put (r.p, r.w, sp.dark);
+                    if (poster && r.p.getDistanceFrom (before) > 0.01f) r.trail.lineTo (r.p);
                 }
                 else if (r.mode == 1)                                              // round the rim, the short way to the bottom
                 {
@@ -1034,12 +1161,16 @@ namespace Monsters
                     else r.ang += diff > 0.0f ? stepA : -stepA;
                     r.p = { sp.surf.c.x + std::cos (r.ang) * (sp.surf.r - 1.5f), sp.surf.c.y + std::sin (r.ang) * (sp.surf.r - 1.5f) };
                     put (r.p, r.w, sp.dark);
+                    if (poster) r.trail.lineTo (r.p);
                 }
                 else                                                               // a drop swells at the lowest point, then falls
                 {
                     r.hang -= dt; r.hangT += dt;
-                    g.setColour (sp.bright);
-                    g.fillRect ((int) r.p.x - sp.origin.x - 1, (int) r.p.y - sp.origin.y, 3, 2 + juce::jmin (7, (int) (r.hangT * 16.0f)));
+                    if (g != nullptr)
+                    {
+                        g->setColour (sp.bright);
+                        g->fillRect ((int) r.p.x - sp.origin.x - 1, (int) r.p.y - sp.origin.y, 3, 2 + juce::jmin (7, (int) (r.hangT * 16.0f)));
+                    }
                     if (r.hang <= 0.0f)
                     {
                         drops.push_back ({ r.p + juce::Point<float> (-1.0f, 6.0f), { 0.0f, 15.0f }, 0.9f, sp.bright });
@@ -1047,7 +1178,8 @@ namespace Monsters
                     }
                 }
             }
-            repaint (juce::Rectangle<int> (sp.origin.x, sp.origin.y, sp.img.getWidth(), sp.img.getHeight()));
+            if (poster) repaint();
+            else repaint (juce::Rectangle<int> (sp.origin.x, sp.origin.y, sp.img.getWidth(), sp.img.getHeight()));
         }
 
         void ageSplats (float dt)
