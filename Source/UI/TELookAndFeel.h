@@ -283,10 +283,12 @@ public:
 
     juce::Font getComboBoxFont (juce::ComboBox&) override        { return TE::mono (11.0f, true); }
 
-    // drop-downs open inside the plugin window rather than in a native window of their own
+    // drop-downs open inside the plugin window rather than in a native window of their own. The parent must be the EDITOR,
+    // never the top-level component: in the AU that is the wrapper's holder, which deletes all its children when the window
+    // closes, and an open menu would then be deleted twice (a crash). The same goes for every menu and bubble we open.
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
     {
-        return LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (box.getTopLevelComponent());
+        return LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (box.findParentComponentOfClass<juce::AudioProcessorEditor>());
     }
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return TE::mono (11.0f, true); }
     juce::Font getPopupMenuFont() override                       { return TE::mono (12.0f, true); }

@@ -51,6 +51,7 @@ public:
     {
         sampleRate = sr;
         pattern    = pat;
+        (void) scaleIntervals (0);                             // built on first use: not on the audio thread (EVOLVE)
         voice.prepare (sr);
         for (size_t i = 0; i < pv.size(); ++i)                 // every chord voice drifts in its own way
         {
@@ -200,6 +201,13 @@ public:
 
     // the file the sampler plays when its sound is set to "your sample" (owned by the processor)
     void setUserSample (const UserSample* s) { userSample.store (s); }
+
+    // false on a live audio thread: until the sample library has been built elsewhere, library sounds are silent
+    // instead of making the caller build it (about half a second). True (the default) for offline rendering.
+    void setMayWaitForLibrary (bool may) { mayWaitForLibrary = may; }
+
+    // when the engine plays a private copy of the pattern: the one EVOLVE's changes are written to as well (or nullptr)
+    void setEvolveAlso (AtomicPattern* p) { evolveAlso = p; }
 
     void allNotesOff()
     {
@@ -535,6 +543,7 @@ private:
                 mutatePattern (evolveRng, p, gen, 1, 2);
                 pattern->assign (p, target);
                 pattern->mirror (target, seq.bars);
+                if (evolveAlso != nullptr) { evolveAlso->assign (p, target); evolveAlso->mirror (target, seq.bars); }
             }
         }
 
@@ -626,7 +635,9 @@ private:
         }
         else
         {
-            const auto& d = DrumLibrary::get().data[(size_t) std::clamp (sp.sound, 0, kNumDrumSamples - 1)];
+            const DrumLibrary* lib = mayWaitForLibrary ? &DrumLibrary::get() : DrumLibrary::ready();
+            if (lib == nullptr) return src;                  // (asked again every block: it sounds as soon as it is built)
+            const auto& d = lib->data[(size_t) std::clamp (sp.sound, 0, kNumDrumSamples - 1)];
             src.l = src.r = d.data(); src.len = (int) d.size(); src.sampleRate = drumsynth::kLibSr;
         }
         return src;
@@ -653,8 +664,10 @@ private:
     dsp::fx::Rack rack;
     HostClock clock;
     std::atomic<const UserSample*> userSample { nullptr };
+    bool mayWaitForLibrary = true;
 
     AtomicPattern* pattern = nullptr;
+    AtomicPattern* evolveAlso = nullptr;
     SynthParams synth;
     SeqParams seq;
     GenSettings gen;

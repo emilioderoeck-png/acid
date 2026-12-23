@@ -244,10 +244,9 @@ public:
         if (dragging || e.getDistanceFromDragStart() >= 6) return;
         const auto files = StemExport::renderAllStems (proc);
         if (files.isEmpty()) return;
-        chooser = std::make_shared<juce::FileChooser> ("Save the stems in a folder", juce::File::getSpecialLocation (juce::File::userDesktopDirectory));
-        auto keep = chooser;
+        chooser = std::make_unique<juce::FileChooser> ("Save the stems in a folder", juce::File::getSpecialLocation (juce::File::userDesktopDirectory));
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-                              [files, keep] (const juce::FileChooser& fc)
+                              [files] (const juce::FileChooser& fc)
                               {
                                   const auto dir = fc.getResult();
                                   if (dir == juce::File() || ! dir.isDirectory()) return;
@@ -258,7 +257,7 @@ public:
 private:
     AcidSynthAudioProcessor& proc;
     bool dragging = false;
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::FileChooser> chooser;       // owned here only, so closing the window closes its dialog
 };
 
 namespace StemExport

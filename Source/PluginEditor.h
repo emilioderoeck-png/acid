@@ -27,6 +27,7 @@ public:
 
 private:
     void showPage (int index);
+    void dismissOwnMenus();
     void timerCallback() override;
     bool keyPressed (const juce::KeyPress&) override;
     void showPresetMenu();

@@ -315,6 +315,9 @@ public:
         lpR += lpCoef * (yr - lpR);               // feedback from R crosses back to L
         lpL += lpCoef * (yl - lpL);
 
+        // last resort: never keep a non-finite value going round the loop
+        if (! std::isfinite (lpL + lpR + yl + yr)) { reset(); if (! std::isfinite (cur)) cur = target; if (! std::isfinite (l + r)) l = r = 0.0f; return; }
+
         const float in = 0.5f * (l + r);
         bufL[(size_t) pos] = in + fb * lpR;       // input only enters the left line
         bufR[(size_t) pos] = lpL;                 // left echo feeds the right line: ping-pong

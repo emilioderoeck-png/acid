@@ -114,6 +114,7 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
 AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
 {
     stopTimer();
+    juce::PopupMenu::dismissAllActiveMenus();       // nothing may stay open on a window that is going away
 #if ! ACID_HEARTBREAK
     assistant.restoreNow();                         // the knobs it turned go back
 #endif
@@ -121,8 +122,21 @@ AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
+// close a menu of this window (not another instance's) before what it belongs to is hidden or covered. Our menus are
+// children of the editor, and an open one is modal.
+void AcidSynthAudioProcessorEditor::dismissOwnMenus()
+{
+    for (auto* c : getChildren())
+        if (c->isCurrentlyModal (false))
+        {
+            juce::PopupMenu::dismissAllActiveMenus();
+            return;
+        }
+}
+
 void AcidSynthAudioProcessorEditor::showPage (int index)
 {
+    dismissOwnMenus();
     currentPage = index;
     for (int i = 0; i < kNumPages; ++i)
         pages[(size_t) i]->setVisible (i == index);
@@ -302,6 +316,7 @@ void AcidSynthAudioProcessorEditor::timerCallback()
 void AcidSynthAudioProcessorEditor::openTheme()
 {
     if (themeOverlay != nullptr) { closeTheme(); return; }
+    dismissOwnMenus();
 
 #if ACID_HEARTBREAK
     themeOverlay = std::make_unique<ThemeOverlay>();
@@ -431,7 +446,7 @@ void AcidSynthAudioProcessorEditor::showPresetMenu()
             menu.addSubMenu (cat, sub);
     }
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn).withParentComponent (getTopLevelComponent()).withMinimumWidth (presetBtn.getWidth()),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn).withParentComponent (this).withMinimumWidth (presetBtn.getWidth()),
                         [safe = juce::Component::SafePointer<AcidSynthAudioProcessorEditor> (this)] (int result)
                         {
                             if (result > 0 && safe != nullptr)

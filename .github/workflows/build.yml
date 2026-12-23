@@ -50,6 +50,10 @@ jobs:
           /tmp/test_wavetables
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_acid_core.cpp" -o /tmp/test_acid_core
           /tmp/test_acid_core
+          c++ -std=c++17 -O2 -pthread -I"$SRC/Source/DSP" "$SRC/tests/test_change_gate.cpp" -o /tmp/test_change_gate
+          /tmp/test_change_gate
+          c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_recovery.cpp" -o /tmp/test_recovery
+          /tmp/test_recovery
           # HEARTBREAK (the drum machine)
           c++ -std=c++17 -O2 -DACID_HEARTBREAK=1 -I"$SRC/Source/DSP" "$SRC/tests/test_drums.cpp" -o /tmp/test_drums
           /tmp/test_drums
