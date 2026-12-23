@@ -72,18 +72,9 @@ namespace Look
                     ph -= std::floor (ph);
                     line.row (y)[x] = (uint8_t) juce::roundToInt (std::abs (ph - 0.5f) * 2.0f * 255.0f);
                 }
-            inkTable.resize (256 * 256);
-            for (int s = 0; s < 256; ++s)
-            {
-                const float ink = juce::jlimit (0.0f, 1.0f, (1.0f - (float) s / 255.0f) * 1.12f - 0.05f);
-                for (int l = 0; l < 256; ++l)
-                {
-                    float k = juce::jlimit (0.0f, 1.0f, (ink - (float) l / 255.0f) * 4.0f + 0.5f) * juce::jlimit (0.0f, 1.0f, ink * 14.0f);
-                    if (ink > 0.93f) k = 1.0f;
-                    inkTable[(size_t) (s * 256 + l)] = (uint8_t) juce::roundToInt (k * 255.0f);
-                }
-                if (ink <= 0.0f) firstClean = juce::jmin (firstClean, s);
-            }
+            // the first light level that takes no ink at all
+            firstClean = 0;
+            while (firstClean < 255 && (((255 - firstClean) * 287) >> 8) - 13 > 0) ++firstClean;
             makeGrain();
             // (a shadow thrown 8 px down, blurred by 12: the edge of the band seen through a normal curve)
             for (int y = 0; y < 92; ++y)
@@ -119,8 +110,15 @@ namespace Look
             updateMarks (s);
 
             if (everything) std::fill (changed.begin(), changed.end(), (uint8_t) 1);
-            for (int t = 0; t < kTiles; ++t)
-                if (changed[(size_t) t]) compose (t);
+            // neighbouring tiles are put together as one stretch, so that memory is read in long straight lines
+            for (int t = 0; t < kTiles;)
+            {
+                if (changed[(size_t) t] == 0) { ++t; continue; }
+                int end = t + 1;
+                while (end % kTilesX != 0 && changed[(size_t) end] != 0) ++end;
+                compose (t, end - t);
+                t = end;
+            }
             everything = false;
             return changed;
         }
@@ -146,7 +144,6 @@ namespace Look
         Plane<uint32_t> baseArt[2], frontArt, textLayer, out, skyArt;
         Plane<uint8_t> baseShade[2], frontShade, frontAlpha, skyShade, line;
         int current = 0;
-        std::vector<uint8_t> inkTable;
         std::vector<int8_t> grain;
         int firstClean = 255;
         Mask changed;
@@ -162,6 +159,7 @@ namespace Look
         int faceTick = 0;
         float faceJaw = 0;
         bool headerDrawn[2] {};
+        uint64_t headerFace[2] {};
         std::array<uint16_t, 92> headerShadow {};
         static constexpr int kHeader = 208;
         std::vector<Rect> marks;
@@ -174,6 +172,7 @@ namespace Look
             skyKey = 0;
             faceKey = 0;
             headerDrawn[0] = headerDrawn[1] = false;
+            headerFace[0] = headerFace[1] = 0;
             solids.clear();
             page.reset(); drawn.clear();
             frontArt.fill ({ 0, 0, kW, kH }, 0); frontShade.fill ({ 0, 0, kW, kH }, 0); frontAlpha.fill ({ 0, 0, kW, kH }, 0); textLayer.fill ({ 0, 0, kW, kH }, 0);
@@ -248,7 +247,7 @@ namespace Look
         }
 
         // the face is the dearest thing to make: it is made again only when it would look different, and at most
-        // every other frame (an accent opening the mouth does not wait)
+        // every third frame (an accent opening the mouth does not wait)
         void prepareFace (const FaceState& f)
         {
             auto q = [] (float v, float steps) { return (int64_t) juce::roundToInt (v * steps) + 512; };
@@ -256,7 +255,7 @@ namespace Look
             for (auto part : { q (f.jaw, 12), q (f.gain, 24), q (f.lookX, 16), q (f.lookY, 6), q (f.bob, 1), q (f.scale, 200), q (f.blink, 3) })
                 key = key * 1031 + (uint64_t) part;
             if (key == faceKey) return;
-            if (faceKey != 0 && tick - faceTick < 2 && f.jaw < faceJaw + 0.3f) return;
+            if (faceKey != 0 && tick - faceTick < 3 && f.jaw < faceJaw + 0.3f) return;
             faceKey = key; faceTick = tick; faceJaw = f.jaw;
             face.prepare (f, line, 0, 660, kHeader, character->behindX0 * 2, character->behindX1 * 2);
         }
@@ -265,12 +264,12 @@ namespace Look
         void drawSky (const Snapshot& s)
         {
             const auto& pal = character->pal;
-            const float ac = std::round (accentLevel * 8.0f) / 8.0f, hh = std::round (hit * 4.0f) / 4.0f;
+            const float ac = std::round (accentLevel * 8.0f) / 8.0f, hh = std::round (hit * 2.0f) / 2.0f;
             uint64_t key = 0x10000;
             for (int i = 0; i < 16; ++i) key = key * 5 + (s.gate[(size_t) i] ? (s.accent[(size_t) i] ? 2u : 1u) : 0u);
             key = key * 31 + (uint64_t) (s.step + 2);
             key = key * 31 + (uint64_t) (ac * 8.0f);
-            key = key * 31 + (uint64_t) (hh * 4.0f) + 1;
+            key = key * 31 + (uint64_t) (hh * 2.0f) + 1;
             if (key == skyKey) return;
             skyKey = key;
             skyArt.fill ({ 0, 0, kW, 660 }, kBlack);
@@ -340,16 +339,21 @@ namespace Look
                 shade.fill ({ 0, 0, kW, kHeader }, 255);
                 headerDrawn[current] = true;
             }
-            art.fill ({ bx0, 0, bx1 - bx0, kHeader }, C);
-            shade.fill ({ bx0, 0, bx1 - bx0, kHeader }, 255);
             for (int y = kHeader; y < kHeader + 92; ++y)
             {
                 const auto keep = headerShadow[(size_t) (y - kHeader)];
                 uint8_t* d = shade.row (y);
                 for (int x = 0; x < kW; ++x) d[x] = (uint8_t) (((uint16_t) d[x] * keep) >> 8);
             }
-            face.put (art, shade, { bx0, 0, bx1 - bx0, 660 });
-
+            // (above the band's lower edge a buffer keeps what it was given until the face is made again)
+            if (headerFace[current] != faceKey)
+            {
+                headerFace[current] = faceKey;
+                art.fill ({ bx0, 0, bx1 - bx0, kHeader }, C);
+                shade.fill ({ bx0, 0, bx1 - bx0, kHeader }, 255);
+                face.put (art, shade, { bx0, 0, bx1 - bx0, kHeader });
+            }
+            face.put (art, shade, { bx0, kHeader, bx1 - bx0, 660 - kHeader });
             drawFloor (s, art, shade);
 
             // which tiles differ from the frame before
@@ -409,7 +413,7 @@ namespace Look
                 {
                     Soft soft;
                     soft.make (mass, -16.0f, region, x2());
-                    soft.apply (region, 0.68f, [&] (int y, int x, int a) { auto& d = shade.row (y)[x]; d = (uint8_t) div255 ((uint32_t) d * (255u - (uint32_t) a)); });
+                    soft.darken (shade, region, 0.68f);
                 }
                 scanPath (mass, x2(), { 0, 0, kW, kDynamicRows }, [&] (int y, int x, int n, int a)
                 {
@@ -652,64 +656,44 @@ namespace Look
         }
 
         // ------------------------------------------------------------ putting a tile together
-        void compose (int t)
+        void compose (int t, int tiles)
         {
-            const auto r = tileRect (t);
+            const auto r = tileRect (t).getUnion (tileRect (t + tiles - 1));
             const uint32_t markColour = opaque (character->pal.s);
-            const int n = r.getWidth();
+            uint8_t light[kTile];
             for (int y = r.getY(); y < r.getBottom(); ++y)
             {
-                uint32_t* d = out.row (y) + r.getX();
-                const uint32_t* b = baseArt[current].row (y) + r.getX();
-                const uint8_t* bs = baseShade[current].row (y) + r.getX();
-                const uint32_t* fa = frontArt.row (y) + r.getX();
-                const uint8_t* fv = frontShade.row (y) + r.getX();
-                const uint8_t* fl = frontAlpha.row (y) + r.getX();
-                const uint32_t* tx = textLayer.row (y) + r.getX();
-                const uint8_t* ln = line.row (y) + r.getX();
-                const int8_t* g = grain.data() + (size_t) y * kW + r.getX();
-
-                // most rows of most tiles have nothing of the page over them and are either fully lit or one level
-                uint32_t anyFront = 0, anyText = 0;
-                uint8_t darkest = 255;
-                for (int x = 0; x < n; ++x) { anyFront |= fl[x]; anyText |= tx[x]; darkest = juce::jmin (darkest, bs[x]); }
-
-                // (below the dynamic rows the base buffers hold plain black)
-                if (anyFront == 0 && (int) darkest >= firstClean)
-                    std::memcpy (d, b, (size_t) n * 4);
-                else if (anyFront == 0)
+                for (int x0 = r.getX(); x0 < r.getRight(); x0 += kTile)
                 {
-                    const uint8_t* ink = inkTable.data();
-                    for (int x = 0; x < n; ++x)
+                    const int n = juce::jmin (kTile, r.getRight() - x0);
+                    uint32_t* d = out.row (y) + x0;
+                    const uint8_t* bs = baseShade[current].row (y) + x0;      // (below the dynamic rows: plain black)
+                    const uint8_t* fv = frontShade.row (y) + x0;
+                    const uint8_t* fl = frontAlpha.row (y) + x0;
+                    const uint32_t* tx = textLayer.row (y) + x0;
+                    std::memcpy (d, baseArt[current].row (y) + x0, (size_t) n * 4);
+
+                    // most rows of most tiles have nothing of the page over them and are fully lit
+                    uint32_t anyFront = 0, anyText = 0;
+                    for (int x = 0; x < n; ++x) { anyFront |= fl[x]; anyText |= tx[x]; }
+                    const uint8_t* s = bs;
+                    if (anyFront != 0)
                     {
-                        const uint32_t c = b[x], k = ink[(uint32_t) bs[x] * 256u + ln[x]];     // (a lit level gives 0)
-                        d[x] = k == 0u || c == kBlack ? c : k == 255u ? kBlack : scale (c, 255u - k) + scale (kBlack, k);
+                        overRow (d, frontArt.row (y) + x0, n);
+                        for (int x = 0; x < n; ++x) light[x] = (uint8_t) (fv[x] + (uint8_t) div255 ((uint32_t) bs[x] * (255u - fl[x])));
+                        s = light;
                     }
+                    uint8_t darkest = 255;
+                    for (int x = 0; x < n; ++x) darkest = juce::jmin (darkest, s[x]);
+                    if ((int) darkest < firstClean) inkRow (d, s, line.row (y) + x0, n);
+                    if (anyText != 0) overRow (d, tx, n);
                 }
-                else
-                    for (int x = 0; x < n; ++x)
-                    {
-                        const uint32_t a = fl[x];
-                        uint32_t c = b[x], s = bs[x];
-                        if (a == 255) { c = fa[x]; s = fv[x]; }
-                        else if (a != 0) { c = fa[x] + scale (c, 255u - a); s = fv[x] + div255 (s * (255u - a)); }
-                        if (s < (uint32_t) firstClean)
-                        {
-                            const uint32_t k = inkTable[(size_t) (s * 256u + ln[x])];
-                            if (k == 255u) c = kBlack;
-                            else if (k != 0u) c = scale (c, 255u - k) + scale (kBlack, k);
-                        }
-                        d[x] = c;
-                    }
-                if (anyText != 0)
-                    for (int x = 0; x < n; ++x)
-                        if (tx[x] != 0u) d[x] = over (d[x], tx[x]);
                 for (const auto& m : marks)
                     if (y >= m.getY() && y < m.getBottom())
                         for (int x = juce::jmax (r.getX(), m.getX()); x < juce::jmin (r.getRight(), m.getRight()); ++x)
                             out.row (y)[x] = markColour;
 
-                addGrain (d, g, n);
+                addGrain (out.row (y) + r.getX(), grain.data() + (size_t) y * kW + r.getX(), r.getWidth());
             }
         }
 

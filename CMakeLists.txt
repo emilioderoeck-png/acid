@@ -40,6 +40,7 @@ set(ACID_SOURCES
     Source/UI/Giants.h
     Source/UI/Cables.h
     Source/UI/Look/Raster.h
+    Source/UI/Look/Simd.h
     Source/UI/Look/GlyphData.h
     Source/UI/Look/Letters.h
     Source/UI/Look/Objects.h

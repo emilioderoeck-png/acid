@@ -1,5 +1,6 @@
 #pragma once
 #include "Raster.h"
+#include "Simd.h"
 #include <juce_core/juce_core.h>
 #include <map>
 #include <memory>
@@ -9,7 +10,6 @@
 // shading is engraved with the same line as everything else in the window.
 namespace Look
 {
-    inline constexpr uint32_t kBlack = 0xff060607;
 
     struct Palette { uint32_t c = 0xfff0382b, d = 0xff4a0d08, p = 0xffffd6ce, s = 0xffa9ebc8; };
 
@@ -145,22 +145,27 @@ namespace Look
             const uint8_t* b = data->mouths > 1 ? data->pose (f.phase, 1) : a;
             const int j = data->mouths > 1 ? juce::jlimit (0, 256, juce::roundToInt (f.jaw * 256.0f)) : 0;
             const int gain = juce::roundToInt (f.gain * 256.0f);
-            tone.resize ((size_t) n); rim.resize ((size_t) n);
-            for (int i = 0; i < n; ++i)
-            {
-                const int k = (a[i] * (256 - j) + b[i] * j) >> 8;
-                tone[(size_t) i] = (uint8_t) juce::jmin (255, (k * gain) >> 8);
-                rim[(size_t) i] = (uint8_t) ((a[n + i] * (256 - j) + b[n + i] * j) >> 8);
-            }
             const uint8_t* m = (j > 128 ? b : a) + 2 * n;       // mask, eye, outline
             const uint8_t* e = m + n;
             const uint8_t* s = e + n;
 
-            // where each source row has anything in it
+            // outline, mask, tone and rim side by side in sixteen bits each, so that one multiply weighs all four;
+            // and where each source row has anything in it
+            packed.resize ((size_t) n);
             span0.assign ((size_t) h, w); span1.assign ((size_t) h, -1);
+            eye0.assign ((size_t) h, w); eye1.assign ((size_t) h, -1);
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x)
-                    if (s[y * w + x] != 0) { span0[(size_t) y] = juce::jmin (span0[(size_t) y], x); span1[(size_t) y] = x; }
+                {
+                    const int i = y * w + x;
+                    const int k = (a[i] * (256 - j) + b[i] * j) >> 8;
+                    const auto t = (uint64_t) juce::jmin (255, (k * gain) >> 8);
+                    const auto r = (uint64_t) ((a[n + i] * (256 - j) + b[n + i] * j) >> 8);
+                    packed[(size_t) i] = (uint64_t) s[i] | ((uint64_t) m[i] << 16) | (t << 32) | (r << 48);
+                    if (s[i] != 0) { span0[(size_t) y] = juce::jmin (span0[(size_t) y], x); span1[(size_t) y] = x; }
+                    if (e[i] != 0) { eye0[(size_t) y] = juce::jmin (eye0[(size_t) y], x); eye1[(size_t) y] = x; }
+                }
+            mixed.resize ((size_t) w + 1);
 
             const int FX = juce::roundToInt (data->fx), FY = juce::roundToInt (data->fy), FW = juce::roundToInt (data->fw), FH = juce::roundToInt (data->fh);
             const float sc = f.scale;
@@ -195,28 +200,40 @@ namespace Look
                 uint32_t* out = colour.row (Y - bounds.getY()) - bounds.getX();
                 uint8_t* cov = cover.row (Y - bounds.getY()) - bounds.getX();
                 const size_t r0 = (size_t) (v0 * w), r1 = (size_t) (v1 * w);
+                constexpr uint64_t lanes = 0x00ff00ff00ff00ffull;
+                {
+                    const uint64_t* p = packed.data() + r0;
+                    const uint64_t* q = packed.data() + r1;
+                    const auto wq = (uint64_t) tv, wp = 256 - wq;
+                    const int from = juce::jlimit (0, w - 1, lo), to = juce::jlimit (0, w - 1, hi + 2);
+                    for (int i = from; i <= to; ++i) mixed[(size_t) i] = ((p[i] * wp + q[i] * wq) >> 8) & lanes;
+                }
+                const int eyeFrom = juce::jmin (eye0[(size_t) v0], eye0[(size_t) v1]) - 1, eyeTo = juce::jmax (eye1[(size_t) v0], eye1[(size_t) v1]) + 1;
                 for (int X = x0; X < x1; ++X, u += du)
                 {
                     const int ui = juce::jlimit (0, (w - 2) << 16, u);
                     const int u0 = ui >> 16, tu = (ui >> 8) & 255;
-                    const int w11 = (tu * tv) >> 8, w10 = tu - w11, w01 = tv - w11, w00 = 256 - tu - w01;
-                    auto sample = [&] (const uint8_t* p) { return (p[r0 + (size_t) u0] * w00 + p[r0 + (size_t) u0 + 1] * w10 + p[r1 + (size_t) u0] * w01 + p[r1 + (size_t) u0 + 1] * w11) >> 8; };
-                    const uint32_t outline = lutMask[(size_t) sample (s)];
+                    const uint64_t at = ((mixed[(size_t) u0] * (uint64_t) (256 - tu) + mixed[(size_t) u0 + 1] * (uint64_t) tu) >> 8) & lanes;
+                    const uint32_t outline = lutMask[(size_t) (at & 255u)];
                     cov[X] = (uint8_t) outline;
                     if (outline == 0) { out[X] = 0; continue; }
-                    const uint32_t mm = lutMask[(size_t) sample (m)];
+                    const uint32_t mm = lutMask[(size_t) ((at >> 16) & 255u)];
                     uint32_t c = kBlack;
                     if (mm != 0)
                     {
-                        const int k = sample (tone.data());
-                        const uint32_t A = div255 (juce::jmax ((uint32_t) lutTone[(size_t) (k * 256 + ln[X])], (uint32_t) lutRim[(size_t) sample (rim.data())]) * mm);
+                        const auto k = (size_t) ((at >> 32) & 255u);
+                        const uint32_t A = div255 (juce::jmax ((uint32_t) lutTone[k * 256 + ln[X]], (uint32_t) lutRim[(size_t) (at >> 48)]) * mm);
                         if (A != 0)
-                            c = scale (kBlack, 255u - A) + scale (inkRamp[(size_t) div255 (lutHi[(size_t) k] * mm)], A);
+                            c = scale (kBlack, 255u - A) + scale (inkRamp[(size_t) div255 (lutHi[k] * mm)], A);
                     }
-                    const uint32_t eye = lutMask[(size_t) sample (e)];
-                    if (eye != 0)
-                        c = scale (c, 255u - eye) + scale (data->ringed ? kBlack : cS, eye);
-                    out[X] = scale (opaque (c), outline);
+                    if (u0 >= eyeFrom && u0 <= eyeTo)
+                    {
+                        const int w11 = (tu * tv) >> 8, w10 = tu - w11, w01 = tv - w11, w00 = 256 - tu - w01;
+                        const uint32_t eye = lutMask[(size_t) ((e[r0 + (size_t) u0] * w00 + e[r0 + (size_t) u0 + 1] * w10 + e[r1 + (size_t) u0] * w01 + e[r1 + (size_t) u0 + 1] * w11) >> 8)];
+                        if (eye != 0)
+                            c = scale (c, 255u - eye) + scale (data->ringed ? kBlack : cS, eye);
+                    }
+                    out[X] = outline == 255u ? opaque (c) : scale (opaque (c), outline);
                 }
             }
 
@@ -283,25 +300,20 @@ namespace Look
                 if (x1 <= x0) continue;
                 const float t = juce::jlimit (0.0f, 1.0f, ((float) Y * 0.5f - data->shadeY0) / juce::jmax (1.0f, data->shadeY1 - data->shadeY0));
                 const auto sv = (uint32_t) juce::roundToInt (255.0f + (data->shadeEnd - 255.0f) * t);
-                const uint32_t* c = colour.row (Y - bounds.getY()) - bounds.getX();
                 const uint8_t* a = cover.row (Y - bounds.getY()) - bounds.getX();
-                uint32_t* d = art.row (Y);
                 uint8_t* s = shade.row (Y);
+                overRow (art.row (Y) + x0, colour.row (Y - bounds.getY()) - bounds.getX() + x0, x1 - x0);
                 for (int X = x0; X < x1; ++X)
-                {
-                    const uint32_t al = a[X];
-                    if (al == 0) continue;
-                    d[X] = c[X] + scale (d[X], 255u - al);
-                    s[X] = (uint8_t) div255 ((uint32_t) s[X] * (255u - al) + sv * al);
-                }
+                    s[X] = (uint8_t) div255 ((uint32_t) s[X] * (255u - a[X]) + sv * a[X]);
             }
         }
 
     private:
         CharacterData* data = nullptr;
-        std::vector<uint8_t> lutTone, tone, rim;
+        std::vector<uint8_t> lutTone;
+        std::vector<uint64_t> packed, mixed;
         std::array<uint8_t, 256> lutHi {}, lutRim {}, lutMask {};
-        std::vector<int> span0, span1;
+        std::vector<int> span0, span1, eye0, eye1;
         std::vector<std::pair<int, int>> rows;
         Plane<uint32_t> colour;
         Plane<uint8_t> cover;

@@ -129,10 +129,13 @@ namespace Look
 
         void copy (const Plane<uint32_t>& from, const Scene::Mask& tiles, uint32_t* to, int stride) const
         {
-            for (int t = 0; t < Scene::kTiles; ++t)
+            for (int t = 0; t < Scene::kTiles;)
             {
-                if (tiles[(size_t) t] == 0) continue;
-                const auto r = Scene::tileRect (t);
+                if (tiles[(size_t) t] == 0) { ++t; continue; }
+                int end = t + 1;                        // neighbours go as one stretch: long straight reads are far cheaper
+                while (end % Scene::kTilesX != 0 && tiles[(size_t) end] != 0) ++end;
+                const auto r = Scene::tileRect (t).getUnion (Scene::tileRect (end - 1));
+                t = end;
                 if (hi)
                     for (int y = r.getY(); y < r.getBottom(); ++y)
                         std::memcpy (to + (size_t) y * (size_t) stride + r.getX(), from.row (y) + r.getX(), (size_t) r.getWidth() * 4);

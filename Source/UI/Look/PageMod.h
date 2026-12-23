@@ -21,6 +21,8 @@ namespace Look
     {
         static constexpr int kStep = L2_SHAPE - L1_SHAPE;
         static constexpr float kNow = 226.0f;           // where on the floor's line "now" is
+        juce::uint32 heldAt = 0;
+        float held = 0;
 
         struct Lfo
         {
@@ -128,7 +130,10 @@ namespace Look
             L.rect (kNow - 4.5f, 420.0f - h1 (kNow / 980.0f) - 4.5f, 9, 9, pal.s);
 
             // ---- LFO 2's block: its own shape, moving
-            const float a2 = 11.0f, at2 = std::floor (phase[1] * 64.0f) / 64.0f;
+            // (the block is a large thing to paint: its edge moves ten times a second)
+            const auto now = juce::Time::getMillisecondCounter();
+            if (now - heldAt >= 100) { heldAt = now; held = phase[1]; }
+            const float a2 = 11.0f, at2 = held;
             auto h2 = [&] (float q) { return 13.0f + a2 * wave (shape[1], at2 + (q - kNow / 452.0f) * 2.0f); };
             d.panel (0.0f, 452.0f, 598.0f, pal.d, 0.9f, h2, 300);
             L.rect (kNow - 4.5f, 598.0f - h2 (kNow / 452.0f) - 4.5f, 9, 9, pal.s);

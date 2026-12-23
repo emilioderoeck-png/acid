@@ -15,6 +15,7 @@ namespace Look
     inline constexpr int kW = kLogicalW * 2, kH = kLogicalH * 2;
 
     using Rect = juce::Rectangle<int>;
+    inline constexpr uint32_t kBlack = 0xff060607;
 
     // ---------------------------------------------------------------- pixel arithmetic
     inline uint32_t div255 (uint32_t v) { v += 128; return (v + (v >> 8)) >> 8; }
@@ -114,21 +115,71 @@ namespace Look
                 for (auto& e : k) e /= sum;
                 return k;
             }();
-            tmp.resize (v.size());
+            // (one tap at a time over a whole row: plain loops the compiler can do several cells at once)
+            tmp.assign (v.size(), 0.0f);
             for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x)
+            {
+                const float* from = v.data() + (size_t) y * (size_t) w;
+                float* to = tmp.data() + (size_t) y * (size_t) w;
+                for (int i = -9; i <= 9; ++i)
                 {
-                    float s = 0.0f;
-                    for (int i = -9; i <= 9; ++i) s += kernel[(size_t) (i + 9)] * v[(size_t) (y * w + juce::jlimit (0, w - 1, x + i))];
-                    tmp[(size_t) (y * w + x)] = s;
+                    const float k = kernel[(size_t) (i + 9)];
+                    const int a = juce::jlimit (0, w, -i), b = juce::jlimit (0, w, w - i);
+                    for (int x = 0; x < a; ++x) to[x] += k * from[0];
+                    for (int x = a; x < b; ++x) to[x] += k * from[x + i];
+                    for (int x = juce::jmax (a, b); x < w; ++x) to[x] += k * from[w - 1];
                 }
+            }
+            std::fill (v.begin(), v.end(), 0.0f);
             for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x)
+            {
+                float* to = v.data() + (size_t) y * (size_t) w;
+                for (int i = -9; i <= 9; ++i)
                 {
-                    float s = 0.0f;
-                    for (int i = -9; i <= 9; ++i) s += kernel[(size_t) (i + 9)] * tmp[(size_t) (juce::jlimit (0, h - 1, y + i) * w + x)];
-                    v[(size_t) (y * w + x)] = s;
+                    const float k = kernel[(size_t) (i + 9)];
+                    const float* from = tmp.data() + (size_t) juce::jlimit (0, h - 1, y + i) * (size_t) w;
+                    for (int x = 0; x < w; ++x) to[x] += k * from[x];
                 }
+            }
+        }
+
+        // darkens a plane of light by the shadow, a row at a time (the same sum as apply(), for large areas)
+        void darken (Plane<uint8_t>& light, Rect clip, float opacity) const
+        {
+            std::vector<int> line ((size_t) w);
+            std::vector<uint8_t> alpha ((size_t) juce::jmax (0, clip.getWidth()));
+            for (int y = clip.getY(); y < clip.getBottom(); ++y)
+            {
+                const float fy = ((float) y + 0.5f) / kDown - 0.5f - (float) oy;
+                const int y0 = juce::jlimit (0, h - 1, (int) std::floor (fy)), y1 = juce::jmin (h - 1, y0 + 1);
+                const float ty = juce::jlimit (0.0f, 1.0f, fy - (float) y0);
+                int any = 0;
+                for (int c = 0; c < w; ++c)
+                {
+                    const float a = v[(size_t) (y0 * w + c)], b = v[(size_t) (y1 * w + c)];
+                    line[(size_t) c] = (int) ((a + (b - a) * ty) * opacity * 255.0f * 256.0f);
+                    any |= line[(size_t) c] >> 8;
+                }
+                if (any == 0) continue;
+                // one stretch per cell: between two cell values the alpha is a straight ramp
+                for (int x = clip.getX(); x < clip.getRight();)
+                {
+                    const int fx = x * (256 / kDown) + 128 / kDown - 128 - ox * 256;
+                    const int c0 = juce::jlimit (0, w - 1, fx >> 8), c1 = juce::jmin (w - 1, c0 + 1), t0 = juce::jlimit (0, 255, fx - c0 * 256);
+                    const int count = juce::jmin (clip.getRight() - x, (256 - (fx & 255) + 256 / kDown - 1) / (256 / kDown));
+                    const int from = line[(size_t) c0], step = line[(size_t) c1] - from;
+                    uint8_t* to = alpha.data() + (x - clip.getX());
+                    for (int i = 0; i < count; ++i) to[i] = (uint8_t) juce::jmin (255, (from + ((step * juce::jmin (255, t0 + i * (256 / kDown))) >> 8)) >> 8);
+                    x += count;
+                }
+                uint8_t* d = light.row (y) + clip.getX();
+                const uint8_t* a = alpha.data();
+                for (int i = 0, n = clip.getWidth(); i < n; ++i)
+                {
+                    const auto m = (uint16_t) ((uint16_t) d[i] * (uint16_t) (255 - a[i]) + 128);
+                    d[i] = (uint8_t) ((uint16_t) (m + (m >> 8)) >> 8);
+                }
+            }
         }
 
         // calls f (y, x, alpha 0..255) for every buffer pixel of `clip` the shadow reaches
