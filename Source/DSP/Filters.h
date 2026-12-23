@@ -493,6 +493,7 @@ namespace dsp
                         auto& buf = delay[(size_t) c];
                         float rp = (float) writePos - delaySamples;
                         if (rp < 0.0f) rp += (float) delaySize;
+                        if (rp >= (float) delaySize) rp = 0.0f;      // (the sum can round up to the length itself)
                         const int i0 = (int) rp;
                         const int i1 = i0 + 1 >= delaySize ? 0 : i0 + 1;
                         const float fr = rp - (float) i0;

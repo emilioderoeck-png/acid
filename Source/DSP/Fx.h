@@ -51,6 +51,7 @@ struct DelayLine
         d = std::clamp (d, 1.0f, (float) (size - 2));
         float rp = (float) pos - d;
         if (rp < 0.0f) rp += (float) size;
+        if (rp >= (float) size) rp = 0.0f;           // (the sum can round up to the length itself)
         const int i0 = (int) rp;
         const int i1 = i0 + 1 >= size ? 0 : i0 + 1;
         const float f = rp - (float) i0;

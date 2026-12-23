@@ -332,6 +332,7 @@ private:
     {
         float rp = (float) pos - delay;
         while (rp < 0.0f) rp += (float) size;
+        if (rp >= (float) size) rp = 0.0f;        // a hair below zero plus the length can round up to the length
         const int i0 = (int) rp;
         const int i1 = (i0 + 1) % size;
         const float f = rp - (float) i0;

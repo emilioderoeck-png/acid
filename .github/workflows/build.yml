@@ -54,6 +54,8 @@ jobs:
           /tmp/test_change_gate
           c++ -std=c++17 -O2 -I"$SRC/Source/DSP" "$SRC/tests/test_recovery.cpp" -o /tmp/test_recovery
           /tmp/test_recovery
+          c++ -std=c++17 -O1 -fsanitize=address -I"$SRC/Source/DSP" "$SRC/tests/test_delay_edge.cpp" -o /tmp/test_delay_edge
+          /tmp/test_delay_edge
           # HEARTBREAK (the drum machine)
           c++ -std=c++17 -O2 -DACID_HEARTBREAK=1 -I"$SRC/Source/DSP" "$SRC/tests/test_drums.cpp" -o /tmp/test_drums
           /tmp/test_drums
