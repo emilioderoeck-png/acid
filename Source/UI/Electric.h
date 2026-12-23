@@ -118,7 +118,7 @@ private:
         for (const float ang : lit)
         {
             if (rnd.nextFloat() > 0.25f + 0.7f * charge) continue;
-            const float x = snap (c.x + std::cos (ang) * rr), y = snap (c.y + std::sin (ang) * rr);
+            const float x = snap (c.x + std::sin (ang) * rr), y = snap (c.y - std::cos (ang) * rr);       // JUCE angles start at the top
             g.setColour (neon.withAlpha (0.30f + 0.2f * charge));
             g.fillRect (x - 3.0f, y - 3.0f, 8.0f, 8.0f);
             g.setColour (rnd.nextFloat() < 0.4f ? core : neon);
@@ -133,12 +133,12 @@ private:
             float ang = lit[(size_t) rnd.nextInt ((int) lit.size())] + (rnd.nextFloat() - 0.5f) * step * 0.6f;
             float rad = rr;
             const float length = 5.0f + (6.0f + 44.0f * open) * charge * (0.4f + rnd.nextFloat() * 0.8f);
-            juce::Point<float> p (c.x + std::cos (ang) * rad, c.y + std::sin (ang) * rad);
+            juce::Point<float> p = c.getPointOnCircumference (rad, ang);
             while (rad < rr + length)
             {
                 rad += 4.0f + rnd.nextFloat() * 3.0f;
                 ang += (rnd.nextFloat() - 0.5f) * 0.55f;                                  // the zig-zag
-                const juce::Point<float> q (c.x + std::cos (ang) * rad, c.y + std::sin (ang) * rad);
+                const juce::Point<float> q = c.getPointOnCircumference (rad, ang);
                 for (int k = 0; k <= 4; ++k)
                 {
                     const float x = snap (p.x + (q.x - p.x) * (float) k / 4.0f), y = snap (p.y + (q.y - p.y) * (float) k / 4.0f);
@@ -154,7 +154,7 @@ private:
                     for (int k = 1; k <= 3; ++k)
                     {
                         g.setColour (neon);
-                        g.fillRect (snap (p.x + std::cos (fa) * (float) k * 4.0f), snap (p.y + std::sin (fa) * (float) k * 4.0f), 2.0f, 2.0f);
+                        g.fillRect (snap (p.x + std::sin (fa) * (float) k * 4.0f), snap (p.y - std::cos (fa) * (float) k * 4.0f), 2.0f, 2.0f);
                     }
                 }
             }
@@ -167,7 +167,7 @@ private:
             const float ang = lit[(size_t) rnd.nextInt ((int) lit.size())] + (rnd.nextFloat() - 0.5f) * 0.3f;
             const float d = rr + 6.0f + rnd.nextFloat() * (8.0f + 30.0f * charge);
             g.setColour (rnd.nextFloat() < 0.5f ? core : neon);
-            g.fillRect (snap (c.x + std::cos (ang) * d), snap (c.y + std::sin (ang) * d), 2.0f, 2.0f);
+            g.fillRect (snap (c.x + std::sin (ang) * d), snap (c.y - std::cos (ang) * d), 2.0f, 2.0f);
         }
     }
 

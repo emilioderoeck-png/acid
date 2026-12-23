@@ -502,7 +502,7 @@ private:
             const float ang = startAngle + (float) i * step;
             const bool lit = bipolar ? (ang >= lo - step * 0.5f && ang <= hi + step * 0.5f && std::abs (a - from) > step * 0.4f)
                                      : ang <= a + step * 0.5f && pos > 0.001f;
-            const int px = c.x + juce::roundToInt (std::cos (ang) * rr), py = c.y + juce::roundToInt (std::sin (ang) * rr);
+            const int px = c.x + juce::roundToInt (std::sin (ang) * rr), py = c.y - juce::roundToInt (std::cos (ang) * rr);     // JUCE angles start at the top
             if (lit)
             {
                 g.setColour (TE::accent);
@@ -528,9 +528,9 @@ private:
         const float t0 = (float) kr * 0.25f, t1 = (float) kr - 1.0f;
         g.setColour (TE::glow);
         for (float t = t0; t <= t1; t += 1.0f)
-            g.fillRect (c.x + juce::roundToInt (std::cos (a) * t) - 1, c.y + juce::roundToInt (std::sin (a) * t) - 1, 2, 2);
+            g.fillRect (c.x + juce::roundToInt (std::sin (a) * t) - 1, c.y - juce::roundToInt (std::cos (a) * t) - 1, 2, 2);
         g.setColour (TE::onPanel);
-        g.fillRect (c.x + juce::roundToInt (std::cos (a) * t1) - 1, c.y + juce::roundToInt (std::sin (a) * t1) - 1, 2, 2);
+        g.fillRect (c.x + juce::roundToInt (std::sin (a) * t1) - 1, c.y - juce::roundToInt (std::cos (a) * t1) - 1, 2, 2);
     }
 
     void drawLinearPixel (juce::Graphics& g, int x, int y, int w, int h, float sliderPos, juce::Slider::SliderStyle style, juce::Slider& s)
