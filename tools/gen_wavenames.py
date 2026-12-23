@@ -27,6 +27,8 @@ FAMILIES = [
  ("PLUCK","PLUCK & SHAPES","PLUCK",20),("PLUCK2","PLUCK & SHAPES","PLUCK SOFT",12),("SPLIT","PLUCK & SHAPES","SPLIT",12),
  ("CHOP","PLUCK & SHAPES","CHOP",12),("CHIRP","PLUCK & SHAPES","CHIRP",16),("OCTSTACK","PLUCK & SHAPES","OCT STACK",12),
  ("BITS","PLUCK & SHAPES","BITS",16),
+ # appended later: saved projects store wave numbers, so new families only ever go at the end
+ ("ACIDSAW","ACID","ACID SAW",6),("ACIDSQR","ACID","ACID SQR",6),
 ]
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Source", "DSP")
 with open(os.path.join(root, "WaveFamilies.h"), "w") as f:
