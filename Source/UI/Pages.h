@@ -35,6 +35,7 @@ public:
         }
 
         g.setFont (TE::mono (10.0f));
+        g.setColour (TE::grey);                       // (the hints must not inherit whatever was drawn last)
         for (const auto& n : notes)
             g.drawText (n.second, n.first, juce::Justification::centredLeft, false);
     }

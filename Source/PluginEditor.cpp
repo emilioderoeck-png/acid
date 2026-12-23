@@ -90,6 +90,9 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
     setResizable (false, false);
     setSize (980, 740);
     showPage (0);
+    // every control was built before it could see our look-and-feel (the value boxes under the knobs copy their colours when
+    // they are made): tell them all now, so the first paint is right in every theme
+    refreshTheme();
 #if ! ACID_HEARTBREAK
     syncAssistant (true);                           // (the window was closed and reopened with ASSISTANT on: it is already out)
 #endif
