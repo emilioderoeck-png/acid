@@ -101,6 +101,16 @@ namespace Look
             pick (dtype, D_TYPE, 18, 512, "Type", pal.p, pal.c, 100);
             d.solid (Solid::burst, 190, 510, 44, 190, d.norm (D_DRIVE), "Drive", d.parts (D_DRIVE), big (drive, 16));
             d.solid (Solid::globe, 318, 510, 36, 156, d.norm (D_MIX), "Mix", d.parts (D_MIX), big (dmix, 14));
+            if (juce::roundToInt (proc.getParam (D_TYPE)) == 0)      // nothing to drive: both sit back at 55%, like an empty slot
+            {
+                juce::Path veil;
+                veil.addEllipse (190.0f - 58.0f, 510.0f - 58.0f, 116.0f, 116.0f);
+                veil.addEllipse (318.0f - 50.0f, 510.0f - 50.0f, 100.0f, 100.0f);
+                veil.addRectangle (140.0f, 569.0f, 100.0f, 36.0f);
+                veil.addRectangle (275.0f, 561.0f, 86.0f, 34.0f);
+                veil.setUsingNonZeroWinding (true);
+                L.fill (veil, kBlack, 0.45f);
+            }
 
             // ---- the delay: its edge is its echoes
             {
