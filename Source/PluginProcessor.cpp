@@ -258,7 +258,7 @@ void AcidSynthAudioProcessor::loadPreset (int index)
 
 #if ! ACID_HEARTBREAK
     if (ps[(size_t) index].pattern >= 0)
-        pattern.assignAll (factoryPattern (ps[(size_t) index].pattern));
+        loadFactoryPattern (pattern, ps[(size_t) index].pattern);
 #endif
 
     // macros start at zero and take the preset's own names

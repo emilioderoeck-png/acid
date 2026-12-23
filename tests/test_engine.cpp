@@ -1,5 +1,7 @@
 // Offline tests for the DSP core (no JUCE needed):
 //   g++ -std=c++17 -O2 -Wall -Wextra -I../Source/DSP test_engine.cpp -o test_engine && ./test_engine [out_dir]
+#include <set>
+#include <sstream>
 #include <cmath>
 #include <numeric>
 #include <cstdio>
@@ -77,7 +79,7 @@ struct Rig
 static int setupPreset (Rig& r, const Preset& p)
 {
     presetToValues (p, r.values);
-    if (p.pattern >= 0) r.pattern.assign (factoryPattern (p.pattern));
+    if (p.pattern >= 0) loadFactoryPattern (r.pattern, p.pattern);
     const bool seq = r.values[SEQ_ON] > 0.5f;
     if (seq) r.tr.playing = true;
     return seq ? 36 : 45;
@@ -472,6 +474,193 @@ int main (int argc, char** argv)
         int slideBad = 0; double total = 0; g = GenSettings();
         for (int n = 0; n < 200; ++n) { auto q = generatePattern (rng, g); for (int i = 0; i < 16; ++i) { total += q[(size_t) i].gate; if (q[(size_t) i].slide && ! q[(size_t) ((i + 1) % 16)].gate) ++slideBad; } mutatePattern (rng, q, g); }
         CHECK (slideBad == 0 && total / 200 > 8 && total / 200 < 14.5, "generator: no slide into a rest, sane density");
+    }
+
+    // ------------------------------------------------------------ factory patterns
+    {
+        int withSlide = 0, below = 0, multi = 0, shapeBad = 0, tieBad = 0, slideBad = 0, rangeBad = 0, nameBad = 0, mirrorBad = 0;
+        std::vector<std::array<Step, kMaxSteps>> all;
+        std::set<std::string> names;
+        for (int i = 0; i < kNumFactoryPatterns; ++i)
+        {
+            const int bars = factoryPatternBars (i);
+            names.insert (factoryPatternName (i));
+            multi += bars > 1 ? 1 : 0;
+
+            std::istringstream text (factoryPatternText (i));
+            std::string tok; int n = 0;
+            while (text >> tok) { if (tok == "|") { if (n != 16) ++shapeBad; n = 0; } else ++n; }
+            if (n != 16 || (bars != 1 && bars != 2 && bars != 4)) ++shapeBad;
+
+            AtomicPattern ap; loadFactoryPattern (ap, i);
+            std::array<Step, kMaxSteps> q;
+            for (int k = 0; k < kMaxSteps; ++k) q[(size_t) k] = ap.get (k);
+            all.push_back (q);
+            for (int k = bars * 16; k < kMaxSteps; ++k)
+                if (q[(size_t) k].offset != q[(size_t) (k % (bars * 16))].offset || q[(size_t) k].gate != q[(size_t) (k % (bars * 16))].gate) ++mirrorBad;
+
+            bool anySlide = false, anyBelow = false;
+            for (int k = 0; k < bars * 16; ++k)
+            {
+                const Step& st = q[(size_t) k];
+                anySlide |= st.slide; anyBelow |= st.gate && st.offset < 0;
+                if (st.gate && (st.offset < -12 || st.offset > 36)) ++rangeBad;            // what the step editor can show
+                if (st.tie)                                                                // a tie holds the note before it
+                {
+                    const Step& prev = q[(size_t) ((k + bars * 16 - 1) % (bars * 16))];
+                    if (k % 16 == 0 || ! prev.gate || prev.offset != st.offset || prev.slide) ++tieBad;
+                }
+                // a slide must reach a new note, also when a preset loops only the first 1 or 2 bars
+                for (int loop = 1; loop <= bars; loop *= 2)
+                    if (st.slide && k < loop * 16)
+                    {
+                        const Step& nx = q[(size_t) ((k + 1) % (loop * 16))];
+                        if (! nx.gate || nx.tie) ++slideBad;
+                    }
+            }
+            withSlide += anySlide ? 1 : 0; below += anyBelow ? 1 : 0;
+        }
+        if ((int) names.size() != kNumFactoryPatterns) ++nameBad;
+
+        int closest = 1000;                                       // steps (of 8 bars) in which the two nearest patterns differ
+        for (size_t x = 0; x < all.size(); ++x)
+            for (size_t y = x + 1; y < all.size(); ++y)
+            {
+                int d = 0;
+                for (size_t k = 0; k < (size_t) kMaxSteps; ++k)
+                    d += (all[x][k].gate != all[y][k].gate || (all[x][k].gate && all[x][k].offset != all[y][k].offset)) ? 1 : 0;
+                closest = std::min (closest, d);
+            }
+
+        std::printf ("factory patterns: %d, with slides %d, below root %d, multi-bar %d, closest pair differs in %d/128 steps\n",
+                     kNumFactoryPatterns, withSlide, below, multi, closest);
+        CHECK (kNumFactoryPatterns == 48 && nameBad == 0, "48 factory patterns with different names");
+        CHECK (shapeBad == 0, "every bar has 16 steps and patterns are 1, 2 or 4 bars");
+        CHECK (tieBad == 0 && slideBad == 0, "ties hold a note, slides reach one");
+        CHECK (rangeBad == 0 && mirrorBad == 0, "offsets fit the step editor; the loader repeats the pattern over 8 bars");
+        CHECK (withSlide >= 32 && below >= 28 && multi >= 14 && multi <= 24, "most patterns slide and dip below the root, about a third run over 2-4 bars");
+        CHECK (closest >= 32, "no two factory patterns are alike");
+
+        const auto q = parsePattern ("-12a^-4 . 3s^7 5 | 9");
+        CHECK (q[0].offset == -12 && q[0].accent && q[0].cut == -4 && q[2].slide && q[2].cut == 7 && ! q[4].gate, "notation: below root, cutoff locks, bar separator");
+    }
+
+    // ------------------------------------------------------------ generator against its knobs
+    {
+        std::mt19937 rng (7);
+        struct Stats { double gates = 0, accents = 0, slides = 0, locks = 0, roots = 0; int lo = 99, hi = -99, offScale = 0, deadSlides = 0, sameSlides = 0, noRoot = 0; };
+        auto inScale = [] (int off, int scale) { const auto& sc = scaleIntervals (scale); return std::find (sc.begin(), sc.end(), ((off % 12) + 12) % 12) != sc.end(); };
+        auto run = [&] (const GenSettings& g, bool mutate)
+        {
+            Stats st; const int N = 600;
+            for (int n = 0; n < N; ++n)
+            {
+                auto q = generatePattern (rng, g);
+                if (mutate) for (int m = 0; m < 8; ++m) mutatePattern (rng, q, g);
+                if (! q[0].gate && ! g.euclid) ++st.noRoot;
+                for (int i = 0; i < 16; ++i)
+                {
+                    const Step& x = q[(size_t) i];
+                    if (x.slide && (i >= g.length || ! q[(size_t) ((i + 1) % g.length)].gate || ! x.gate)) ++st.deadSlides;
+                    if (x.slide && x.offset == q[(size_t) ((i + 1) % g.length)].offset) ++st.sameSlides;
+                    if (! x.gate) continue;
+                    st.gates += 1; st.accents += x.accent; st.slides += x.slide; st.locks += x.cut != 0; st.roots += x.offset == 0;
+                    st.lo = std::min (st.lo, x.offset); st.hi = std::max (st.hi, x.offset);
+                    if (! inScale (x.offset, g.scale)) ++st.offScale;
+                }
+            }
+            st.accents /= st.gates; st.slides /= st.gates; st.locks /= st.gates; st.roots /= st.gates; st.gates /= N;
+            return st;
+        };
+
+        GenSettings g;
+        const Stats def = run (g, false);
+        GenSettings lowD = g, highD = g; lowD.density = 0.25f; highD.density = 1.0f;
+        const double d0 = run (lowD, false).gates, d1 = run (highD, false).gates;
+        std::printf ("generator: notes per bar %.1f / %.1f / %.1f for density .25 / .7 / 1\n", d0, def.gates, d1);
+        CHECK (d0 < 6.5 && std::fabs (def.gates - 11.5) < 1.2 && d1 == 16.0, "DENSITY sets how many steps play");
+
+        GenSettings a0 = g, a1 = g, a9 = g; a0.accentProb = 0; a1.accentProb = 0.6f; a9.accentProb = 1;
+        const double r0 = run (a0, false).accents, r1 = run (a1, false).accents, r9 = run (a9, false).accents;
+        std::printf ("generator: accents %.2f / %.2f / %.2f / %.2f for .0 / .25 / .6 / 1\n", r0, def.accents, r1, r9);
+        CHECK (r0 == 0 && std::fabs (def.accents - 0.25) < 0.06 && std::fabs (r1 - 0.6) < 0.08 && r9 == 1.0, "ACCENT sets the share of accents");
+
+        double beat = 0, weak = 0;
+        for (int n = 0; n < 600; ++n) { auto q = generatePattern (rng, highD); for (int i = 0; i < 16; i += 4) { beat += q[(size_t) i].accent; weak += q[(size_t) i + 1].accent; } }
+        CHECK (beat > weak * 1.5, "accents respect the pulse");
+
+        GenSettings s0 = g, s8 = g; s0.slideProb = 0; s8.slideProb = 0.8f; s0.density = s8.density = 1;
+        const Stats st0 = run (s0, false), st8 = run (s8, false);
+        CHECK (st0.slides == 0 && std::fabs (st8.slides - 0.8) < 0.05, "SLIDE sets the share of slides");
+        CHECK (def.sameSlides == 0 && st8.sameSlides == 0, "a generated slide always goes to another note");
+
+        GenSettings l0 = g, l9 = g; l0.lockProb = 0; l9.lockProb = 0.9f;
+        CHECK (run (l0, false).locks == 0 && std::fabs (run (l9, false).locks - 0.9) < 0.05, "LOCKS sets the share of cutoff locks");
+
+        int offScale = 0, offMutated = 0, dead = 0, noRoot = 0;
+        for (int sc = 0; sc < 19; ++sc)
+        {
+            GenSettings x = g; x.scale = sc; x.octaves = 1 + sc % 3; x.slideProb = 0.5f;
+            const Stats a = run (x, false), b = run (x, true);
+            offScale += a.offScale; offMutated += b.offScale; dead += a.deadSlides + b.deadSlides; noRoot += a.noRoot + b.noRoot;
+        }
+        CHECK (offScale == 0 && offMutated == 0, "generated and mutated notes stay in the chosen scale");
+        CHECK (dead == 0, "no slide into a rest");
+        CHECK (noRoot == 0, "the first step always plays");
+
+        GenSettings o1 = g, o3 = g; o1.octaves = 1; o3.octaves = 3;
+        const Stats p1 = run (o1, false), p3 = run (o3, false), m1 = run (o1, true);
+        std::printf ("generator: offsets %d..%d / %d..%d / %d..%d, root share %.2f\n", p1.lo, p1.hi, def.lo, def.hi, p3.lo, p3.hi, def.roots);
+        CHECK (p1.lo == 0 && p1.hi <= 11 && m1.lo == 0 && m1.hi <= 11 && def.lo == -12 && def.hi == 12 && p3.lo == -12 && p3.hi == 24, "RANGE sets the span");
+        CHECK (def.roots > 0.3 && def.roots < 0.65, "the root is the anchor");
+
+        GenSettings e = g; e.euclid = true; e.hits = 7;
+        bool hitsOk = true, rotOk = true;
+        for (int n = 0; n < 100; ++n)
+        {
+            e.rotate = n % 16;
+            auto q = generatePattern (rng, e);
+            for (int i = 0; i < 16; ++i) rotOk &= q[(size_t) i].gate == euclidGate (i, 7, 16, e.rotate);
+            for (int m = 0; m < 6; ++m) mutatePattern (rng, q, e);
+            int c = 0; for (auto& x : q) c += x.gate; hitsOk &= c == 7;
+        }
+        CHECK (rotOk && hitsOk, "euclid HITS and ROTATE set the rhythm, and MUTATE keeps the number of hits");
+
+        GenSettings sh = g; sh.length = 11;
+        bool lenOk = true; for (int n = 0; n < 100; ++n) { auto q = generatePattern (rng, sh); mutatePattern (rng, q, sh); for (int i = 11; i < 16; ++i) lenOk &= ! q[(size_t) i].gate; }
+        CHECK (lenOk, "nothing is written past the bar length");
+
+        // phrase writing: a bar contains a figure that comes back (rhythm and notes agree at some shorter period far more than by chance)
+        double rep = 0, chance = 0;                                   // chance: the same notes in a shuffled order
+        auto agreement = [] (const PatternData& q)
+        {
+            double best = 0;
+            for (int per : { 3, 4, 6, 8 })
+            {
+                int same = 0;
+                for (int i = per; i < 16; ++i) same += q[(size_t) i].gate == q[(size_t) (i - per)].gate && (! q[(size_t) i].gate || q[(size_t) i].offset == q[(size_t) (i - per)].offset);
+                best = std::max (best, same / (double) (16 - per));
+            }
+            return best;
+        };
+        for (int n = 0; n < 600; ++n)
+        {
+            auto q = generatePattern (rng, g);
+            rep += agreement (q) / 600;
+            std::shuffle (q.begin() + 1, q.end(), rng);
+            chance += agreement (q) / 600;
+        }
+        std::printf ("generator: best repeat agreement %.2f (shuffled %.2f)\n", rep, chance);
+        CHECK (rep > chance + 0.18, "a generated bar repeats a motif");
+
+        auto base = generatePattern (rng, g); int changed = 0;
+        for (int n = 0; n < 200; ++n)
+        {
+            auto q = base; mutatePattern (rng, q, g);
+            int diff = 0; for (size_t i = 0; i < 16; ++i) diff += q[i].gate != base[i].gate || q[i].offset != base[i].offset || q[i].accent != base[i].accent || q[i].slide != base[i].slide || q[i].cut != base[i].cut;
+            changed += diff >= 1 && diff <= 8;
+        }
+        CHECK (changed >= 195, "MUTATE makes a few edits and keeps the phrase");
     }
 
     // ------------------------------------------------------------ sequencer

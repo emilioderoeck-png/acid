@@ -79,7 +79,7 @@ int main (int argc, char** argv)
     }
 #else
     // the sampler: a conga and a metal hit played by the step sequencer, with the acid line underneath
-    AtomicPattern pat; pat.assign (factoryPattern (0));
+    AtomicPattern pat; loadFactoryPattern (pat, 0);
     AcidEngine e; e.prepare (SR, &pat);
     float v[P_COUNT]; defaultValues (v);
     v[O1_WAVE] = 0; v[O1_LEVEL] = 0.8f; v[CUTOFF] = 700; v[RESO] = 0.6f; v[ENV_AMT] = 0.6f; v[VOLUME] = 0.5f; v[SEQ_ON] = 1;

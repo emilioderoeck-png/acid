@@ -93,7 +93,8 @@ public:
 
 // ---------------------------------------------------------------- text notation
 // "0a 0 12 . 3a . 7s 7 ..." : '.' = rest, number = semitone offset above the root,
-// suffix letters: a = accent, s = slide, t = tie.  Missing steps are rests.
+// suffix letters: a = accent, s = slide (into the next step), t = tie.  "^N" after them locks the step's cutoff at N
+// quarter-octaves (-12..+12), e.g. "3a^-4".  Missing steps are rests.  Reading stops at '|' (the end of a bar).
 inline PatternData parsePattern (const std::string& text)
 {
     PatternData p;
@@ -102,9 +103,9 @@ inline PatternData parsePattern (const std::string& text)
     while (i < text.size() && idx < kNumSteps)
     {
         while (i < text.size() && text[i] == ' ') ++i;
-        if (i >= text.size()) break;
+        if (i >= text.size() || text[i] == '|') break;
         size_t j = i;
-        while (j < text.size() && text[j] != ' ') ++j;
+        while (j < text.size() && text[j] != ' ' && text[j] != '|') ++j;
         const std::string tok = text.substr (i, j - i);
         i = j;
 
@@ -119,57 +120,140 @@ inline PatternData parsePattern (const std::string& text)
                 if (c == 's') s.slide = true;
                 if (c == 't') s.tie = true;
             }
+            const size_t lock = tok.find ('^');
+            if (lock != std::string::npos) s.cut = std::clamp (std::atoi (tok.c_str() + lock + 1), -12, 12);
         }
         p[(size_t) idx++] = s;
     }
     return p;
 }
 
-constexpr int kNumFactoryPatterns = 28;
+constexpr int kNumFactoryPatterns = 48;
 
 inline const char* factoryPatternName (int i)
 {
     static const char* n[kNumFactoryPatterns] = {
-        "CLASSIC", "DRIVING", "OFFBEAT", "ARP UP", "ROLLING", "SPARSE", "ZIGZAG", "BOUNCE",
-        "ACID TRAIN", "HOUSE JACK", "DETROIT", "EBM DRIVE", "DUB ROOT", "ELECTRO", "BREAK BASS", "MINOR ARP",
-        "PHRYGIAN", "OCTAVES", "STUTTER", "SLIDER", "ACCENT RUN", "LONG TIE", "SYNCOPATED", "ONE DROP",
-        "TRANCE ROLL", "PROG PULSE", "UPLIFT", "PROG BOUNCE" };
+        "CLASSIC", "DRIVING", "OFFBEAT", "ARP UP", "ROLLING", "SPARSE",
+        "ZIGZAG", "BOUNCE", "ACID TRAIN", "HOUSE JACK", "DETROIT", "EBM DRIVE",
+        "DUB ROOT", "ELECTRO", "BREAK BASS", "MINOR ARP", "PHRYGIAN", "OCTAVES",
+        "STUTTER", "SLIDER", "ACCENT RUN", "LONG TIE", "SYNCOPATED", "ONE DROP",
+        "TRANCE ROLL", "PROG PULSE", "UPLIFT", "PROG BOUNCE", "SQUELCH TALK", "FIVE ROUND",
+        "SEVEN UP", "TRITONE", "CHROMA CREEP", "LOW DIVE", "HIGH SQUEAL", "CALL BACK",
+        "WAREHOUSE", "HALF TIME", "NIGHT DRIFT", "DUB SKANK", "DUB STEPS", "ELECTRO SNAP",
+        "ROBOT FUNK", "SKIP BEAT", "UNDERTOW", "GATE CLIMB", "SKY LIFT", "AFTER HOURS" };
     return n[std::clamp (i, 0, kNumFactoryPatterns - 1)];
 }
 
-inline PatternData factoryPattern (int i)
+// The written patterns: 1, 2 or 4 bars, bars separated by '|'. Notation as for parsePattern().
+// Slots 0-27 keep the general character of the old pattern in the same slot, so existing presets still suit theirs.
+inline const char* factoryPatternText (int i)
 {
     static const char* text[kNumFactoryPatterns] = {
-        "0a 0 12 . 3a . 7s 7 0 12 . 10a 0 7s 3a .",
-        "0 0 0a 0 0 0 0a 0 0 0 0a 0 0 0 0a 12",
-        ". 0 . 0a . 0 . 12 . 0 . 0a . 12 . 7",
-        "0 3 7 12 0 3 7 12 0 3 7 12 0 3 7a 15",
-        "0 . 0 0a 12 . 0 0 7 . 0 0a 10s 12 0 .",
-        "0a . . . 0 . . 7 . . 0a . . 12 . .",
-        "0 12s 7 3 0a 12s 7 3 0 10s 5 3 0a 7 12 .",
-        "0 . 12a 0 . 7 . 5s 3 . 0a . 12 . 0 7s",
-        "0a 0 0 0a 0 0 12 0 0a 0 0 0a 7s 5 3 0",
-        ". 0 . 0 . 0a . 0 . 0 . 0a . 0 12 .",
-        "0 . 7 . 10a . 7 . 0 . 7 . 12a . 10s 7",
-        "0 0 12 0 0 0 12 0 0 0 12 0 7 7 10 12",
-        "0a . . . . . 0 . . . . . 7 . 10s .",
-        "0 . . 0 . . 0a . 7 . . 5 . . 3 .",
-        "0a . . 0 . 0 . . 0a . 0 . . 12a . 7",
-        "0 3 7 3 0 3 7 12 10 7 3 7 0 3 7 3",
-        "0 1a 0 . 3 . 1 0 . 7a 5 3s 1 0 . .",
-        "0 12 0 12 0a 12 0 12 7 19 7 19 5a 17 5 17",
-        "0a 0a . 0 0a . 0 0 0a 0a . 0 7a . 12 .",
-        "0s 3s 5s 7s 10s 12s 10s 7s 5s 3s 0s 3s 7s 12s 7 0",
-        "0a 0 3a 0 7a 0 10a 0 12a 0 10a 0 7a 0 3a 12",
-        "0a 0t 0t 0t 7 0t 0t 5 0 0t 0t 12s 10 0t 7 .",
-        "0 . . 0a . . 7 . . 0 . 12a . . 10 .",
-        "0 . . . 0 . . . 0 . . . 0 . 7 .",
-        ". 0 0 0a . 0 0 0 . 0 0 0a . 0 0 12",
-        ". 0 . 0 . 0a . 0 . 0 . 0a . 0 . 7",
-        "0a 0 0 0 0 0 12 0 3a 3 3 3 5 5 7a 7",
-        "0 . 0 0a . 0 . 0 12 . 0 0a . 0 7 .",
+        // core acid: root anchor, octave drops and jumps, slides into accents
+        "0a . 0 12s 0a . -12 . 3s 5a 0 . -12 0 10s 12a",
+        "0 0 -12 0 0a 0 0 12 0 0 -12 0 0a 0s 1a 0",
+        ". . -12 . . . 0a . . . -12 . . . 3s 5a",
+        "0 3 7 10s 12a . 0 3 7 10 15s 12a . . 7 . | "
+        "0 3 7 10s 12a . 15 12 10s 7a . 3 -2 . -12 .",
+        "-12 0 0 -12 0a 0 -12 0 0 -12 0 0a -12 0 3s 1",
+        "0a 0t . . . . -5 . . . -2s 0a . . 12 .",
+        // broken and machine grooves
+        "12 0 10s -2 7a -5 3s -9a 12 0 10 -2s 0a . 13s 12a",
+        "-12a . 12 . -12 12s 0 . -12a . 12 . 10s 7 -12 .",
+        "0a 0 0 12s 0a 0 10 0 0a 0 0 12s 13a 12 3s 5 | "
+        "0a 0 0 12s 0a 0 -2 0 0s 1a 0s 3a 0s 6a 7s 12a",
+        ". . 0a . . 12 . 0 . . 0a . 10s 12 . .",
+        "0 . 7 . . 10a . 7 . . 3s 5a . . -2 . | "
+        ". . 7 . 12a . . 10s 7 . 5 . 3s 0a . .",
+        "0a 0 12 0 -12a 0 12 0 0a 0 12 0 1a 1 -2a -2",
+        // dub, electro and breaks
+        "-12a -12t . . . . . . . . -5 -5t . . -2s 0",
+        "0a . . 0 . . -12 . . 10a . . 12 . 13 . | "
+        "0a . . 0 . . -12 . 3a . 3 . 1s 0a . .",
+        "0a . 0 . . . 12a . . -12 . 0 . 3s 5 .",
+        "0 3 7 3 8a 7 3 . 0 3 7 12s 15a 12 7 . | "
+        "-4 0 3 0 7a 3 0 . -2 2 5 8s 10a 7 5 .",
+        "0a . 1s 0 . 0 13s 12a . . 1 0a . 3s 1a . | "
+        "0a . 1s 0 . 5 3s 1a . . -12 . 8s 7a 1s 0",
+        "0 12 -12 0 12a . 0 -12 . 12 0s 12a -12 . 12 -12",
+        // accents, slides and ties
+        "0a 0 0 . 0a 0 . 0 0 . 12a 12 12 . 6s 7",
+        "0s 12s 10s 7a . . 3s 5s 3s 0a . . -2s 0s 13s 12a",
+        "0 . 0 0a 3a 5a 6a . 0 . 0 12a 12a 10a . . | "
+        "0 . 0 0a 3a 5a 6a 7a . . -12 0a 1a 3a 6a 7a",
+        "0a 0t 0t 0t 0t 0s 3a 3t . . 10 10t 10t 10s 12a .",
+        "0a . . -12 . . 3a . . 5 . . 7s 6 . .",
+        ". . . . . . . . 0a . . . -12a . -2s 0",
+        // trance and progressive
+        ". 0 0a 0 . 0 0a 0 . -4 -4a -4 . -2 -2a 10",
+        "0 . 0 . 0a . 0 . 0 . 0 7s 10a . 7 .",
+        ". 0 12 0 . 0 12 0 . 0 12 0a . 7 12 . | "
+        ". -4 8 -4 . -4 8 -4 . -4 8 -4a . 3 8 . | "
+        ". 3 15 3 . 3 15 3 . 3 15 3a . 10 15 . | "
+        ". -2 10 -2 . -2 10 -2 . -2 5s 10a . 12s 14 15a",
+        "0 . . 0a . . -12 0 . . 3a . . 5s 7 . | "
+        "12 . . 12a . . 0 10 . . 7a . . 3s 1 0",
+        // odd cycles: rhythms that are not tied to 4s
+        "0 . 12a . . 0s 3a . -12 . . 10s 12a . 0 .",
+        "0a . 7 . -12 0a . 7 . -12 0a . 7 . -12 3a",
+        "0a 0 10s 12a . 3 . 0a 0 10s 12a . 3 . 0a 6",
+        "0a . 6s 7 0 . . -6a . 0 . 6s 5a . 0 . | "
+        "0a . 6s 7 12 . 18s 19a . . -12 . -6s -5a . .",
+        "0 0 1s 2a . 0 3s 4a . 0 5s 6a . -1s 0a .",
+        "12a . . 0 . -12s -11 -12a . . 12s 0 . . -12 .",
+        // call and answer
+        "0 . 0 24a . . 0s 19s 22a . 0 . 24s 12a . .",
+        "0a . 3 . 5s 6a . . . . . . . . . . | "
+        ". . . . . . . . 12s 10 . 7a . 3 1 . | "
+        "0a . 3 . 5s 6a . . . . -12 . . . . . | "
+        ". . 12a . 15s 12 . 10a . 7s 6 . 5s 3a 1s 0",
+        "-12a . -12 0 . -12 . 0a -12 . -12 1s 0a . -12 .",
+        "0a 0t 0t . . . . . . . 7s 10a 10t . . .",
+        "0a 0t 0t 0t 0t 0t . . . . . . . . . . | "
+        ". . . . 7s 8 8t 8t 8t . . . . . . . | "
+        "-4 -4t -4t -4t . . . . . . 3s 5a 5t . . . | "
+        ". . . . . . . . -2 -2t -2t -2t -2s 0a 0t .",
+        ". . . 12a . . . . . . 10s 12 . . . 3a | "
+        ". . . 12a . . . . 7s 5a . . -12 -12t . .",
+        // more bass, electro, offbeat and trance
+        "0a 0t . -2 . . -4 . -5a -5t . . -12 . -2s -1",
+        "0a 0 . . 12a . . 0 . 0 . -12 -2s 0a . . | "
+        "0a 0 . . 15a . . 12 . 10 . -12 6s 5a . 3",
+        "0 . 12 0a . . 10 . 0 12a . . 3s 5 . 12",
+        ". . 0a . . . -12 -12 . . 3a . . . -2 0 | "
+        ". . 0a . . . -12 -12 . 5s 6a . 7 . 10s 12a",
+        "0 -12 -12 7a 0 -12 -12 7a 1s 0 -12 8a -2 -12 -11s -12a",
+        "0a . 0 0 . 0 3a . 3 3 . 5a . 5 7 . | "
+        "8a . 8 8 . 8 10a . 10 10 . 12a . 14s 15a .",
+        ". 0 12a . . 0 12 . . 0 12a . . 7s 10 . | "
+        ". 3 15a . . 5 17 . . 7 19a . 12s 19s 22s 24a",
+        "0 . . . . . 1s 0a 0t . . . -5 . . .",
     };
-    return parsePattern (text[std::clamp (i, 0, kNumFactoryPatterns - 1)]);
+    return text[std::clamp (i, 0, kNumFactoryPatterns - 1)];
+}
+
+// how many different bars a factory pattern has (a preset needs SEQ_BARS at least this high to play all of it)
+inline int factoryPatternBars (int i)
+{
+    int n = 1;
+    for (const char* c = factoryPatternText (i); *c != 0; ++c)
+        if (*c == '|') ++n;
+    return n;
+}
+
+// one bar of a factory pattern; bars past its end repeat it
+inline PatternData factoryPattern (int i, int bar = 0)
+{
+    const std::string text = factoryPatternText (i);
+    size_t from = 0;
+    for (int b = bar % factoryPatternBars (i); b > 0; --b) from = text.find ('|', from) + 1;
+    return parsePattern (text.substr (from));
+}
+
+// loads a factory pattern into all the bar slots, repeating it (so it agrees with mirror())
+inline void loadFactoryPattern (AtomicPattern& p, int i)
+{
+    for (int b = 0; b < kMaxBars; ++b) p.assign (factoryPattern (i, b), b);
 }
 
 inline PatternData defaultPattern() { return factoryPattern (0); }
@@ -215,19 +299,6 @@ inline const std::vector<int>& scaleIntervals (int scale)
     return scales[(size_t) std::clamp (scale, 0, (int) scales.size() - 1)];
 }
 
-inline int randomOffset (std::mt19937& rng, const GenSettings& g)
-{
-    const auto& sc = scaleIntervals (g.scale);
-    std::uniform_int_distribution<int> degree (0, (int) sc.size() - 1);
-    std::uniform_real_distribution<float> u (0.0f, 1.0f);
-
-    int oct = 0;
-    if (g.octaves > 1 && u (rng) > 0.65f)
-        oct = std::uniform_int_distribution<int> (1, g.octaves - 1) (rng);
-
-    return sc[(size_t) degree (rng)] + 12 * oct;
-}
-
 // Euclidean rhythm: spreads `hits` gates as evenly as possible over `steps` positions.
 inline bool euclidGate (int i, int hits, int steps, int rotate)
 {
@@ -252,57 +323,214 @@ inline void sanitizeSlides (PatternData& p, int length)
 
 inline int randomLock (std::mt19937& rng)
 {
-    int v = std::uniform_int_distribution<int> (-8, 8) (rng);
-    return v;
+    const int v = std::uniform_int_distribution<int> (1, 8) (rng);
+    return (rng() & 1u) ? v : -v;
 }
 
+// Pitches are handled as scale degrees: 0 is the root, negative ones lie below it. RANGE is the span they may cover:
+// 1 = the octave above the root, 2 = an octave either side, 3 = one octave down and two up.
+struct ScaleRange
+{
+    const std::vector<int>& sc;
+    int n, lo, hi;
+
+    explicit ScaleRange (const GenSettings& g)
+        : sc (scaleIntervals (g.scale)), n ((int) sc.size()),
+          lo (g.octaves > 1 ? -n : 0),
+          hi (g.octaves > 2 ? 2 * n : g.octaves > 1 ? n : n - 1) {}
+
+    int offset (int degree) const
+    {
+        const int oct = degree >= 0 ? degree / n : -((-degree + n - 1) / n);
+        return 12 * oct + sc[(size_t) (degree - oct * n)];
+    }
+
+    // the degree at (or just below) a semitone offset, kept inside the range
+    int degreeOf (int semis) const
+    {
+        int d = lo;
+        while (d < hi && offset (d + 1) <= semis) ++d;
+        return d;
+    }
+
+    int fold (int d) const       // bring a degree back into the range by octaves
+    {
+        while (d > hi) d -= n;
+        while (d < lo) d += n;
+        return std::clamp (d, lo, hi);
+    }
+};
+
+inline int randomDegree (std::mt19937& rng, const ScaleRange& r)
+{
+    return std::uniform_int_distribution<int> (r.lo, r.hi) (rng);
+}
+
+// the next note of a line: mostly the root or a small move, sometimes an octave jump or a leap
+inline int nextDegree (std::mt19937& rng, const ScaleRange& r, int prev)
+{
+    std::uniform_real_distribution<float> u (0.0f, 1.0f);
+    const float k = u (rng);
+    if (k < 0.36f) return 0;                                                    // the anchor
+    if (k < 0.52f) return r.fold ((u (rng) < 0.5f ? 0 : prev) + (u (rng) < 0.5f ? r.n : -r.n));   // octave up or down
+    if (k < 0.82f) return r.fold (prev + (u (rng) < 0.5f ? 1 : -1) * (u (rng) < 0.7f ? 1 : 2));
+    return randomDegree (rng, r);
+}
+
+// a different note from `a` and `b`: a neighbour or an octave away, so a slide has somewhere to go
+inline int otherDegree (std::mt19937& rng, const ScaleRange& r, int a, int b)
+{
+    for (int tries = 0; tries < 12; ++tries)
+    {
+        const int moves[] = { 1, -1, r.n, -r.n, 2 };
+        const int d = r.fold (a + moves[rng() % 5u]);
+        if (d != a && d != b) return d;
+    }
+    for (int d = r.lo; d <= r.hi; ++d)
+        if (d != a && d != b) return d;
+    return a;
+}
+
+// Writes a phrase: a short motif, repeated with small changes, then an ending that leads back to the start.
 inline PatternData generatePattern (std::mt19937& rng, const GenSettings& g)
 {
-    PatternData p;
     std::uniform_real_distribution<float> u (0.0f, 1.0f);
+    const ScaleRange r (g);
     const int len = std::clamp (g.length, 1, kNumSteps);
 
+    // one set of dice per step, so that repeating the motif repeats its rhythm, notes and articulation
+    struct Dice { float gate = 1, accent = 1, slide = 1, lock = 1; int degree = 0, cut = 0; };
+    std::array<Dice, kNumSteps> d;
+
+    static const int motifs[] = { 3, 4, 6, 8, 8, 8 };                          // 3 and 6 pull against the beat
+    const int motif = std::min (len, motifs[rng() % 6u]);
+    int prev = 0;
+    auto roll = [&] (Dice& x)
+    {
+        x.gate = u (rng); x.accent = u (rng); x.slide = u (rng); x.lock = u (rng); x.cut = randomLock (rng);
+        x.degree = prev = nextDegree (rng, r, prev);
+    };
+
+    const int ending = len - std::max (2, len / 4);
+    for (int i = 0; i < len; ++i)
+    {
+        if (i < motif) { roll (d[(size_t) i]); continue; }
+        d[(size_t) i] = d[(size_t) (i % motif)];
+        if (i >= ending)
+        {
+            if (u (rng) < 0.6f) roll (d[(size_t) i]);
+        }
+        else
+        {
+            Dice fresh; roll (fresh);
+            if (u (rng) < 0.08f) d[(size_t) i] = fresh;                        // a changed step
+            else if (u (rng) < 0.12f) d[(size_t) i].degree = fresh.degree;      // the same rhythm, another note
+        }
+    }
+
+    PatternData p;
+    std::array<int, kNumSteps> degree {};
     bool gotFirst = false;
     for (int i = 0; i < len; ++i)
     {
+        const Dice& x = d[(size_t) i];
         Step s;
-        s.gate = g.euclid ? euclidGate (i, g.hits, len, g.rotate) : ((i == 0) || u (rng) < g.density);
+        s.gate = g.euclid ? euclidGate (i, g.hits, len, g.rotate) : (i == 0 || x.gate < g.density);
         if (s.gate)
         {
-            const bool first = ! gotFirst;       // the first note usually sits on the root
+            degree[(size_t) i] = gotFirst ? x.degree : 0;                      // the first note sits on the root
             gotFirst = true;
-            s.offset = (first && u (rng) < 0.7f) ? 0 : randomOffset (rng, g);
-            s.accent = u (rng) < g.accentProb;
-            s.slide  = u (rng) < g.slideProb;
-            s.cut    = u (rng) < g.lockProb ? randomLock (rng) : 0;
+            // accents lean on the pulse: the beat most, then the off-beats, then the steps between (they average out to the knob)
+            const float w = i % 4 == 0 ? 1.45f : i % 4 == 2 ? 1.15f : 0.7f;
+            const float a = std::clamp (g.accentProb, 0.0f, 1.0f);
+            s.accent = x.accent < a * w + a * a * (1.0f - w);
+            s.slide  = x.slide < g.slideProb;
+            s.cut    = x.lock < g.lockProb ? x.cut : 0;
         }
         p[(size_t) i] = s;
     }
-
     sanitizeSlides (p, len);
+
+    // a slide leads somewhere: if both ends are the same note, move one of them
+    for (int i = 0; i < len; ++i)
+    {
+        const int j = (i + 1) % len;
+        if (! p[(size_t) i].slide || i == j || degree[(size_t) i] != degree[(size_t) j]) continue;
+        if (j != 0) degree[(size_t) j] = otherDegree (rng, r, degree[(size_t) i], degree[(size_t) i]);
+        else        degree[(size_t) i] = otherDegree (rng, r, 0, degree[(size_t) ((i + len - 1) % len)]);
+    }
+
+    for (int i = 0; i < len; ++i)
+        if (p[(size_t) i].gate) p[(size_t) i].offset = r.offset (degree[(size_t) i]);
     return p;
 }
 
-// Small random edits to an existing pattern instead of a full re-roll.
+// A few musical edits to an existing pattern instead of a full re-roll: the phrase stays recognisable.
 inline void mutatePattern (std::mt19937& rng, PatternData& p, const GenSettings& g, int minChanges = 2, int maxChanges = 4)
 {
+    const ScaleRange r (g);
     const int len = std::clamp (g.length, 1, kNumSteps);
     const int changes = minChanges + (int) (rng() % (unsigned) (std::max (maxChanges - minChanges, 0) + 1));
-    std::uniform_int_distribution<int> idx (0, len - 1);
-    std::uniform_int_distribution<int> what (0, 4);
 
-    for (int c = 0; c < changes; ++c)
+    auto pick = [&] (bool gated, int from)       // a random step from `from` on that does (or does not) play; -1 if none
     {
-        auto& s = p[(size_t) idx (rng)];
-        switch (what (rng))
+        int found[kNumSteps], n = 0;
+        for (int i = from; i < len; ++i) if (p[(size_t) i].gate == gated) found[n++] = i;
+        return n > 0 ? found[rng() % (unsigned) n] : -1;
+    };
+
+    for (int c = 0, tries = 0; c < changes && tries < 64; ++tries)
+    {
+        const int what = (int) (rng() % 7u);
+        const int i = pick (true, what <= 1 ? 1 : 0);       // the first note keeps its pitch: it is the anchor
+        if (what == 4)                                      // add a note
         {
-            case 0:  s.gate = ! s.gate; if (s.gate) s.offset = randomOffset (rng, g); break;
-            case 1:  if (s.gate) s.offset = randomOffset (rng, g); break;
-            case 2:  if (s.gate) s.accent = ! s.accent; break;
-            case 3:  if (s.gate) s.slide = ! s.slide; break;
-            default: if (s.gate && g.lockProb > 0.0f) s.cut = (s.cut != 0 && (rng() & 1u)) ? 0 : randomLock (rng); break;
+            const int k = pick (false, 0);
+            if (k < 0) continue;
+            Step s;
+            s.gate = true;
+            s.offset = r.offset (rng() % 3u == 0 ? 0 : randomDegree (rng, r));
+            if (g.euclid)                                   // the number of hits stays: move a note here instead
+            {
+                const int from = pick (true, 1);
+                if (from < 0) continue;
+                s = p[(size_t) from];
+                p[(size_t) from] = Step {};
+            }
+            p[(size_t) k] = s;
+            ++c;
+            continue;
         }
+        if (i < 0) continue;
+        auto& s = p[(size_t) i];
+        const Step before = s;
+        switch (what)
+        {
+            case 0:                                          // octave jump
+            {
+                const int d = r.degreeOf (s.offset);
+                s.offset = r.offset (r.fold (d + (rng() & 1u ? r.n : -r.n)));
+                break;
+            }
+            case 1:                                          // one step up or down the scale
+                s.offset = r.offset (r.fold (r.degreeOf (s.offset) + (rng() & 1u ? 1 : -1)));
+                break;
+            case 2:  s.accent = ! s.accent && g.accentProb > 0.0f; break;
+            case 3:
+                s.slide = ! s.slide && g.slideProb > 0.0f && p[(size_t) ((i + 1) % len)].gate;
+                break;
+            case 5:                                          // drop a note (never the first; euclid keeps its hits)
+                if (i > 0 && ! g.euclid) s = Step {};
+                break;
+            default:
+                if (g.lockProb > 0.0f) s.cut = (s.cut != 0 && (rng() & 1u)) ? 0 : randomLock (rng);
+                break;
+        }
+        if (s.gate != before.gate || s.offset != before.offset || s.accent != before.accent || s.slide != before.slide || s.cut != before.cut)
+            ++c;
     }
 
+    for (int i = 0; i < len; ++i)                            // a tie needs a note before it
+        if (p[(size_t) i].tie && ! p[(size_t) ((i + len - 1) % len)].gate) p[(size_t) i].tie = false;
     sanitizeSlides (p, len);
 }
