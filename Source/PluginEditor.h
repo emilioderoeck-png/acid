@@ -15,6 +15,7 @@
  #include "UI/Assistant.h"
  #include "UI/Look/Front.h"
  #include "UI/Look/Picker.h"
+ #include "UI/Look/Poster.h"
 #endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -85,6 +86,7 @@ private:
     Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and OUROBOROS swim about behind the whole window
     void updateCableObstacles();
     void setupAssistant();
+    void placeAssistantOnPoster();
     void syncAssistant (bool instant);
     std::vector<Assistant::Target> collectAssistantTargets();
     Assistant::Layer assistant;                                 // ASSISTANT mode: the character climbs out and plays with the controls
@@ -97,6 +99,9 @@ private:
     bool shaking = false;
     int decoDx = 0, decoDy = 0;                                 // how far the logo and the halftone corner are knocked about
     std::unique_ptr<Look::Front> look;                          // the new look (its renderer draws on a thread of its own)
+    std::unique_ptr<Look::PosterPainter> posterPainter;         // draws the loose character for the assistant (after `look`: it uses it)
+    unsigned posterTriggers = 0;
+    float posterHit = 0;
 #endif
     bool themeDirty = false;
     int themeTicks = 0;

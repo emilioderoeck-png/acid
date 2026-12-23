@@ -108,6 +108,7 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
         for (auto& m : macros) macroPointers.push_back (m.get());
         look = std::make_unique<Look::Front> (Look::Front::Shared { *this, proc, prevBtn, nextBtn, presetBtn, randBtn, themeBtn, undoBtn, redoBtn, *randAmount, tabPointers, macroPointers });
         addChildComponent (*look);
+        posterPainter = std::make_unique<Look::PosterPainter> (*look);
     }
 #endif
 
@@ -129,6 +130,7 @@ AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
     juce::PopupMenu::dismissAllActiveMenus();       // nothing may stay open on a window that is going away
 #if ! ACID_HEARTBREAK
     assistant.restoreNow();                         // the knobs it turned go back
+    assistant.setPoster (nullptr);
 #endif
     themeOverlay.reset();
     setLookAndFeel (nullptr);
@@ -193,11 +195,27 @@ void AcidSynthAudioProcessorEditor::setupAssistant()
     assistant.findTargets = [this] { return collectAssistantTargets(); };
     assistant.logoBounds = [this]
     {
+        if (look != nullptr && look->active()) return juce::Rectangle<int> (16, 10, 190, 60);
         const auto area = headerArea.withWidth (128);                          // (the neon sign is painted in the first 128 px of the header)
         return juce::Rectangle<int> (106, 37).withCentre (area.getCentre()).withX (area.getX() + 4);
     };
     assistant.batch = [this] (bool begin) { if (begin) proc.beginUndoBatch(); else proc.endUndoBatch(); };
     assistant.setTheme (TE::monster);
+}
+
+// in the new look he lives on the poster: the hole is where the big head was, and everything else is where it is drawn now
+void AcidSynthAudioProcessorEditor::placeAssistantOnPoster()
+{
+    if (look == nullptr || ! look->active() || posterPainter == nullptr) return;
+    assistant.setBounds (getLocalBounds());
+    assistant.setStageRect ({ 429, 20, 224, 230 });
+    std::vector<juce::Rectangle<int>> tr;
+    for (auto& t : tabs) tr.push_back (t.getBounds());
+    assistant.setTabRects (std::move (tr));
+    assistant.setPoster (posterPainter.get());
+    assistant.setVisible (true);
+    assistant.toFront (false);
+    assistant.pageChanged();
 }
 
 void AcidSynthAudioProcessorEditor::syncAssistant (bool instant)
@@ -210,6 +228,7 @@ std::vector<Assistant::Target> AcidSynthAudioProcessorEditor::collectAssistantTa
 {
     std::vector<Assistant::Target> out;
     const auto inside = getLocalBounds().reduced (30, 60);
+    const bool poster = look != nullptr && look->active();
     auto add = [&] (juce::Rectangle<int> b, int param, int kind, juce::Point<int> aim)
     {
         if (param < 0 || b.getWidth() < 12 || b.getHeight() < 12 || ! inside.contains (aim)) return;
@@ -225,6 +244,20 @@ std::vector<Assistant::Target> AcidSynthAudioProcessorEditor::collectAssistantTa
     };
     for (auto& m : macros)
         if (m != nullptr && m->isVisible()) consider (m.get(), m->getBounds());
+
+    if (poster)                                                     // the new look's own controls
+    {
+        for (auto* c : look->controlList())
+        {
+            if (c == nullptr || ! c->isVisible()) continue;
+            const auto b = c->getBounds();
+            const auto param = (int) c->getProperties().getWithDefault ("param", -1);
+            const auto toggle = (int) c->getProperties().getWithDefault ("switchParam", -1);
+            if (param >= 0) add (b, param, Assistant::kKnob, b.getCentre());
+            if (toggle >= 0) add (b, toggle, Assistant::kToggle, b.getCentre());
+        }
+        return out;
+    }
 
     std::function<void (juce::Component&)> walk = [&] (juce::Component& parent)
     {
@@ -281,8 +314,7 @@ void AcidSynthAudioProcessorEditor::applyLook()
     {
         if (! look->active())
         {
-            assistant.restoreNow();                 // the knobs it turned go back before it is put away
-            for (auto* c : std::initializer_list<juce::Component*> { &stage, &electric, &assistant, &flyer }) c->setVisible (false);
+            for (auto* c : std::initializer_list<juce::Component*> { &stage, &electric, &flyer }) c->setVisible (false);
             shaking = false;
             decoDx = decoDy = 0;
             for (auto& page : pages) page->setTransform ({});
@@ -291,12 +323,14 @@ void AcidSynthAudioProcessorEditor::applyLook()
         look->arrange (TE::monster, currentPage);
         look->setVisible (true);
         setLookAndFeel (&look->lookAndFeel());
+        placeAssistantOnPoster();
         if (themeOverlay != nullptr) themeOverlay->toFront (false);
         sendLookAndFeelChange();
         repaint();
     }
     else if (look->active())
     {
+        assistant.setPoster (nullptr);
         look->release();
         look->setVisible (false);
         setLookAndFeel (&laf);
@@ -352,6 +386,11 @@ void AcidSynthAudioProcessorEditor::timerCallback()
     if (look != nullptr && look->active())
     {
         look->tick();
+        const auto triggers = proc.getUiTriggers();                 // the loose character hops to the music
+        if (triggers != posterTriggers) posterHit = 1.0f;
+        posterTriggers = triggers;
+        assistant.update (look->level(), posterHit);
+        posterHit *= 0.72f;
         if (themeDirty && ++themeTicks >= 3) refreshTheme();
         return;
     }
@@ -624,6 +663,7 @@ void AcidSynthAudioProcessorEditor::resized()
         assistant.setTabRects (std::move (tr));
     }
     assistant.pageChanged();
+    placeAssistantOnPoster();
 #endif
 
     if (themeOverlay != nullptr)

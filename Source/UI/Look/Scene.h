@@ -27,6 +27,8 @@ namespace Look
         unsigned triggers = 0;
         float velocity = 0, peak = 0, bpm = 0, filterEnv = 0, ampEnv = 0;
         bool active = false;                    // something sounds, or a hand is on a control
+        bool hole = false;                      // the head has torn itself out and is loose in the window
+        float headShake = 0;                    // it is tearing at the poster, 0..1
 
         FloorView floor;
         // the filter page's floor follows the sound: cutoff, how far the envelope opens it, resonance and type
@@ -201,6 +203,7 @@ namespace Look
         int floorShown = 0;
         uint64_t skyKey = 0, faceKey = 0;
         int faceTick = 0;
+        bool faceHole = false;
         float faceJaw = 0;
         int faceSlip = 0;
         int slipFrames = 0, barTicks = 1000;     // the torn picture; time since the bar began
@@ -301,17 +304,20 @@ namespace Look
 
         // the face is the dearest thing to make: it is made again only when it would look different, and at most
         // every third frame (an accent opening the mouth does not wait)
-        void prepareFace (const FaceState& f)
+        void prepareFace (const FaceState& f, bool hole, bool shaking)
         {
             auto q = [] (float v, float steps) { return (int64_t) juce::roundToInt (v * steps) + 512; };
             uint64_t key = (uint64_t) f.phase;
             for (auto part : { q (f.jaw, 12), q (f.gain, 24), q (f.lookX, 16), q (f.lookY, 6), q (f.bob, 1), q (f.scale, 200), q (f.blink, 3), q (f.drift, 1), (int64_t) f.slip, q (f.runner, 24) })
                 key = key * 1031 + (uint64_t) part;
+            key = key * 3 + (hole ? 1u : 0u);
             if (key == faceKey) return;
-            if (faceKey != 0 && tick - faceTick < 3 && f.jaw < faceJaw + 0.3f && f.slip == faceSlip) return;
+            if (faceKey != 0 && ! shaking && hole == faceHole && tick - faceTick < 3 && f.jaw < faceJaw + 0.3f && f.slip == faceSlip) return;
+            faceHole = hole;
             faceKey = key; faceTick = tick; faceJaw = f.jaw; faceSlip = f.slip;
             face.prepare (f, line, 0, 660, kHeader, character->behindX0 * 2, character->behindX1 * 2);
             face.slipRows (f.slip);
+            if (hole) face.makeHole();
         }
 
         // ------------------------------------------------------------ the sky, the character, the header and the floor
@@ -392,7 +398,15 @@ namespace Look
                 const float t = s.step >= 0 ? (float) barTicks / 20.0f : s.active ? std::fmod (beat, 4.0f) / 1.3f : 2.0f;
                 f.runner = t <= 1.0f ? t : -1.0f;
             }
-            prepareFace (f);
+            const bool hole = s.hole;
+            if (hole) { const int phase = 0; f = FaceState(); f.phase = phase; }
+            else if (s.headShake > 0.0f)        // it pulls at the poster from inside
+            {
+                f.drift = (tick % 2 == 0 ? 7.0f : -7.0f) * s.headShake;
+                f.bob = (tick % 3 == 0 ? 6.0f : -4.0f) * s.headShake;
+                f.jaw = s.headShake;
+            }
+            prepareFace (f, hole, s.headShake > 0.0f);
             face.put (art, shade, { 0, kHeader, kW, 660 - kHeader });
 
             // the header band and its shade on what is below it
@@ -418,7 +432,7 @@ namespace Look
                 face.put (art, shade, { bx0, 0, bx1 - bx0, kHeader });
             }
             face.put (art, shade, { bx0, kHeader, bx1 - bx0, 660 - kHeader });
-            if (move == Move::drool && s.active) drawDrool (f, art, shade);
+            if (move == Move::drool && s.active && ! hole) drawDrool (f, art, shade);
             drawFloor (s, art, shade);
 
             // which tiles differ from the frame before

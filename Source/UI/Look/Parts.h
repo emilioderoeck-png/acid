@@ -79,6 +79,7 @@ namespace Look
         {
             setAlpha (0.0f);
             setTooltip (Tips::forParam (index));
+            getProperties().set ("switchParam", index);
             attachment = std::make_unique<juce::ButtonParameterAttachment> (c.param (index), *this);
             c.host.addControl (*this);
         }

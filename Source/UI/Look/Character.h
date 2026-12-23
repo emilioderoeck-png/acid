@@ -455,6 +455,37 @@ namespace Look
             }
         }
 
+        // the prepared face as one picture whose corner is at (left, originY) of the window (it may stick out of it)
+        void keepAt (uint32_t* to, int stride, int width, int height, int left, int originY) const
+        {
+            for (int y = 0; y < height; ++y)
+            {
+                const int i = originY + y - bounds.getY();
+                if (i < 0 || i >= (int) rows.size()) continue;
+                const int x0 = juce::jmax (rows[(size_t) i].first, left), x1 = juce::jmin (rows[(size_t) i].second, left + width);
+                if (x1 > x0) std::copy_n (colour.row (i) + (x0 - bounds.getX()), x1 - x0, to + (size_t) y * (size_t) stride + (x0 - left));
+            }
+        }
+
+        // nothing left but the hole the head tore itself out of: black, in its exact outline, edged in the pale colour
+        void makeHole()
+        {
+            if (data == nullptr || rows.empty()) return;
+            const int H = (int) rows.size(), W = bounds.getWidth();
+            auto inside = [&] (int X, int y) { return y >= 0 && y < H && X >= rows[(size_t) y].first && X < rows[(size_t) y].second && cover.row (y)[X - bounds.getX()] >= 128; };
+            const uint32_t pale = opaque (data->pal.p);
+            constexpr int e = 3;                       // the edge, buffer pixels
+            for (int y = 0; y < H; ++y)
+                for (int X = rows[(size_t) y].first; X < rows[(size_t) y].second; ++X)
+                {
+                    const uint32_t a = cover.row (y)[X - bounds.getX()];
+                    uint32_t& c = colour.row (y)[X - bounds.getX()];
+                    if (a == 0) continue;
+                    const bool edge = a >= 128 && ! (inside (X - e, y) && inside (X + e, y) && inside (X, y - e) && inside (X, y + e));
+                    c = scale (edge ? pale : opaque (kBlack), a);
+                }
+        }
+
         // composites the prepared face into art and shade, inside `clip` (buffer pixels)
         void put (Plane<uint32_t>& art, Plane<uint8_t>& shade, Rect clip) const
         {

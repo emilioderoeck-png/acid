@@ -157,6 +157,14 @@ namespace Look
         // something opaque lies over the whole window: no frames are asked for until it goes
         void setCovered (bool c) { covered = c; }
 
+        // the head is loose in the window: a hole is left where it was, after it has pulled at the poster
+        void setHole (bool h) { holeWanted = h; lastPosted = {}; stillFor = 0; }
+        void setHeadShake (float amount) { headShake = amount; }
+        float level() const { return juce::jlimit (0.0f, 1.0f, peakHold * 3.5f); }
+
+        // where the page's controls are (for the loose character, which turns them)
+        const std::vector<juce::Component*>& controlList() const { return controls; }
+
         // for tests
         bool caughtUp() const { return renderer != nullptr && renderer->caughtUp(); }
         float lastFrameMs() const { return renderer != nullptr ? renderer->lastFrameMs() : 0.0f; }
@@ -269,7 +277,8 @@ namespace Look
         std::unique_ptr<Renderer> renderer;
         std::shared_ptr<const List> lastPosted;
         std::shared_ptr<const List> lastList;
-        bool covered = false;
+        bool covered = false, holeWanted = false;
+        float headShake = 0;
         bool isActive = false, keyboardFocus = false;
         int pageIndex = -1, stillFor = 0;
         unsigned lastTriggers = 0;
@@ -338,6 +347,8 @@ namespace Look
         Snapshot s;
         s.characterData = characterData;
         s.characterSize = (size_t) characterSize;
+        s.hole = holeWanted;
+        s.headShake = headShake;
 
         // ---- what the engine is doing
         const unsigned triggers = proc.getUiTriggers();
@@ -367,7 +378,7 @@ namespace Look
         bool handled = false;
         for (auto* c : controls) handled = handled || c->isMouseButtonDown (true);
         for (auto* m : shared.macros) handled = handled || m->isMouseButtonDown (true);
-        s.active = sounding || handled;
+        s.active = sounding || handled || headShake > 0.0f;
 
         s.cutoff = proc.getParam (CUTOFF);
         s.envAmt = proc.getParam (ENV_AMT);

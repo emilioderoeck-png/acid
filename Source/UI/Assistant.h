@@ -67,6 +67,30 @@ namespace Assistant
         return true;
     }
 
+    // ------------------------------------------------------------------------------------------ the new look
+    // In the new interface there is no glass stage and no pixel sprite: the head tears itself out of the poster and is drawn
+    // by the look (Look/Poster.h). The behaviour below is the same; only what is drawn goes through here.
+    struct Poster
+    {
+        struct Colours { juce::uint32 c, d, p, s; };
+        struct HeadPose
+        {
+            int slot = 0, theme = 0;
+            juce::Point<float> chin;
+            float size = 1.0f, stretchX = 1.0f, stretchY = 1.0f, rotation = 0.0f, lookX = 0.0f, bite = 0.0f, split = 0.0f, alpha = 1.0f;
+            bool mirrored = false;
+            juce::uint32 tint = 0;
+        };
+        virtual ~Poster() = default;
+        virtual Colours colours (int theme) = 0;
+        virtual void head (juce::Graphics&, const HeadPose&) = 0;
+        virtual juce::Rectangle<float> headBox (int theme, juce::Point<float> chin, float size) = 0;
+        virtual float textWidth (const juce::String&, float height) = 0;
+        virtual void text (juce::Graphics&, const juce::String&, float x, float baseline, float height, juce::Colour) = 0;
+        virtual void setHole (bool) = 0;
+        virtual void setShake (float) = 0;
+    };
+
     // ------------------------------------------------------------------------------------------ the layer
     class Layer : public juce::Component
     {
@@ -95,6 +119,14 @@ namespace Assistant
 
         void setTheme (int i)
         {
+            if (poster != nullptr && i >= Monsters::kFirstGiant && mode != Off)        // a titan cannot be out: at once
+            {
+                restoreNow();
+                queue.clear();
+                mode = Off; C = {}; held = false;
+                poster->setShake (0.0f); poster->setHole (false);
+                repaint();
+            }
             theme = i;
             for (auto& row : imgs) for (auto& im : row) im = juce::Image();
             if (i >= 0 && i < Monsters::kFirstGiant)
@@ -104,6 +136,17 @@ namespace Assistant
         }
 
         void setStageRect (juce::Rectangle<int> r) { stageRect = r; }
+
+        // the new look takes over the drawing (nullptr: back to the glass stage and the sprite). If he is out he stays out.
+        void setPoster (Poster* p)
+        {
+            if (p == poster) return;
+            poster = p;
+            if (poster != nullptr) poster->setHole (C.out);
+            glass = crack = teeth = flash = burst = shake = punchArm = 0.0f;
+            shards.clear();
+            repaint();
+        }
         void setTabRects (std::vector<juce::Rectangle<int>> r) { tabRects = std::move (r); }
         bool isOut() const { return mode == Out; }
         bool isBusy() const { return mode != Off; }
@@ -119,6 +162,29 @@ namespace Assistant
             dismissMinions();
             if (w)
             {
+                if (poster != nullptr && instant)
+                {
+                    mode = Out;
+                    C = {};
+                    C.out = true;
+                    C.x = (float) stageRect.getCentreX(); C.y = (float) stageRect.getBottom() + 90.0f; C.size = 1.0f;
+                    poster->setHole (true);
+                    return;
+                }
+                if (poster != nullptr)
+                {
+                    mode = Intro;
+                    C = {};
+                    push (Step::make (Step::Shake, 0.4f));
+                    push (Step::make (Step::TakeOver));
+                    push (Step::make (Step::Wait, 0.25f));
+                    auto h = Step::make (Step::Hop, (float) stageRect.getCentreX() + 20.0f, (float) stageRect.getBottom() + 100.0f, 0.7f, 58.0f);
+                    h.i = 1;
+                    push (h);
+                    push (say (line (kFree), 1.5f));
+                    push (Step::make (Step::SetMode, (float) Out));
+                    return;
+                }
                 if (instant)                                                  // the window was reopened with the mode already on
                 {
                     glass = 0.0f; teeth = 1.0f; crack = 0.0f; shards.clear();
@@ -147,6 +213,22 @@ namespace Assistant
                 push (h);
                 push (say (line (kFree), 1.5f));
                 push (Step::make (Step::SetMode, (float) Out));
+            }
+            else if (poster != nullptr)
+            {
+                mode = Outro;
+                poster->setShake (0.0f);
+                if (C.out)
+                {
+                    push (Step::make (Step::Restore));
+                    push (say (line (kHome), 1.2f));
+                    push (Step::make (Step::Walk, (float) stageRect.getCentreX(), (float) stageRect.getBottom() + 100.0f, 130.0f));
+                    auto h = Step::make (Step::Hop, (float) stageRect.getCentreX(), (float) stageRect.getBottom(), 0.65f, 46.0f);
+                    h.i = 2;
+                    push (h);
+                    push (Step::make (Step::GiveBack));
+                }
+                push (Step::make (Step::SetMode, (float) Off));
             }
             else if (! C.out)                                                 // still behind the glass: it just fades again
             {
@@ -184,8 +266,11 @@ namespace Assistant
             push (say (line (kHome), 1.6f));
             push (Step::make (Step::DropIn));
             push (Step::make (Step::GiveBack));
-            push (Step::make (Step::Heal, 1.1f));
-            push (Step::make (Step::GlassFade, 0.0f, 0.5f));
+            if (poster == nullptr)
+            {
+                push (Step::make (Step::Heal, 1.1f));
+                push (Step::make (Step::GlassFade, 0.0f, 0.5f));
+            }
             push (Step::make (Step::SetMode, (float) Off));
         }
 
@@ -300,7 +385,7 @@ namespace Assistant
                 const float vx = tx - C.x;
                 C.x += vx * 0.5f; C.y += (ty - C.y) * 0.5f;
                 C.x = juce::jlimit (16.0f, (float) getWidth() - 16.0f, C.x);
-                C.y = juce::jlimit (60.0f, (float) getHeight() - 2.0f, C.y);
+                C.y = juce::jlimit (minY(), (float) getHeight() - 2.0f, C.y);
                 C.rot = juce::jlimit (-0.5f, 0.5f, vx * 0.012f) + std::sin (time * 19.0f) * 0.14f;
                 C.ph += dt * 16.0f;
                 C.walking = true;
@@ -745,12 +830,14 @@ namespace Assistant
 
         juce::Point<float> mouthPoint() const
         {
+            if (poster != nullptr) return { C.x, C.y - C.z - 34.0f * C.size };
             // MAW's mouth is at cell (14, 17.5)
             return { C.x + (float) C.face * 4.0f * C.size, C.y - C.z - (28.0f - 17.5f) * C.size * (float) kScale };
         }
 
         juce::Point<float> cigaretteTip() const
         {
+            if (poster != nullptr) return { C.x + (float) C.face * 34.0f * C.size, C.y - C.z - 16.0f * C.size };
             // LUNA's mouth is at cell (16.5, 11.5) of her 28 x 28 picture, which looks to the right
             const float f = (float) C.face, sz = C.size * (float) kScale;
             return { C.x + f * (2.5f * sz + 8.0f * C.size), C.y - C.z - (28.0f - 11.5f) * sz };
@@ -768,12 +855,15 @@ namespace Assistant
             drawLogoFx (g);
             drawLinks (g);
             helperDrawing = true;
+            poseSlot = 1;
             for (auto& m : minions)
             {
                 swapBody (m.b);
                 if (C.out) { drawFocus (g); drawChar (g); drawBubble (g); }
                 swapBody (m.b);
+                poseSlot = juce::jmin (6, poseSlot + 1);
             }
+            poseSlot = 0;
             helperDrawing = false;
             if (C.out)
             {
@@ -798,7 +888,7 @@ namespace Assistant
             enum T { Wait, GlassFade, TakeOver, Punch, Break, Hop, Walk, Turn, PressParam, PressTab, Dance, SetMode, Heal, Restore, GiveBack, Say, Land, DropIn,
                      Teleport, Vomit, Summon, Merge, Connected, Unmerge,
                      Graffiti, Mosh, Surf, ChannelSurf, VHold, TestCard, Eat, Burp, Mime, Baguette, Zap, Scan, Stamp, Comms, Donut, Stunt, Flick,
-                     Flood, GooBomb, Swarm, Jam, TvOff, Heist, Photobomb, Lockdown, Confiscate, Dive, Gang, DriveBy };
+                     Flood, GooBomb, Swarm, Jam, TvOff, Heist, Photobomb, Lockdown, Confiscate, Dive, Gang, DriveBy, Shake };
             T type = Wait;
             float a = 0, b = 0, c = 0, d = 0;
             int i = 0, face = 1;
@@ -858,6 +948,7 @@ namespace Assistant
         void say2 (const juce::String& t, float secs) { bubble = t; bubbleT = secs; }
         juce::Rectangle<int> bodyRect() const
         {
+            if (poster != nullptr) return poster->headBox (theme, { C.x, C.y - C.z }, C.size).getSmallestIntegerContainer();
             const float w = theme == 5 ? 36.0f : 26.0f;                                         // (LUNA is wide: she is on a motorbike)
             return juce::Rectangle<int> ((int) (C.x - w * C.size), (int) (C.y - C.z - 62.0f * C.size), (int) (2.0f * w * C.size), (int) (66.0f * C.size));
         }
@@ -943,7 +1034,8 @@ namespace Assistant
             const auto sa = juce::StringArray::fromTokens (juce::String (L[th][juce::jlimit (0, (int) kLines - 1, kind)]), "|", "");
             return sa.isEmpty() ? juce::String() : sa[rnd.nextInt (sa.size())];
         }
-        int floorY() const { return stageRect.getBottom() - 18; }
+        int floorY() const { return stageRect.getBottom() - (poster != nullptr ? 0 : 18); }
+        float minY() const { return poster != nullptr ? 140.0f : 60.0f; }      // (a head is taller than the sprite was)
         bool shownAnything() const { return ! blocks.empty() || ! blobs.empty() || ! decos.empty() || ! ghost.empty() || ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
 
         // ---------------------------------------------------------------------------- what to do next
@@ -1506,6 +1598,13 @@ namespace Assistant
                     return u >= 1.0f;
                 }
 
+                case Step::Shake:                                                          // it pulls at the poster before it comes off
+                {
+                    const float u = juce::jmin (1.0f, s.t / s.a);
+                    if (poster != nullptr) poster->setShake (u >= 1.0f ? 0.0f : 0.4f + 0.6f * u);
+                    return u >= 1.0f;
+                }
+
                 case Step::TakeOver:
                     C = {};
                     inLogo = merging = false;
@@ -1514,6 +1613,11 @@ namespace Assistant
                     C.y = (float) floorY();
                     C.face = monsterFacing ? monsterFacing() : 1;
                     C.size = 1.5f;
+                    if (poster != nullptr)
+                    {
+                        C.x = (float) stageRect.getCentreX(); C.y = (float) stageRect.getBottom(); C.face = 1;
+                        poster->setHole (true);
+                    }
                     if (onAway) onAway (true);
                     return true;
 
@@ -1591,7 +1695,7 @@ namespace Assistant
                     const float st = juce::jmin (d, speed * dt);
                     C.x += dx / d * st + lx * dt; C.y += dy / d * st + ly * dt;
                     C.x = juce::jlimit (16.0f, (float) getWidth() - 16.0f, C.x);
-                    C.y = juce::jlimit (60.0f, (float) getHeight() - 2.0f, C.y);
+                    C.y = juce::jlimit (minY(), (float) getHeight() - 2.0f, C.y);
                     if (std::abs (dx) > 3.0f) C.face = dx > 0.0f ? 1 : -1;
                     switch (style)
                     {
@@ -1627,6 +1731,7 @@ namespace Assistant
                             break;
                     }
                     C.walking = true;
+                    if (poster != nullptr) moveAsHead (style, lx);
                     return false;
                 }
 
@@ -1783,7 +1888,7 @@ namespace Assistant
                     {
                         s.fired = true;
                         C.x = juce::jlimit (16.0f, (float) getWidth() - 16.0f, s.a);
-                        C.y = juce::jlimit (60.0f, (float) getHeight() - 2.0f, s.b);
+                        C.y = juce::jlimit (minY(), (float) getHeight() - 2.0f, s.b);
                         rings.push_back ({ C.x, C.y, 0.0f, 0 });
                         for (int k = 0; k < 8; ++k)
                             emit (C.x + (rnd.nextFloat() - 0.5f) * 30.0f, C.y - 10.0f - rnd.nextFloat() * 40.0f, (rnd.nextFloat() - 0.5f) * 140.0f, -40.0f - rnd.nextFloat() * 80.0f, 0.5f, 4.0f, neon, 1);
@@ -2579,7 +2684,7 @@ namespace Assistant
 
                 case Step::SetMode:
                     mode = (Mode) juce::roundToInt (s.a);
-                    if (mode == Off) { C.out = false; teeth = 0.0f; }
+                    if (mode == Off) { C.out = false; teeth = 0.0f; if (poster != nullptr) { poster->setShake (0.0f); poster->setHole (false); } }
                     return true;
 
                 case Step::Heal:
@@ -2975,6 +3080,16 @@ namespace Assistant
         {
             const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme < 0 ? 0 : theme)];
             const float pulse = 0.5f + 0.5f * std::sin (time * 9.0f);
+            if (poster != nullptr)                                            // the hole asks for him
+            {
+                const auto pal = poster->colours (theme);
+                g.setColour (juce::Colour (pal.s).withAlpha (0.6f + 0.4f * pulse));
+                const float dashes[] = { 9.0f, 7.0f };
+                juce::Path box, dashed; box.addRectangle (stageRect.toFloat());
+                juce::PathStrokeType (3.0f).createDashedStroke (dashed, box, dashes, 2);
+                g.fillPath (dashed);
+                return;
+            }
             g.setColour (juce::Colour (th.neon).withAlpha (0.10f + 0.10f * pulse));
             g.fillRect (stageRect);
             g.setColour (juce::Colour (th.neon).withAlpha (0.6f + 0.4f * pulse));
@@ -2988,12 +3103,15 @@ namespace Assistant
         // ---------------------------------------------------------------------------- the character
         juce::Rectangle<int> charBounds() const
         {
+            if (poster != nullptr)
+                return poster->headBox (theme, { C.x, C.y - C.z }, C.size).expanded (70.0f * C.size, 50.0f * C.size).getSmallestIntegerContainer();
             const int s = (int) (kImg * C.size) + 24;
             return juce::Rectangle<int> ((int) C.x - s / 2, (int) (C.y - C.z) - s, s, s + 14);
         }
 
         void drawChar (juce::Graphics& g) const
         {
+            if (poster != nullptr) { drawHead (g); return; }
             const auto& im = imgs[(size_t) pose][(size_t) juce::jlimit (0, 4, glowStep)];
             if (! im.isValid() || C.hidden || inLogoNow()) return;
             if (C.card) { drawCard (g); return; }
@@ -3061,6 +3179,74 @@ namespace Assistant
                 drawArm (g, crackX - 4.0f, crackY, punchArm);
         }
 
+        // the new look: no legs, no arm; he is the head from the poster
+        void drawHead (juce::Graphics& g) const
+        {
+            if (C.hidden || inLogoNow()) return;
+            if (C.card) { drawCard (g); return; }
+            if (theme == 5 && C.walking && ! held) drawTyres (g);
+            Poster::HeadPose h;
+            h.slot = poseSlot; h.theme = theme;
+            h.chin = { C.x, C.y - C.z };
+            h.size = C.size;
+            h.stretchX = (1.0f + C.sq * 0.6f);
+            h.stretchY = (1.0f - C.sq);
+            h.rotation = C.rot;
+            h.lookX = juce::jlimit (-1.0f, 1.0f, (focusOn ? (float) focusPt.x - C.x : (float) C.face * 60.0f) / 90.0f);
+            h.mirrored = theme == 5 && C.face > 0;              // LUNA is seen from the side: she turns round
+            h.split = C.tele;
+            h.tint = C.tint != 0 ? C.tint : 0;
+            if (focusOn && armA > 0.5f) h.bite = std::sin (time * 13.0f) > 0.0f ? 9.0f * C.size : 0.0f;      // he bites the knob
+            poster->head (g, h);
+            if (theme == 4 && confiscateT > 0.0f && ((int) (time * 3.0f)) % 2 == 0)
+            {
+                g.setColour (juce::Colour (poster->colours (theme).s)); g.fillRect (C.x + 44.0f * C.size, C.y - C.z - 140.0f * C.size, 6.0f, 6.0f);
+            }
+            if (C.prop != 0) drawProp (g, C.x + (float) C.face * 14.0f * C.size, C.y - C.z - 0.0f);
+            if (theme == 5 && ! C.nocig)                                              // the cigarette: black, edged, a live end
+            {
+                const auto pal = poster->colours (theme);
+                const auto tip = cigaretteTip();
+                const float f = (float) C.face, len = 14.0f * C.size;
+                juce::Rectangle<float> body (juce::jmin (tip.x - f * len, tip.x), tip.y - 2.0f, len, 4.5f);
+                g.setColour (juce::Colour (0xff060607)); g.fillRect (body);
+                g.setColour (juce::Colour (pal.p)); g.drawRect (body, 1.0f);
+                g.setColour (juce::Colour (pal.s)); g.fillRect (f > 0.0f ? tip.x - 3.0f : tip.x, tip.y - 2.0f, 3.0f, 4.5f);
+            }
+        }
+
+        // two tyre lines in the deep colour, behind the way she is riding
+        void drawTyres (juce::Graphics& g) const
+        {
+            g.setColour (juce::Colour (poster->colours (theme).d));
+            const float back = -(float) C.face;
+            for (int i = 0; i < 2; ++i)
+            {
+                const float y = C.y - 4.0f - (float) i * 9.0f;
+                juce::Path p;
+                p.startNewSubPath (C.x + back * 20.0f * C.size, y);
+                p.lineTo (C.x + back * (90.0f + (float) i * 14.0f) * C.size, y + 3.0f);
+                g.strokePath (p, juce::PathStrokeType (3.0f));
+            }
+        }
+
+        // how each of them gets about without legs
+        void moveAsHead (int style, float lateral)
+        {
+            switch (theme)
+            {
+                case 0:                                                  // SKRIM hops, and squashes when he lands
+                    C.rot *= 0.4f;
+                    C.z = std::abs (std::sin (C.ph * 0.6f)) * 16.0f;
+                    C.sq = C.z < 4.0f ? 0.14f * (1.0f - C.z / 4.0f) : 0.0f;
+                    break;
+                case 1: C.rot = std::sin (C.ph * 0.5f) * 0.105f; C.z = 0.0f; break;       // STATIC crawls, head swinging six degrees
+                case 4: C.rot = 0.0f; C.z = 0.0f; C.sq = 0.0f; break;                      // AGENT glides, never tilting
+                case 5: if (style == 2) C.rot = juce::jlimit (-0.244f, 0.244f, (float) C.face * 0.244f + lateral * 0.001f); break;     // LUNA leans into the ride
+                default: break;
+            }
+        }
+
         // the arm and the hand
         void drawArm (juce::Graphics& g, float tx, float ty, float a) const
         {
@@ -3079,6 +3265,12 @@ namespace Assistant
 
         juce::Rectangle<int> bubbleRect() const
         {
+            if (poster != nullptr)
+            {
+                const auto head = poster->headBox (theme, { C.x, C.y - C.z }, C.size);
+                const int w = juce::roundToInt (poster->textWidth (bubble, 9.0f)) + 18, h = 21;
+                return juce::Rectangle<int> ((int) C.x - w / 2, (int) head.getY() - h - 8, w, h).constrainedWithin (getLocalBounds().reduced (2));
+            }
             const int w = Monsters::Font::width (bubble, 2) + 16, h = 7 * 2 + 12;
             const int top = (int) (C.y - C.z) - (int) (62.0f * C.size) - h - 10;
             return juce::Rectangle<int> ((int) C.x - w / 2, top, w, h).constrainedWithin (getLocalBounds().reduced (2));
@@ -3090,6 +3282,16 @@ namespace Assistant
             if (bubbleT <= 0.0f || bubble.isEmpty() || C.hidden || inLogoNow()) return;
             const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
             const auto r = bubbleRect();
+            if (poster != nullptr)
+            {
+                const auto pal = poster->colours (theme);
+                const float x = juce::jlimit ((float) r.getX() + 8.0f, (float) r.getRight() - 16.0f, C.x);
+                juce::Path tail; tail.addTriangle (x, (float) r.getBottom(), x + 9.0f, (float) r.getBottom(), x + 3.0f, (float) r.getBottom() + 7.0f);
+                g.setColour (juce::Colour (0xff060607)); g.fillRect (r);
+                g.setColour (juce::Colour (pal.p)); g.drawRect (r.toFloat(), 1.6f); g.fillPath (tail);
+                poster->text (g, bubble, (float) r.getX() + 9.0f, (float) r.getY() + 15.0f, 9.0f, juce::Colour (pal.p));
+                return;
+            }
             const int tx = juce::jlimit (r.getX() + 8, r.getRight() - 16, (int) C.x) / 2 * 2;
             g.setColour (juce::Colour (0xff0e0d10));
             g.fillRect (r);
@@ -3106,6 +3308,27 @@ namespace Assistant
 
         void drawSplats (juce::Graphics& g) const
         {
+            if (poster != nullptr)                                            // flat drops of the signal colour, running
+            {
+                const auto pal = poster->colours (theme);
+                for (const auto& sp : splats)
+                {
+                    const float thin = sp.age > 6.0f ? juce::jmax (0.0f, 1.0f - (sp.age - 6.0f) / 2.0f) : 1.0f;
+                    g.setColour (juce::Colour (pal.s));
+                    for (int k = 0; k < 7; ++k)
+                    {
+                        const float r = (3.0f + hash2 ((int) sp.seed, k + 20) * (k == 0 ? 11.0f : 5.0f)) * thin;
+                        const float ox = k == 0 ? 0.0f : (hash2 ((int) sp.seed, k) - 0.5f) * 40.0f, oy = k == 0 ? 0.0f : (hash2 ((int) sp.seed, k + 9) - 0.5f) * 22.0f;
+                        g.fillEllipse (sp.x + ox - r, sp.y + oy - r, 2.0f * r, 2.0f * r);
+                    }
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const float x = sp.x - 9.0f + (float) k * 9.0f, len = juce::jmin (6.0f + 22.0f * hash2 ((int) sp.seed, k + 50), 4.0f + sp.age * 6.0f);
+                        g.fillRect (x, sp.y + 3.0f, 3.0f * thin, len);
+                    }
+                }
+                return;
+            }
             for (const auto& sp : splats)
             {
                 const float fade = sp.age > 6.0f ? 1.0f - (sp.age - 6.0f) / 2.0f : 1.0f;
@@ -3131,6 +3354,12 @@ namespace Assistant
 
         void drawGoos (juce::Graphics& g) const
         {
+            if (poster != nullptr)
+            {
+                g.setColour (juce::Colour (poster->colours (theme).s));
+                for (const auto& gx : goos) g.fillEllipse (gx.x - 5.0f, gx.y - 5.0f, 10.0f, 10.0f);
+                return;
+            }
             for (const auto& gx : goos)
             {
                 const int x = (int) gx.x / 2 * 2, y = (int) gx.y / 2 * 2;
@@ -3141,6 +3370,24 @@ namespace Assistant
 
         void drawParts (juce::Graphics& g) const
         {
+            if (poster != nullptr)                                            // smoke and steam: black puffs, edged; sparks: the signal colour
+            {
+                const auto pal = poster->colours (theme);
+                for (const auto& p : parts)
+                {
+                    const float u = p.age / p.life;
+                    if (p.kind == 1)
+                    {
+                        const float r = juce::jmax (1.0f, p.size * (1.0f - u));
+                        g.setColour (juce::Colour (pal.s)); g.fillRect (p.x - r * 0.5f, p.y - r * 0.5f, r, r);
+                        continue;
+                    }
+                    const float r = p.size * (0.5f + 0.9f * u);
+                    g.setColour (juce::Colour (0xff060607).withAlpha (1.0f - u)); g.fillEllipse (p.x - r, p.y - r, 2.0f * r, 2.0f * r);
+                    g.setColour (juce::Colour (pal.p).withAlpha (1.0f - u)); g.drawEllipse (p.x - r, p.y - r, 2.0f * r, 2.0f * r, 1.2f);
+                }
+                return;
+            }
             for (const auto& p : parts)
             {
                 const float u = p.age / p.life;
@@ -3153,6 +3400,17 @@ namespace Assistant
 
         void drawRings (juce::Graphics& g) const
         {
+            if (poster != nullptr)                                            // a flat ring opening where he goes or comes
+            {
+                const auto pal = poster->colours (theme);
+                for (const auto& r : rings)
+                {
+                    const float u = r.age / 0.5f, rad = 8.0f + u * 46.0f;
+                    g.setColour (juce::Colour (r.kind == 0 ? pal.s : pal.p).withAlpha (juce::jmax (0.0f, 1.0f - u)));
+                    g.drawEllipse (r.x - rad, r.y - rad * 0.28f - 2.0f, 2.0f * rad, rad * 0.56f, 2.0f);
+                }
+                return;
+            }
             const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
             for (const auto& r : rings)
             {
@@ -3331,6 +3589,22 @@ namespace Assistant
                 {
                     case dTag:                                                 // SKRIM's spray paint
                     {
+                        if (poster != nullptr)
+                        {
+                            const auto pal = poster->colours (theme);
+                            const float h = 18.0f, w = poster->textWidth (d.text, h), x0 = d.x - w * 0.5f, y0 = d.y - 8.0f;
+                            const float prog = juce::jmin (1.0f, d.age / juce::jmax (0.1f, d.b));
+                            g.saveState();
+                            g.reduceClipRegion (juce::Rectangle<int> ((int) x0 - 6, (int) y0 - 8, (int) (w * prog) + 10, 90));
+                            for (auto o : { juce::Point<float> (-2.5f, 0), juce::Point<float> (2.5f, 0), juce::Point<float> (0, -2.5f), juce::Point<float> (0, 2.5f) })
+                                poster->text (g, d.text, x0 + o.x, y0 + h + o.y, h, juce::Colour (0xff060607).withAlpha (fadeOut));
+                            poster->text (g, d.text, x0, y0 + h, h, juce::Colour (pal.s).withAlpha (fadeOut));
+                            g.setColour (juce::Colour (pal.s).withAlpha (fadeOut));
+                            for (int k = 0; k < 4; ++k)                               // paint runs down
+                                g.fillRect (x0 + w * (0.1f + 0.25f * (float) k), y0 + h, 2.5f, juce::jlimit (0.0f, 6.0f + 18.0f * hash2 ((int) d.x, k), (d.age - 1.2f) * 9.0f));
+                            g.restoreState();
+                            break;
+                        }
                         const juce::String& t = d.text;
                         const int sc = 3, w = Monsters::Font::width (t, sc), x0 = (int) d.x - w / 2, y0 = (int) d.y - 10;
                         const float prog = juce::jmin (1.0f, d.age / juce::jmax (0.1f, d.b));
@@ -3365,6 +3639,14 @@ namespace Assistant
                     }
                     case dCover:                                               // MAW's goo over a knob
                     {
+                        if (poster != nullptr)
+                        {
+                            const float rad = (20.0f + 3.0f * std::sin (d.age * 14.0f)) * juce::jmin (1.0f, d.age / 0.2f);
+                            g.setColour (juce::Colour (poster->colours (theme).s));
+                            g.fillEllipse (d.x - rad, d.y - rad, 2.0f * rad, 2.0f * rad);
+                            for (int k = 0; k < 3; ++k) g.fillRect (d.x - rad * 0.6f + (float) k * rad * 0.5f, d.y + rad * 0.5f, 4.0f, rad * 0.6f + 6.0f * hash2 (k, 5));
+                            break;
+                        }
                         const float grow = juce::jmin (1.0f, d.age / 0.2f);
                         const int r = (int) ((20.0f + 3.0f * std::sin (d.age * 14.0f)) * grow) / 2 * 2;
                         const int x = (int) d.x, y = (int) d.y;
@@ -3377,6 +3659,12 @@ namespace Assistant
                     }
                     case dSlime:
                     {
+                        if (poster != nullptr)
+                        {
+                            g.setColour (juce::Colour (poster->colours (theme).s).withAlpha (0.9f * fadeOut));
+                            g.fillEllipse (d.x - 7.0f, d.y - 2.0f, 14.0f, 5.0f);
+                            break;
+                        }
                         const int x = (int) d.x / 2 * 2, y = (int) d.y / 2 * 2;
                         g.setColour (juce::Colour (0xff1f3a08).withAlpha (0.8f * fadeOut)); g.fillRect (x - 7, y - 1, 14, 5);
                         g.setColour (juce::Colour (0xffa6ff2e).withAlpha (0.9f * fadeOut)); g.fillRect (x - 5, y, 10, 3);
@@ -3408,6 +3696,13 @@ namespace Assistant
                     }
                     case dGhost:                                               // RAZOR's afterimage
                     {
+                        if (poster != nullptr)
+                        {
+                            Poster::HeadPose h;
+                            h.slot = 7; h.theme = theme; h.chin = { d.x, d.y }; h.size = d.b; h.alpha = 0.4f * (1.0f - u);
+                            poster->head (g, h);
+                            break;
+                        }
                         const auto& im = imgs[d.vx > 0.5f ? 1 : 0][0];
                         if (! im.isValid()) break;
                         const float px = (float) kImg * 0.5f, py = (float) Monsters::kPad + (float) Monsters::N * (float) kScale;
@@ -3525,6 +3820,44 @@ namespace Assistant
                 const auto r = b.r;
                 if (r.isEmpty()) continue;
                 const float a = juce::jmin (1.0f, b.age / 0.15f) * juce::jlimit (0.0f, 1.0f, (b.life - b.age) / 0.5f);
+                if (poster != nullptr && (b.kind == bGoo || b.kind == bPaint))        // flat drops and strokes of the signal colour
+                {
+                    const auto pal = poster->colours (theme);
+                    const auto area = r.toFloat();
+                    g.setColour (juce::Colour (pal.s).withAlpha (a));
+                    if (b.kind == bGoo)
+                    {
+                        const int n = juce::jlimit (6, 60, r.getWidth() * r.getHeight() / 420);
+                        for (int k = 0; k < n; ++k)
+                        {
+                            const float rad = 8.0f + 9.0f * hash2 (k, 71);
+                            const float x = area.getX() + rad + hash2 (k, 72) * juce::jmax (1.0f, area.getWidth() - 2.0f * rad),
+                                        y = area.getY() + rad + hash2 (k, 73) * juce::jmax (1.0f, area.getHeight() - 2.0f * rad);
+                            g.fillEllipse (x - rad, y - rad, 2.0f * rad, 2.0f * rad);
+                            if (k % 5 == 0) g.fillRect (x - 2.0f, y, 4.0f, rad + juce::jmin (26.0f, b.age * 9.0f));
+                        }
+                    }
+                    else
+                    {
+                        for (int k = 0; k < 5; ++k)
+                        {
+                            juce::Path l;
+                            const float y0 = area.getY() + area.getHeight() * (0.1f + 0.2f * (float) k);
+                            l.startNewSubPath (area.getX() + 14.0f * hash2 (k, 81), y0 + 14.0f * (hash2 (k, 82) - 0.5f));
+                            l.lineTo (area.getRight() - 14.0f * hash2 (k, 83), y0 + 22.0f * (hash2 (k, 84) - 0.5f));
+                            g.strokePath (l, juce::PathStrokeType (7.0f + 5.0f * hash2 (k, 85), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                        }
+                    }
+                    if (b.text.isNotEmpty())
+                    {
+                        const float w = poster->textWidth (b.text, 11.0f) + 18.0f, cx = area.getCentreX(), cy = area.getCentreY();
+                        const juce::Rectangle<float> box (cx - w * 0.5f, cy - 12.0f, w, 24.0f);
+                        g.setColour (juce::Colour (0xff060607).withAlpha (a)); g.fillRect (box);
+                        g.setColour (juce::Colour (pal.p).withAlpha (a)); g.drawRect (box, 1.6f);
+                        poster->text (g, b.text, box.getX() + 9.0f, cy + 5.5f, 11.0f, juce::Colour (pal.s).withAlpha (a));
+                    }
+                    continue;
+                }
                 switch (b.kind)
                 {
                     case bGoo:
@@ -3550,6 +3883,30 @@ namespace Assistant
                     }
                     case bTape:
                     {
+                        if (poster != nullptr)                                 // black tape with a pale edge, crossed, the words in the signal colour
+                        {
+                            const auto pal = poster->colours (theme);
+                            const auto area = r.toFloat().reduced (4.0f);
+                            auto band = [&] (juce::Point<float> from, juce::Point<float> to, float width)
+                            {
+                                juce::Path l, stroked;
+                                l.startNewSubPath (from); l.lineTo (to);
+                                juce::PathStrokeType (width).createStrokedPath (stroked, l);
+                                g.setColour (juce::Colour (0xff060607).withAlpha (a)); g.fillPath (stroked);
+                                g.setColour (juce::Colour (pal.p).withAlpha (a)); g.strokePath (stroked, juce::PathStrokeType (1.6f));
+                            };
+                            band (area.getTopLeft(), area.getBottomRight(), 16.0f);
+                            band (area.getBottomLeft(), area.getTopRight(), 16.0f);
+                            if (b.text.isNotEmpty())
+                            {
+                                const float w = poster->textWidth (b.text, 9.0f) + 18.0f, cx = area.getCentreX(), cy = area.getCentreY();
+                                const juce::Rectangle<float> box (cx - w * 0.5f, cy - 11.0f, w, 22.0f);
+                                g.setColour (juce::Colour (0xff060607).withAlpha (a)); g.fillRect (box);
+                                g.setColour (juce::Colour (pal.p).withAlpha (a)); g.drawRect (box, 1.6f);
+                                poster->text (g, b.text, box.getX() + 9.0f, cy + 4.5f, 9.0f, juce::Colour (pal.s).withAlpha (a));
+                            }
+                            break;
+                        }
                         const juce::Colour yel (0xffe6d82a);
                         g.setColour (ink.withAlpha (0.55f * a)); g.fillRect (r);
                         auto stripe = [&] (int x, int y, int w, int h, int k) { g.setColour ((k % 2 ? yel : ink).withAlpha (a)); g.fillRect (x, y, w, h); };
@@ -3661,6 +4018,25 @@ namespace Assistant
 
         void drawBlobs (juce::Graphics& g) const
         {
+            if (poster != nullptr)
+            {
+                const auto pal = poster->colours (theme);
+                for (const auto& b : blobs)
+                {
+                    const float x = b.x + (b.state == 1 ? std::sin (b.sit * 30.0f) * 1.5f : 0.0f), y = b.y - b.z;
+                    juce::Path body;
+                    body.startNewSubPath (x - 15.0f, y);
+                    body.quadraticTo (x - 16.0f, y - 25.0f, x, y - 25.0f);
+                    body.quadraticTo (x + 16.0f, y - 25.0f, x + 15.0f, y);
+                    body.closeSubPath();
+                    g.setColour (juce::Colour (0xff060607)); g.fillPath (body);
+                    g.setColour (juce::Colour (pal.p)); g.strokePath (body, juce::PathStrokeType (1.6f));
+                    const float px = b.tx > b.x ? 1.5f : -1.5f;
+                    g.setColour (juce::Colour (pal.s));
+                    g.fillEllipse (x - 8.0f + px, y - 16.0f, 5.0f, 5.0f); g.fillEllipse (x + 3.0f + px, y - 16.0f, 5.0f, 5.0f);
+                }
+                return;
+            }
             const juce::Colour dark (0xff1f3a08), lite (0xffa6ff2e), shine (0xfff0ffc0);
             for (const auto& b : blobs)
             {
@@ -3759,6 +4135,22 @@ namespace Assistant
         void drawFocus (juce::Graphics& g) const
         {
             if (! focusOn) return;
+            if (poster != nullptr)
+            {
+                const auto pal = poster->colours (theme);
+                g.setColour (juce::Colour (pal.s));
+                g.drawEllipse ((float) focusPt.x - 28.0f, (float) focusPt.y - 28.0f, 56.0f, 56.0f, 2.0f);
+                if (textOf)
+                {
+                    const auto t = textOf (focusParam, focusValue);
+                    const int w = juce::roundToInt (poster->textWidth (t, 9.0f)) + 18;
+                    const auto r = juce::Rectangle<int> (focusPt.x - w / 2, focusPt.y - 54, w, 21).constrainedWithin (getLocalBounds().reduced (4));
+                    g.setColour (juce::Colour (0xff060607)); g.fillRect (r);
+                    g.setColour (juce::Colour (pal.p)); g.drawRect (r.toFloat(), 1.6f);
+                    poster->text (g, t, (float) r.getX() + 9.0f, (float) r.getY() + 15.0f, 9.0f, juce::Colour (pal.p));
+                }
+                return;
+            }
             const auto& th = Monsters::kThemes[(size_t) juce::jlimit (0, Monsters::kCount - 1, theme)];
             g.setColour (juce::Colour (th.neon).withAlpha (0.9f));
             g.drawEllipse ((float) focusPt.x - 28.0f, (float) focusPt.y - 28.0f, 56.0f, 56.0f, 2.0f);
@@ -3831,6 +4223,8 @@ namespace Assistant
         // ---------------------------------------------------------------------------- state
         struct Teeth { int edge; float pos; int len, w; };
 
+        Poster* poster = nullptr;
+        int poseSlot = 0;
         Mode mode = Off;
         int theme = -1, glowStep = 0, lastParam = -1, focusParam = -1;
         bool pose = false, focusOn = false, ignorePage = false, held = false, userWasDragging = false;
