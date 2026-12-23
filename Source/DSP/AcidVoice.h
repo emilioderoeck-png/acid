@@ -9,6 +9,7 @@
 #include <cstdint>
 #include "DspUtil.h"
 #include "Filters.h"
+#include "Oversample.h"
 #include "SynthParams.h"
 
 // per-sample modulation coming from the LFOs / sequencer
@@ -27,6 +28,10 @@ class AcidVoice
 {
 public:
     static constexpr int kMaxUnison = 7;
+    static constexpr int kLatency = 3 * dsp::kOsDelay;        // filter, filter 2 and distortion: one oversampling stage each
+
+    // each voice has its own random numbers (noise, start phases, drift); call before prepare()
+    void setSeed (uint32_t s) { seed = s != 0 ? s : 1u; }
 
     // what the sampler plays: a library sound or the user's file (null = nothing)
     struct SampleSource { const float* l = nullptr; const float* r = nullptr; int len = 0; double sampleRate = 44100.0; };
@@ -39,6 +44,10 @@ public:
         smoothCoef = 1.0f - std::exp (-1.0f / (0.005f * sampleRate));
         aenv.prepare (sr);
         fenv.prepare (sr);
+        filter1.useSynthModels (true, 2);
+        filter2.useSynthModels (true, 2);
+        distL.setSmoothClip (true);
+        distR.setSmoothClip (true);
         reset();
     }
 
@@ -57,9 +66,24 @@ public:
         distL.reset();
         distR.reset();
         initialised = false;
+        stage1.reset(); stage2.reset(); stageDist.reset();
+        for (auto* d : { &dryL, &dryR, &parL, &parR }) d->reset();
         smpActive = false; smpPos = 0.0;
-        rng = 0x1234567u;
+        rng = seed;
+        drng = seed ^ 0x6c8e9cf5u;
+        for (auto& d : drift) d = 0.5f * nextDrift();
+        driftRatio.fill (1.0f);
+        driftCount = 0;
+        for (auto& row : lastInc) row.fill (0.0f);
+        idleSamples = 0;
+        store = 0.0f;
+        cutVar = cutVarTarget = 0.0f;
+        envVar = 1.0f;
+        freshPhases = true;
     }
+
+    // a voice that is not being rendered still ages: its oscillators keep turning and its accent store keeps draining
+    void tickIdle() { if (idleSamples < 0x3fffffff) ++idleSamples; }
 
     void setParams (const VoiceParams& p)
     {
@@ -104,6 +128,10 @@ public:
 
         const float tau = std::max (p.glideMs, 1.0f) * 0.001f / 3.0f;
         glideCoef = 1.0f - std::exp (-1.0f * invSr / tau);
+        analog     = std::clamp (p.analog, 0.0f, 1.0f);
+        driftCents = 12.0f * std::pow (analog, 1.29f);                      // about 2 cents at 25%, 12 at full
+        chargeCoef = 1.0f - std::exp (-invSr / (0.02f + 0.085f * std::clamp (p.reso, 0.0f, 1.0f)));    // more resonance: slower, rounder charge
+        leakCoef   = 1.0f - std::exp (-invSr / kStoreLeak);
         penvCoef  = 1.0f - std::exp (-4.6f * invSr / std::max (p.pitchEnvTime, 0.005f));
 
         if (! initialised)
@@ -127,13 +155,29 @@ public:
 
         const bool silent = ! aenv.isActive() || aenv.getLevel() < 0.002f;
         pitch = targetPitch;
-        if (silent) resetPhases();
+        catchUp();
+        if (silent) accentCur = accentTarget;                                // nothing is sounding: no ramp needed
+        if (analog > 0.0f)
+        {
+            if (freshPhases) randomisePhases();                             // from then on they run free
+            cutVarTarget = 0.24f * analog * nextDrift();                    // a little different every note: cutoff ...
+            envVar = 1.0f + 0.2f * analog * nextDrift();                    // ... and envelope time
+            if (silent) cutVar = cutVarTarget;
+        }
+        else
+        {
+            if (silent) resetPhases();
+            cutVar = cutVarTarget = 0.0f;
+            envVar = 1.0f;
+        }
+        freshPhases = false;
 
         gate = true;
         smpPos = (double) params.sample.start * (double) std::max (src.len - 1, 0);     // the sampler restarts with every new note, not on a slide
         smpActive = true;
         aenv.gateOn();
-        fenv.gateOn (accent ? std::min (params.fenv.d, 0.2f) : -1.0f);   // accent = snappier filter sweep
+        const float decay = params.fenv.d * envVar;
+        fenv.gateOn (accent && params.accentAmt > 0.0f ? std::min (decay, 0.2f) : decay);   // accent = snappier filter sweep
         penvLevel = 1.0f;
     }
 
@@ -179,7 +223,14 @@ public:
 
         if (! gate && ! aenv.isActive())
         {
-            if (! filtersClean) { filter1.reset(); filter2.reset(); filtersClean = true; }
+            if (! filtersClean)
+            {
+                filter1.reset(); filter2.reset();
+                stage1.reset(); stage2.reset(); stageDist.reset();
+                for (auto* d : { &dryL, &dryR, &parL, &parR }) d->reset();
+                filtersClean = true;
+            }
+            tickIdle();
             distL.reset(); distR.reset();
             outL = outR = 0.0f;
             return;
@@ -193,6 +244,19 @@ public:
         const float ae  = aenv.next();
         const float fe  = fenv.next();
         const float acc = accentCur * params.accentAmt;
+
+        // ---- the accent capacitor: the filter envelope of accented notes charges it, and it leaks away over a few hundred ms
+        const float push = accentTarget * fe;
+        if (push > store) store += (push - store) * chargeCoef;
+        store -= store * leakCoef;
+
+        // ---- analog drift: a slow random walk per oscillator
+        if (driftCount-- <= 0)
+        {
+            driftCount = kDriftBlock - 1;
+            walkDrift (kDriftBlock);
+        }
+        cutVar += (cutVarTarget - cutVar) * sc;
 
         // ---- oscillators
         const float semis  = pitch + tuneC + params.pitchEnvAmt * penvLevel + m.pitchSemi;
@@ -216,7 +280,8 @@ public:
             float inc[3];
             for (int k = 0; k < 3; ++k)
             {
-                inc[k] = std::min (baseHz * oscRatio[k] * uniRatio[(size_t) j] * invSr, 0.45f);
+                inc[k] = std::min (baseHz * oscRatio[k] * uniRatio[(size_t) j] * driftRatio[(size_t) k] * invSr, 0.45f);
+                lastInc[(size_t) k][(size_t) j] = inc[k];
                 float& ph = phase[(size_t) k][(size_t) j];
                 ph += inc[k];
                 if (ph >= 1.0f) ph -= 1.0f;
@@ -268,37 +333,46 @@ public:
             }
         }
 
-        // ---- filter
-        float cutLog2 = cutoffC + m.cutoffOct + envAmtC * fe * (5.0f + 2.0f * acc)
-                      + params.keyTrack * (pitch + tuneC - 60.0f) * (1.0f / 12.0f);
-        float fc = std::exp2 (cutLog2) * (1.0f + 0.5f * acc);
-        fc = std::clamp (fc, 20.0f, 0.45f * sampleRate);
+        // ---- filter (the nonlinear types run at twice the rate; every path is delayed alike, so nothing combs)
         const float res = std::clamp (resC + m.reso, 0.0f, 1.0f);
+        float cutLog2 = cutoffC + m.cutoffOct + cutVar + envAmtC * fe * (5.0f + acc)
+                      + params.accentAmt * store * kStoreOct * (0.7f + 0.6f * res)
+                      + params.keyTrack * (pitch + tuneC - 60.0f) * (1.0f / 12.0f);
+        float fc = std::exp2 (cutLog2) * (1.0f + 0.2f * acc);
+        fc = std::clamp (fc, 20.0f, 0.45f * sampleRate);
 
         float yL = sumL, yR = sumR;
-        filter1.process (yL, yR, params.filterType, fc, res);
+        const int type1 = params.filterType;
+        stage1.process (yL, yR, dsp::filterIsNonlinear (type1), [&] (float& l, float& r) { filter1.process (l, r, type1, fc, res); });
 
         // ---- filter 2: serial (fed by filter 1) or parallel (fed by the oscillators), blended in by MIX
+        const float thruL = dryL.process (yL), thruR = dryR.process (yR);            // filter 1, in step with filter 2's output
+        const float oscL = parL.process (sumL), oscR = parR.process (sumR);          // the oscillators, in step with filter 1's output
+        float wL = params.filter2Parallel ? oscL : yL;
+        float wR = params.filter2Parallel ? oscR : yR;
+        yL = thruL; yR = thruR;
         if (mix2C > 0.001f)
         {
-            const float cut2 = cutoff2C + m.cutoffOct + envAmt2C * fe * 5.0f
+            const float cut2 = cutoff2C + m.cutoffOct + cutVar + envAmt2C * fe * 5.0f
                              + params.keyTrack * (pitch + tuneC - 60.0f) * (1.0f / 12.0f);
             const float fc2 = std::clamp (std::exp2 (cut2), 20.0f, 0.45f * sampleRate);
-            float wL = params.filter2Parallel ? sumL : yL;
-            float wR = params.filter2Parallel ? sumR : yR;
-            filter2.process (wL, wR, params.filter2Type, fc2, reso2C);
+            const int type2 = params.filter2Type;
+            stage2.process (wL, wR, dsp::filterIsNonlinear (type2), [&] (float& l, float& r) { filter2.process (l, r, type2, fc2, reso2C); });
             yL += (wL - yL) * mix2C;
             yR += (wR - yR) * mix2C;
         }
 
-        // ---- amp + distortion
-        const float a = ae * (1.0f + 0.7f * acc) * m.ampGain;
+        // ---- amp + distortion (an accent also punches the level, following the filter envelope)
+        const float a = ae * (1.0f + acc * (0.7f + 0.35f * fe)) * m.ampGain;
         yL *= a;
         yR *= a;
 
         const float dr = std::clamp (driveC + m.drive, 0.0f, 1.0f);
-        yL = distL.process (params.distType, yL, dr, mixC);
-        yR = distR.process (params.distType, yR, dr, mixC);
+        const int dist = params.distType;
+        const bool overDist = dist >= 1 && dist <= 4;                                  // not CRUSH: its aliasing is the point
+        const float dc = overDist ? 0.99975f : 0.9995f;
+        distL.setDcCoef (dc); distR.setDcCoef (dc);
+        stageDist.process (yL, yR, overDist, [&] (float& l, float& r) { l = distL.process (dist, l, dr, mixC); r = distR.process (dist, r, dr, mixC); });
 
         const float out = volC * 0.55f;
         outL = yL * out;
@@ -307,6 +381,53 @@ public:
 
 private:
     static constexpr float kFmIndex = 1.3f;   // phase-modulation depth in cycles at 100 %
+    static constexpr float kStoreLeak = 0.4f;    // seconds: how fast the accent capacitor drains
+    static constexpr float kStoreOct  = 3.5f;    // octaves of cutoff for a full capacitor at 100% accent
+    static constexpr int   kDriftBlock = 32;     // samples between steps of the drift walk
+
+    // random numbers for drift and note variation, apart from the noise oscillator's (-1..1)
+    float nextDrift()
+    {
+        drng ^= drng << 13; drng ^= drng >> 17; drng ^= drng << 5;
+        return (float) (drng & 0xffffffu) / 8388608.0f - 1.0f;
+    }
+
+    // advance the random walk by n samples (mean-reverting, time constant 1.5 s, never past +-1)
+    void walkDrift (int n)
+    {
+        const float keep = std::exp (-(float) n * invSr / 1.5f);
+        const float kick = 0.87f * std::sqrt (1.0f - keep * keep);      // uniform noise, so the spread settles around 0.5
+        for (int k = 0; k < 3; ++k)
+        {
+            drift[k] = std::clamp (drift[k] * keep + kick * nextDrift(), -1.0f, 1.0f);
+            driftRatio[(size_t) k] = analog > 0.0f ? std::exp2 (drift[k] * driftCents / 1200.0f) : 1.0f;
+        }
+    }
+
+    // apply the time this voice spent without being rendered
+    void catchUp()
+    {
+        if (idleSamples <= 0) return;
+        store *= std::exp (-(float) idleSamples * invSr / kStoreLeak);
+        if (analog > 0.0f)
+        {
+            walkDrift (idleSamples);
+            for (int k = 0; k < 3; ++k)
+                for (int j = 0; j < kMaxUnison; ++j)
+                {
+                    const double ph = (double) phase[(size_t) k][(size_t) j] + (double) lastInc[(size_t) k][(size_t) j] * (double) idleSamples;
+                    phase[(size_t) k][(size_t) j] = (float) (ph - std::floor (ph));
+                    if (phase[(size_t) k][(size_t) j] >= 1.0f) phase[(size_t) k][(size_t) j] = 0.0f;
+                }
+        }
+        idleSamples = 0;
+    }
+
+    void randomisePhases()
+    {
+        for (auto& row : phase)
+            for (int j = 0; j < kMaxUnison; ++j) row[(size_t) j] = 0.5f * (nextDrift() + 1.0f);
+    }
 
     struct Smooth
     {
@@ -355,5 +476,17 @@ private:
     SampleSource src;
     double smpPos = 0.0;
     bool smpActive = false;
-    uint32_t rng = 0x1234567u;
+    uint32_t rng = 0x1234567u, seed = 0x1234567u, drng = 1u;
+
+    dsp::OsStage stage1, stage2, stageDist;
+    dsp::OsDelay dryL, dryR, parL, parR;
+
+    float analog = 0.0f, driftCents = 0.0f;
+    float drift[3] = { 0.0f, 0.0f, 0.0f };
+    std::array<float, 3> driftRatio { 1.0f, 1.0f, 1.0f };
+    std::array<std::array<float, kMaxUnison>, 3> lastInc {};
+    int   driftCount = 0, idleSamples = 0;
+    bool  freshPhases = true;
+    float cutVar = 0.0f, cutVarTarget = 0.0f, envVar = 1.0f;
+    float store = 0.0f, chargeCoef = 0.001f, leakCoef = 0.0001f;
 };

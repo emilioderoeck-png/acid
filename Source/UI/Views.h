@@ -318,7 +318,7 @@ public:
         const bool f2on = mix > 0.02f;
 
         // ring modulator and frequency shifter have no fixed response: draw them as a flat line
-        auto resp = [] (int type, float f, float fc, float res) { const float m = dsp::filterResponse (type, f, fc, res, 48000.0f); return m < 0.0f ? 1.0f : m; };
+        auto resp = [] (int type, float f, float fc, float res) { const float m = dsp::filterResponse (type, f, fc, res, 48000.0f, ! ACID_HEARTBREAK); return m < 0.0f ? 1.0f : m; };
 
         auto curve = [&] (std::function<float (float)> mag, juce::Colour c, bool dotted, float thickness)
         {

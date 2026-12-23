@@ -30,11 +30,25 @@ inline float naiveWave (int wave, float p, float pw)
     }
 }
 
+// Band-limited step, four samples wide, minus the ideal step: a = distance from the edge in samples (0..2). A blend of the
+// integral of a cubic B-spline (kills aliasing, rounds the top) and of a cubic Lagrange interpolator (keeps the top, aliases more):
+// 3/4 B-spline, about 2 dB down at 9 kHz. The two-sample version before it let through far more aliasing.
+inline float blepTail (float a)
+{
+    if (a < 1.0f)
+        return 0.25f * (0.5f - a * (1.0f - a * (0.25f + a * (1.0f / 3.0f - a * 0.125f))))
+             + 0.75f * (0.5f - a * (2.0f / 3.0f - a * a * (1.0f / 3.0f - a * 0.125f)));
+    const float u = 2.0f - a;
+    return 0.25f * (1.0f / 3.0f - a * (6.0f - a * (5.5f - a * (2.0f - a * 0.25f))) / 6.0f) + 0.75f * u * u * u * u / 24.0f;
+}
+
+// correction for a unit upward half-step at phase 0 (add 2x this for a saw's drop, subtract it for a rise)
 inline float polyBlep (float t, float dt)
 {
-    if (t < dt)        { t /= dt;             return t + t - t * t - 1.0f; }
-    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
-    return 0.0f;
+    float y = 0.0f;
+    if (t < 2.0f * dt)        y -= 2.0f * blepTail (t / dt);
+    if (t > 1.0f - 2.0f * dt) y += 2.0f * blepTail ((1.0f - t) / dt);
+    return y;
 }
 
 // p in [0,1), dt = phase increment per sample
@@ -78,8 +92,8 @@ public:
     void gateOn (float decayOverride = -1.0f)
     {
         stage = Attack;
-        if (decayOverride > 0.0f) decayCoef = coefFor (decayOverride);
-        else                      decayCoef = coefFor (decay);
+        noteDecay = decayOverride;                                   // kept, so a later setParams() does not undo it
+        decayCoef = coefFor (noteDecay > 0.0f ? noteDecay : decay);
     }
 
     void gateOff()
@@ -124,11 +138,12 @@ private:
     void recompute()
     {
         attackInc   = 1.0f / (attack * sampleRate);
-        decayCoef   = coefFor (decay);
+        decayCoef   = coefFor (noteDecay > 0.0f ? noteDecay : decay);
         releaseCoef = coefFor (release);
     }
 
     float sampleRate = 44100.0f;
+    float noteDecay = -1.0f;
     float attack = 0.001f, decay = 0.3f, sustain = 1.0f, release = 0.02f;
     float attackInc = 0.01f, decayCoef = 0.001f, releaseCoef = 0.001f;
     float level = 0.0f;
@@ -201,7 +216,9 @@ inline float distortStatic (int type, float x, float drive)
 class Distortion
 {
 public:
-    void reset() { hold = 0.0f; counter = 0.0f; dcX = dcY = 0.0f; }
+    void reset() { hold = 0.0f; counter = 0.0f; dcX = dcY = 0.0f; lastIn = lastDry = 0.0f; }
+    void setDcCoef (float c) { dcCoef = c; }          // closer to 1 when called at twice the sample rate
+    void setSmoothClip (bool b) { smoothClip = b; }   // HARD: average the clipper between samples (the synth voice, for less aliasing)
 
     float process (int type, float x, float drive, float mix)
     {
@@ -215,13 +232,25 @@ public:
             if (counter >= rateDiv) { counter -= rateDiv; hold = distortStatic (5, x, drive); }
             y = hold;
         }
+        else if (type == 2 && smoothClip)
+        {
+            // antiderivative antialiasing: the mean of the clipper over the straight line from the last sample to this one.
+            // The dry part gets the same half-sample average, so MIX does not comb.
+            const float g = 1.0f + std::clamp (drive, 0.0f, 1.0f) * 10.0f, in = x * g;
+            const auto area = [] (float v) { return std::fabs (v) <= 1.0f ? 0.5f * v * v : std::fabs (v) - 0.5f; };
+            const float step = in - lastIn;
+            y = 0.8f * (std::fabs (step) > 1.0e-3f ? (area (in) - area (lastIn)) / step : std::clamp (0.5f * (in + lastIn), -1.0f, 1.0f));
+            x = 0.5f * (x + lastDry);
+            lastDry = in / g;
+            lastIn = in;
+        }
         else
         {
             y = distortStatic (type, x, drive);
         }
 
         // DC blocker (the asymmetric TUBE curve in particular creates an offset)
-        const float out = y - dcX + 0.9995f * dcY;
+        const float out = y - dcX + dcCoef * dcY;
         dcX = y;
         dcY = out;
 
@@ -229,7 +258,9 @@ public:
     }
 
 private:
-    float hold = 0.0f, counter = 0.0f, dcX = 0.0f, dcY = 0.0f;
+    float hold = 0.0f, counter = 0.0f, dcX = 0.0f, dcY = 0.0f, dcCoef = 0.9995f;
+    float lastIn = 0.0f, lastDry = 0.0f;
+    bool smoothClip = false;
 };
 
 inline float softClip (float y)

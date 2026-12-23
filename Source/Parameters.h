@@ -45,7 +45,12 @@ namespace Params
         for (int i = 0; i < P_COUNT; ++i)
         {
             const ParamSpec& s = kSpecs[i];
-            const juce::ParameterID pid { s.id, 1 };
+           #if ACID_HEARTBREAK
+            const int versionHint = 1;
+           #else
+            const int versionHint = i == ANALOG ? 2 : 1;       // added after release: a higher hint keeps Logic's saved automation in place
+           #endif
+            const juce::ParameterID pid { s.id, versionHint };
 
             if (s.type == PType::Choice)
             {

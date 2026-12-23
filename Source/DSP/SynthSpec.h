@@ -16,6 +16,7 @@ enum P : int
     NOISE, FM21, FM32, FM_ENV,
     UNISON, UNI_DETUNE, UNI_SPREAD,
     TUNING, GLIDE, VOLUME, PENV_AMT, PENV_TIME,
+    ANALOG,                 // drift, free-running oscillators, note-to-note variation
     // ---- filter + envelopes
     F_TYPE, CUTOFF, RESO, ENV_AMT, KEY_TRACK, ACCENT,
     F2_TYPE, F2_CUTOFF, F2_RESO, F2_ENV, F2_MIX, F2_ROUTE,     // second filter (serial or parallel)
@@ -72,10 +73,12 @@ constexpr int kMappable[] = {
     D_DRIVE, D_MIX, DLY_MIX, DLY_FB, DLY_TONE,
     FX1_MIX, FX1_P1, FX1_P2, FX1_P3, FX2_MIX, FX2_P1, FX2_P2, FX2_P3,
     FX3_MIX, FX3_P1, FX3_P2, FX3_P3, FX4_MIX, FX4_P1, FX4_P2, FX4_P3,
+    // CHARACTER (added later: saved projects store positions in this list, so new knobs go at the end)
+    ANALOG,
 };
 constexpr int kMappableCount = (int) (sizeof (kMappable) / sizeof (kMappable[0]));
 
-constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC", 22 }, { "LFO", 4 }, { "FX", 21 } };
+constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC", 22 }, { "LFO", 4 }, { "FX", 21 }, { "CHARACTER", 1 } };
 
 #define ACID_MAP_NAMES "CUTOFF|RESO|ENV AMT|ACCENT|KEYTRK|F2 CUT|F2 RESO|F2 ENV|F2 MIX|" \
     "F.ATK|F.DEC|F.SUS|F.REL|A.ATK|A.DEC|A.SUS|A.REL|" \
@@ -83,7 +86,7 @@ constexpr MapGroup kMapGroups[] = { { "FILTER", 9 }, { "ENVELOPE", 8 }, { "OSC",
     "UNI DET|UNI SPR|TUNING|GLIDE|LEVEL|P.ENV|P.TIME|" \
     "L1 RATE|L1 DEPTH|L2 RATE|L2 DEPTH|" \
     "DRIVE|DIST MIX|DLY MIX|DLY FB|DLY TONE|" \
-    "FX1 MIX|FX1 P1|FX1 P2|FX1 P3|FX2 MIX|FX2 P1|FX2 P2|FX2 P3|FX3 MIX|FX3 P1|FX3 P2|FX3 P3|FX4 MIX|FX4 P1|FX4 P2|FX4 P3"
+    "FX1 MIX|FX1 P1|FX1 P2|FX1 P3|FX2 MIX|FX2 P1|FX2 P2|FX2 P3|FX3 MIX|FX3 P1|FX3 P2|FX3 P3|FX4 MIX|FX4 P1|FX4 P2|FX4 P3|ANALOG"
 #define ACID_MX_SRC "OFF|MACRO 1|MACRO 2|MACRO 3|MACRO 4|" ACID_MAP_NAMES
 #define ACID_MX_DST "OFF|" ACID_MAP_NAMES
 
@@ -131,6 +134,7 @@ inline const ParamSpec kSpecs[P_COUNT] = {
     fl (VOLUME,   "volume",  "Level",      0.0f, 1.0f, 0.7f, 1.0f, "pct"),
     fl (PENV_AMT, "penvamt", "Pitch Env",  -24.0f, 24.0f, 0.0f, 1.0f, "st"),
     fl (PENV_TIME,"penvtime","Pitch Env Time", 0.01f, 1.0f, 0.08f, 0.4f, "time"),
+    fl (ANALOG,   "analog",  "Analog",     0.0f, 1.0f, 0.25f, 1.0f, "pct"),
     // ---- filter
     ch (F_TYPE,   "ftype",   "Filter Type", ACID_FILTER_TYPES, 0),
     fl (CUTOFF,   "cutoff",  "Cutoff",     40.0f, 12000.0f, 600.0f, 0.3f, "hz"),
