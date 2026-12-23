@@ -153,7 +153,6 @@ namespace Look
         {
         }
 
-        float tabBandWidth() const override { return 412.0f; }
 
         void layout() override
         {
