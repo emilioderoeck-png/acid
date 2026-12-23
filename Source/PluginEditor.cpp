@@ -99,6 +99,18 @@ AcidSynthAudioProcessorEditor::AcidSynthAudioProcessorEditor (AcidSynthAudioProc
         redoBtn.setTooltip ("Put it back again.");
     }
 
+#if ! ACID_HEARTBREAK
+    if (Look::kNewLook)
+    {
+        std::vector<juce::ToggleButton*> tabPointers;
+        for (auto& t : tabs) tabPointers.push_back (&t);
+        std::vector<KnobWidget*> macroPointers;
+        for (auto& m : macros) macroPointers.push_back (m.get());
+        look = std::make_unique<Look::Front> (Look::Front::Shared { *this, proc, prevBtn, nextBtn, presetBtn, randBtn, themeBtn, undoBtn, redoBtn, *randAmount, tabPointers, macroPointers });
+        addChildComponent (*look);
+    }
+#endif
+
     setResizable (false, false);
     setSize (980, 740);
     showPage (0);
@@ -120,6 +132,9 @@ AcidSynthAudioProcessorEditor::~AcidSynthAudioProcessorEditor()
 #endif
     themeOverlay.reset();
     setLookAndFeel (nullptr);
+#if ! ACID_HEARTBREAK
+    look.reset();                                   // waits for the render thread
+#endif
 }
 
 // close a menu of this window (not another instance's) before what it belongs to is hidden or covered. Our menus are
@@ -144,6 +159,7 @@ void AcidSynthAudioProcessorEditor::showPage (int index)
 #if ! ACID_HEARTBREAK
     updateCableObstacles();
     assistant.pageChanged();
+    applyLook();
 #endif
 }
 
@@ -256,8 +272,50 @@ void AcidSynthAudioProcessorEditor::updateCableObstacles()
 }
 #endif
 
+#if ! ACID_HEARTBREAK
+void AcidSynthAudioProcessorEditor::applyLook()
+{
+    if (look == nullptr) return;
+    const bool want = Look::Front::covers (TE::monster, currentPage);
+    if (want)
+    {
+        if (! look->active())
+        {
+            assistant.restoreNow();                 // the knobs it turned go back before it is put away
+            for (auto* c : std::initializer_list<juce::Component*> { &stage, &electric, &assistant, &flyer }) c->setVisible (false);
+            shaking = false;
+            decoDx = decoDy = 0;
+            for (auto& page : pages) page->setTransform ({});
+        }
+        pages[(size_t) currentPage]->setVisible (false);
+        look->arrange (TE::monster, currentPage);
+        look->setVisible (true);
+        setLookAndFeel (&look->lookAndFeel());
+        if (themeOverlay != nullptr) themeOverlay->toFront (false);
+        sendLookAndFeelChange();
+        repaint();
+    }
+    else if (look->active())
+    {
+        look->release();
+        look->setVisible (false);
+        setLookAndFeel (&laf);
+        stage.setVisible (true);
+        electric.setVisible (true);
+        assistant.setVisible (true);
+        flyer.setVisible (TE::flyer);
+        resized();
+        refreshTheme();
+        syncAssistant (true);
+    }
+}
+#endif
+
 bool AcidSynthAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 {
+#if ! ACID_HEARTBREAK
+    if (look != nullptr && k.getKeyCode() == juce::KeyPress::tabKey) look->keyboardUsed (true);
+#endif
     // Cmd-Z / Cmd-Shift-Z (the host may keep these keys for itself; the buttons always work)
     if (k.getModifiers().isCommandDown() && k.getKeyCode() == 'Z')
     {
@@ -282,6 +340,14 @@ void AcidSynthAudioProcessorEditor::timerCallback()
         if (! macros[(size_t) i]->isCaptionBeingEdited())
             macros[(size_t) i]->setCaption (proc.getMacroName (i));
 
+#if ! ACID_HEARTBREAK
+    if (look != nullptr && look->active())
+    {
+        look->tick();
+        if (themeDirty && ++themeTicks >= 3) refreshTheme();
+        return;
+    }
+#endif
     pages[(size_t) currentPage]->refresh();
 
 #if ! ACID_HEARTBREAK
@@ -328,7 +394,7 @@ void AcidSynthAudioProcessorEditor::openTheme()
     themeOverlay->onAssistant = [this] (bool) { syncAssistant (false); };
     themeOverlay->onFlyer = [this] (bool on)
     {
-        flyer.setVisible (on);
+        flyer.setVisible (on && ! (look != nullptr && look->active()));
         ThemeStore::save();
         giants.setBackground (TE::background);
         if (! TE::background) cables.clear();
@@ -410,6 +476,7 @@ void AcidSynthAudioProcessorEditor::applyMonster (int index)
     giants.update (1.0f / 15.0f, 0.0f, 0.0f, proc.getUiTriggers(), proc.getUiNote(), proc.getUiVel());
     flyer.setTheme (TE::monster);
     ThemeStore::save();
+    resized();
     refreshTheme();
 }
 #endif
@@ -542,12 +609,22 @@ void AcidSynthAudioProcessorEditor::resized()
 
     if (themeOverlay != nullptr)
         themeOverlay->setBounds (getLocalBounds());
+#if ! ACID_HEARTBREAK
+    applyLook();
+#endif
 }
 
 // ------------------------------------------------------------------ painting
 
 void AcidSynthAudioProcessorEditor::paint (juce::Graphics& g)
 {
+#if ! ACID_HEARTBREAK
+    if (look != nullptr && look->active())
+    {
+        look->paintPicture (g);
+        return;
+    }
+#endif
     g.fillAll (TE::bg);
 
 #if ! ACID_HEARTBREAK

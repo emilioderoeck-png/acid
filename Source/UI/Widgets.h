@@ -72,8 +72,19 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        caption.setBounds (r.removeFromTop (14));
+        if (! bare) caption.setBounds (r.removeFromTop (14));
         slider.setBounds (r);
+    }
+
+    // only the mouse handling, no caption and no value box: the new look draws the knob itself
+    void setBare (bool shouldBeBare)
+    {
+        if (bare == shouldBeBare) return;
+        bare = shouldBeBare;
+        caption.setVisible (! bare);
+        slider.setTextBoxStyle (bare ? juce::Slider::NoTextBox : juce::Slider::TextBoxBelow, false, 64, 16);
+        slider.setWantsKeyboardFocus (bare);
+        resized();
     }
 
     void setCaption (const juce::String& t)
@@ -98,6 +109,7 @@ private:
     ElectricSlider slider;
     juce::Label caption;
     int param = -1;
+    bool bare = false;
     std::function<void (const juce::String&)> renameCallback;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };

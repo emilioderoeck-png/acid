@@ -13,6 +13,7 @@
  #include "UI/Giants.h"
  #include "UI/Cables.h"
  #include "UI/Assistant.h"
+ #include "UI/Look/Front.h"
 #endif
 
 class AcidSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -37,6 +38,7 @@ private:
 #if ! ACID_HEARTBREAK
     void applyMonster (int index);
     void applyShake();              // the sound rattles the panels (whole pixels only, so text stays sharp)
+    void applyLook();               // the new look takes over the pages it covers, the previous one keeps the rest
 #endif
     void refreshTheme();
 
@@ -93,6 +95,7 @@ private:
     juce::Random shakeRnd { 99 };
     bool shaking = false;
     int decoDx = 0, decoDy = 0;                                 // how far the logo and the halftone corner are knocked about
+    std::unique_ptr<Look::Front> look;                          // the new look (its renderer draws on a thread of its own)
 #endif
     bool themeDirty = false;
     int themeTicks = 0;

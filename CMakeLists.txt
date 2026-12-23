@@ -39,6 +39,20 @@ set(ACID_SOURCES
     Source/UI/Electric.h
     Source/UI/Giants.h
     Source/UI/Cables.h
+    Source/UI/Look/Raster.h
+    Source/UI/Look/GlyphData.h
+    Source/UI/Look/Letters.h
+    Source/UI/Look/Objects.h
+    Source/UI/Look/Character.h
+    Source/UI/Look/Floor.h
+    Source/UI/Look/Display.h
+    Source/UI/Look/Scene.h
+    Source/UI/Look/Renderer.h
+    Source/UI/Look/Skin.h
+    Source/UI/Look/Parts.h
+    Source/UI/Look/PageFilter.h
+    Source/UI/Look/Pages.h
+    Source/UI/Look/Front.h
     Source/DSP/ChangeGate.h
     Source/DSP/ParamSpec.h
     Source/DSP/SpecCommon.h
@@ -65,6 +79,13 @@ set(ACID_SOURCES
     Source/DSP/Fx.h
     Source/DSP/Drums.h
     Source/DSP/DrumLibrary.h)
+
+# the characters of the new look (tone maps; see tools/pack_character.py)
+juce_add_binary_data(ACIDsquaredArt SOURCES
+    Source/UI/Look/art/kraken.chr
+    Source/UI/Look/art/skrim.chr
+    Source/UI/Look/art/luna.chr)
+set_target_properties(ACIDsquaredArt PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 function(add_acid_plugin target productName bundleId pluginCode heartbreak)
     juce_add_plugin(${target}
@@ -103,3 +124,4 @@ endfunction()
 
 add_acid_plugin(ACIDsquared "ACIDsquared" com.acidlab.acidsquared Acs2 0)
 add_acid_plugin(HEARTBREAK  "HEARTBREAK"  com.acidlab.heartbreak   Hbk1 1)
+target_link_libraries(ACIDsquared PRIVATE ACIDsquaredArt)
