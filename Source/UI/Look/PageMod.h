@@ -166,13 +166,18 @@ namespace Look
             }
 
             // ---- the matrix
-            std::array<float, kNumMatrixSlots> amount;
-            for (int m = 0; m < kNumMatrixSlots; ++m) amount[(size_t) m] = proc.getParam (MX1_SRC + m * 3 + 2);
-            d.panel (452.0f, 980.0f, 330.0f, pal.c, 1.0f, [amount] (float q)
+            std::array<float, kNumMatrixSlots> amount, tower;                  // a cable pulls only with both ends plugged in
+            for (int m = 0; m < kNumMatrixSlots; ++m)
+            {
+                amount[(size_t) m] = proc.getParam (MX1_SRC + m * 3 + 2);
+                const bool live = juce::roundToInt (proc.getParam (MX1_SRC + m * 3)) > 0 && juce::roundToInt (proc.getParam (MX1_SRC + m * 3 + 1)) > 0;
+                tower[(size_t) m] = live ? amount[(size_t) m] : 0.0f;
+            }
+            d.panel (452.0f, 980.0f, 330.0f, pal.c, 1.0f, [tower] (float q)
             {
                 const float u = q * 16.0f;
                 const int i = juce::jmin (15, (int) u);
-                return u - (float) i < 0.86f ? juce::jmin (1.0f, std::abs (amount[(size_t) i])) * 46.0f : 0.0f;
+                return u - (float) i < 0.86f ? juce::jmin (1.0f, std::abs (tower[(size_t) i])) * 46.0f : 0.0f;
             }, 640);
             d.title (468, 336, "MATRIX", K);
             L.cut (648, 346, "Target", 7, K, -1, 0.7f);
@@ -184,7 +189,7 @@ namespace Look
                 const int b = MX1_SRC + m * 3;
                 const int from = juce::roundToInt (proc.getParam (b)), to = juce::roundToInt (proc.getParam (b + 1));
                 const float v = amount[(size_t) m];
-                const bool used = from > 0 || to > 0;
+                const bool used = from > 0 && to > 0;
                 if (m % 2 == 0) L.rect (452, y - 3, 528, 23.6f, K, 0.11f);
                 auto name = [&] (const juce::String& text, float x, float wide, bool on, MenuParamButton& button)
                 {
@@ -196,16 +201,16 @@ namespace Look
                 name (matrixText (from, true).toUpperCase(), 486, 150, from > 0, *r.src);
                 name (matrixText (to, false).toUpperCase(), 648, 132, to > 0, *r.dst);
                 L.cut (468, y + 13, juce::String (m + 1), 7, K, -1, 0.55f);
-                if (used || std::abs (v) > 0.001f) L.cut (966, y + 13, juce::String (juce::roundToInt (v * 100.0f)), 8.8f, K, 1);
+                if (used || std::abs (v) > 0.001f) L.cut (966, y + 13, juce::String (juce::roundToInt (v * 100.0f)), 8.8f, K, 1, used ? 1.0f : 0.4f);
                 if (ctx.host.stateOf (*r.value) > 0 || ctx.host.focusShown (*r.value)) L.rect (946, y + 16, 20, 1.5f, K);
                 L.rect (792, y + 7, 150, 3, K, 0.2f);
-                if (used || std::abs (v) > 0.001f)
+                if (used)
                 {
                     const float w = juce::jlimit (-1.0f, 1.0f, v) * 75.0f;
                     L.rect (867 + juce::jmin (0.0f, w), y + 3.5f, std::abs (w), 10, K);
                     L.rect (867 + w - 2, y, 5, 17, pal.s);
                 }
-                else L.rect (865, y + 4, 4, 9, K, 0.33f);
+                else L.rect (865 + juce::jlimit (-1.0f, 1.0f, v) * 75.0f, y + 4, 4, 9, K, 0.33f);     // where it would start from
                 if (ctx.host.stateOf (*r.amt) == 2 || ctx.host.focusShown (*r.amt)) L.frame (790, y - 2, 154, 21, 1.2f, K);
             }
         }
