@@ -334,21 +334,28 @@ namespace Look
                 float w = gated ? (s.accent[(size_t) q] ? 0.25f : 0.17f) : 0.018f;
                 const bool on = s.step >= 0 && q == s.step % 16 && gated;
                 if (on) w += 0.05f * hh;
-                const uint32_t c = opaque (on ? pal.s : mix (pal.d, pal.c, 0.12f * ac));
+                const uint32_t quiet = opaque (mix (pal.d, pal.c, 0.12f * ac)), c = on ? opaque (pal.s) : quiet;
                 const float m = ((float) q + 0.5f) * juce::MathConstants<float>::pi / 8.0f;
                 // (never more than 60% of its sixteenth of the circle, or neighbouring rays close up and the sky loses its black)
                 const float half = juce::jmin (w / (gated && ! s.accent[(size_t) q] ? 1.7f : 1.45f), 0.3f * juce::MathConstants<float>::pi / 8.0f);
-                juce::Path p;
-                p.startNewSubPath (ex, ey);
-                p.lineTo (List::polar (ex, ey, 1200.0f, m - half));
-                p.lineTo (List::polar (ex, ey, 1200.0f, m + half));
-                p.closeSubPath();
-                scanPath (p, x2(), { 0, 0, kW, 660 }, [&] (int y, int x, int n, int a)
+                auto ray = [&] (float reach, uint32_t colour)
                 {
-                    uint32_t* d = skyArt.row (y) + x;
-                    if (a >= 255) std::fill_n (d, n, c);
-                    else for (int i = 0; i < n; ++i) d[i] = over (d[i], scale (c, (uint32_t) a));
-                });
+                    juce::Path p;
+                    p.startNewSubPath (ex, ey);
+                    p.lineTo (List::polar (ex, ey, reach, m - half));
+                    p.lineTo (List::polar (ex, ey, reach, m + half));
+                    p.closeSubPath();
+                    scanPath (p, x2(), { 0, 0, kW, 660 }, [&] (int y, int x, int n, int a)
+                    {
+                        uint32_t* d = skyArt.row (y) + x;
+                        if (a >= 255) std::fill_n (d, n, colour);
+                        else for (int i = 0; i < n; ++i) d[i] = over (d[i], scale (colour, (uint32_t) a));
+                    });
+                };
+                // (a lit ray to the left stops before the macros: pale labels on the signal colour cannot be read)
+                const bool shortened = on && std::sin (m) < -0.05f;
+                if (shortened) ray (1200.0f, quiet);
+                ray (shortened ? 238.0f : 1200.0f, c);
             }
         }
 
