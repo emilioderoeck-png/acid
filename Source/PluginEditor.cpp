@@ -256,7 +256,8 @@ void AcidSynthAudioProcessorEditor::timerCallback()
     pages[(size_t) currentPage]->refresh();
 
 #if ! ACID_HEARTBREAK
-    stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm());
+    groove.update (proc, 1.0f / 30.0f);
+    stage.update (proc.takeUiPeak(), proc.getUiTriggers(), proc.getUiBpm(), groove);
     assistant.update (stage.getLevel(), stage.getHit());
     applyShake();
     if (giants.active())
@@ -470,8 +471,14 @@ void AcidSynthAudioProcessorEditor::resized()
     tabArea = area.removeFromTop (30);
     {
         auto t = tabArea;
+#if ACID_HEARTBREAK
         for (auto& tab : tabs)
             tab.setBounds (t.removeFromLeft (&tab == &tabs[0] ? 132 : 92));
+#else
+        static const int widths[kNumPages] { 126, 76, 64, 58, 64 };            // they fit under the macros, so the stage can have the height beside them
+        for (int i = 0; i < kNumPages; ++i) tabs[(size_t) i].setBounds (t.removeFromLeft (widths[i]));
+        lines.back().setWidth (tabs[kNumPages - 1].getRight() - lines.back().getX());
+#endif
     }
     area.removeFromTop (6);
 
@@ -483,7 +490,7 @@ void AcidSynthAudioProcessorEditor::resized()
     electric.setBounds (getLocalBounds());
 
 #if ! ACID_HEARTBREAK
-    stage.setBounds (macroHint.reduced (0, 2));
+    stage.setBounds (macroHint.withTrimmedTop (2).withBottom (tabArea.getBottom() - 2));
     flyer.setBounds (getLocalBounds());
     updateCableObstacles();
     assistant.setBounds (getLocalBounds());

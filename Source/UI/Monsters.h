@@ -7,6 +7,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "MonsterThemes.h"
 #include "TELookAndFeel.h"
+#include "PixelFont.h"
 
 // ACIDsquared's monsters: six little pixel creatures on a 28 x 28 grid, a small pixel font for the logo and the
 // names, the stage that shows the chosen monster dancing to the sound, and the picker that opens from THEME.
@@ -445,138 +446,60 @@ namespace Monsters
         }
     }
 
-    // a sprite as an image, with the neon pixels glowing (the glow is blocky on purpose)
+    // A sprite as an image, with its neon glowing. The light sits BEHIND the creature: a blocky halo in rings round the
+    // silhouette that grows with the sound. On the face itself only the eyes burn and the cells beside them take a tint;
+    // outlines, teeth and pupils are never painted over, so the face stays the face at full level.
     constexpr int kPad = 12;
     inline juce::Image render (int which, bool open, unsigned seed, int scale, bool pose = false, bool ride = false, float glow = 0.0f)
     {
         const auto sprite = build (which, open, seed, pose, ride);
-        const juce::Colour neon (kThemes[(size_t) juce::jlimit (0, kCount - 1, which)].neon);
-        const int size = N * scale + 2 * kPad;
+        const juce::uint32 nn = kThemes[(size_t) juce::jlimit (0, kCount - 1, which)].neon;
+        const juce::Colour neon (nn);
+        const int size = N * scale + 2 * kPad, m = kPad / scale;                       // m: cells of margin round the grid
         juce::Image img (juce::Image::ARGB, size, size, true);
         juce::Graphics g (img);
 
+        std::vector<juce::Point<int>> eyes, lamps;
         for (int y = 0; y < N; ++y)
             for (int x = 0; x < N; ++x)
-            {
-                const auto col = juce::Colour (sprite.c[y][x]);
-                if (sprite.c[y][x] != 0 && col != neon)
-                {
-                    g.setColour (col);
-                    g.fillRect (kPad + x * scale, kPad + y * scale, scale, scale);
-                }
-            }
-        for (int pass = 0; pass < 3; ++pass)
-            for (int y = 0; y < N; ++y)
-                for (int x = 0; x < N; ++x)
-                    if (sprite.c[y][x] != 0 && juce::Colour (sprite.c[y][x]) == neon)
-                    {
-                        const int grow = pass == 0 ? 6 : (pass == 1 ? 3 : 0);
-                        g.setColour (pass == 0 ? neon.withAlpha (0.10f) : (pass == 1 ? neon.withAlpha (0.22f) : neon));
-                        g.fillRect (kPad + x * scale - grow, kPad + y * scale - grow, scale + 2 * grow, scale + 2 * grow);
-                    }
-
-        if (glow > 0.0f)                                                  // the eyes light up with the sound: a wider halo, a hotter core
+                if (sprite.eye[y][x]) eyes.push_back ({ x, y });
+                else if (sprite.c[y][x] == nn) lamps.push_back ({ x, y });
+        auto nearest = [] (const std::vector<juce::Point<int>>& v, int x, int y)
         {
-            for (int pass = 0; pass < 3; ++pass)
-                for (int y = 0; y < N; ++y)
-                    for (int x = 0; x < N; ++x)
-                        if (sprite.eye[y][x])
-                        {
-                            const juce::Colour base (sprite.c[y][x]);
-                            if (pass == 0)      { g.setColour (neon.withAlpha (0.10f + 0.12f * glow)); g.fillRect (kPad + x * scale - 9 - (int) (5.0f * glow), kPad + y * scale - 9 - (int) (5.0f * glow), scale + 18 + (int) (10.0f * glow), scale + 18 + (int) (10.0f * glow)); }
-                            else if (pass == 1) { g.setColour (neon.withAlpha (0.20f + 0.30f * glow)); g.fillRect (kPad + x * scale - 4, kPad + y * scale - 4, scale + 8, scale + 8); }
-                            else
-                            {
-                                g.setColour (base == neon ? neon.interpolatedWith (juce::Colours::white, 0.65f * glow)
-                                                          : base.interpolatedWith (neon.brighter (0.2f), 0.85f * glow));
-                                g.fillRect (kPad + x * scale, kPad + y * scale, scale, scale);
-                            }
-                        }
-        }
-        return img;
-    }
-
-    // ------------------------------------------------------------------------------------------ a pixel font (5 x 7)
-    namespace Font
-    {
-        struct Glyph { char ch; juce::uint8 rows[7]; };
-
-        inline const Glyph* find (char ch)
-        {
-            static const Glyph table[] = {
-                { 'A', { 14, 17, 17, 31, 17, 17, 17 } }, { 'B', { 30, 17, 17, 30, 17, 17, 30 } }, { 'C', { 14, 17, 16, 16, 16, 17, 14 } },
-                { 'D', { 30, 17, 17, 17, 17, 17, 30 } }, { 'E', { 31, 16, 16, 30, 16, 16, 31 } }, { 'F', { 31, 16, 16, 30, 16, 16, 16 } },
-                { 'G', { 14, 17, 16, 23, 17, 17, 15 } }, { 'H', { 17, 17, 17, 31, 17, 17, 17 } }, { 'I', { 14, 4, 4, 4, 4, 4, 14 } },
-                { 'J', { 7, 2, 2, 2, 2, 18, 12 } },      { 'K', { 17, 18, 20, 24, 20, 18, 17 } }, { 'L', { 16, 16, 16, 16, 16, 16, 31 } },
-                { 'M', { 17, 27, 21, 21, 17, 17, 17 } }, { 'N', { 17, 25, 21, 19, 17, 17, 17 } }, { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
-                { 'P', { 30, 17, 17, 30, 16, 16, 16 } }, { 'Q', { 14, 17, 17, 17, 21, 18, 13 } }, { 'R', { 30, 17, 17, 30, 20, 18, 17 } },
-                { 'S', { 15, 16, 16, 14, 1, 1, 30 } },   { 'T', { 31, 4, 4, 4, 4, 4, 4 } },       { 'U', { 17, 17, 17, 17, 17, 17, 14 } },
-                { 'V', { 17, 17, 17, 17, 17, 10, 4 } },  { 'W', { 17, 17, 17, 21, 21, 27, 17 } }, { 'X', { 17, 17, 10, 4, 10, 17, 17 } },
-                { 'Y', { 17, 17, 10, 4, 4, 4, 4 } },     { 'Z', { 31, 1, 2, 4, 8, 16, 31 } },
-                { '0', { 14, 17, 19, 21, 25, 17, 14 } }, { '1', { 4, 12, 4, 4, 4, 4, 14 } },      { '2', { 14, 17, 1, 2, 4, 8, 31 } },
-                { '3', { 30, 1, 1, 14, 1, 1, 30 } },     { '4', { 2, 6, 10, 18, 31, 2, 2 } },     { '5', { 31, 16, 30, 1, 1, 17, 14 } },
-                { '6', { 6, 8, 16, 30, 17, 17, 14 } },   { '7', { 31, 1, 2, 4, 8, 8, 8 } },       { '8', { 14, 17, 17, 14, 17, 17, 14 } },
-                { '9', { 14, 17, 17, 15, 1, 2, 12 } },
-                { '-', { 0, 0, 0, 31, 0, 0, 0 } },       { '*', { 0, 21, 14, 31, 14, 21, 0 } },   { '/', { 1, 2, 2, 4, 8, 8, 16 } },
-                { '<', { 2, 4, 8, 16, 8, 4, 2 } },       { '>', { 8, 4, 2, 1, 2, 4, 8 } },        { '.', { 0, 0, 0, 0, 0, 12, 12 } },
-                { '!', { 4, 4, 4, 4, 4, 0, 4 } },        { '\'', { 4, 4, 8, 0, 0, 0, 0 } },        { '?', { 14, 17, 1, 2, 4, 0, 4 } },      { ':', { 0, 12, 12, 0, 12, 12, 0 } } };
-            for (const auto& g : table)
-                if (g.ch == ch) return &g;
-            return nullptr;
-        }
-
-        struct Bitmap
-        {
-            int w = 0, h = 7;
-            std::vector<juce::uint8> bits;
-            bool at (int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h && bits[(size_t) (y * w + x)] != 0; }
+            int best = 9999;
+            for (const auto& p : v) best = juce::jmin (best, (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y));
+            return std::sqrt ((float) best);
         };
+        auto dark = [] (juce::uint32 c) { return ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 150; };
 
-        inline Bitmap bitmap (const juce::String& text)
-        {
-            Bitmap b;
-            b.w = text.isEmpty() ? 0 : text.length() * 6 - 1;
-            b.bits.assign ((size_t) (b.w * b.h), 0);
-            for (int i = 0; i < text.length(); ++i)
-                if (const auto* gl = find ((char) juce::CharacterFunctions::toUpperCase (text[i])))
-                    for (int r = 0; r < 7; ++r)
-                        for (int cx = 0; cx < 5; ++cx)
-                            if ((gl->rows[r] >> (4 - cx)) & 1)
-                                b.bits[(size_t) (r * b.w + i * 6 + cx)] = 1;
-            return b;
-        }
-
-        inline int width (const juce::String& text, int scale) { return juce::jmax (0, text.length() * 6 - 1) * scale; }
-
-        inline void fill (juce::Graphics& g, const Bitmap& b, int x, int y, int scale)
-        {
-            for (int py = 0; py < b.h; ++py)
-                for (int px = 0; px < b.w; ++px)
-                    if (b.at (px, py))
-                        g.fillRect (x + px * scale, y + py * scale, scale, scale);
-        }
-
-        // only the outline of the letters: a line on every edge that borders an empty cell
-        inline void outline (juce::Graphics& g, const Bitmap& b, int x, int y, int scale, float thickness)
-        {
-            const float s = (float) scale, t = thickness;
-            for (int py = 0; py < b.h; ++py)
-                for (int px = 0; px < b.w; ++px)
+        const float reach = 3.0f + 5.0f * glow;                                         // how far the halo gets, in cells
+        for (int y = -m; y < N + m; ++y)
+            for (int x = -m; x < N + m; ++x)
+            {
+                const bool in = x >= 0 && y >= 0 && x < N && y < N;
+                const juce::uint32 c = in ? sprite.c[y][x] : 0;
+                const auto cell = juce::Rectangle<int> (kPad + x * scale, kPad + y * scale, scale, scale);
+                const float de = nearest (eyes, x, y);
+                if (c == 0)                                                             // the air: the halo, in three hard rings
                 {
-                    if (! b.at (px, py)) continue;
-                    const float fx = (float) (x + px * scale), fy = (float) (y + py * scale);
-                    if (! b.at (px, py - 1)) g.fillRect (fx - t * 0.5f, fy - t * 0.5f, s + t, t);
-                    if (! b.at (px, py + 1)) g.fillRect (fx - t * 0.5f, fy + s - t * 0.5f, s + t, t);
-                    if (! b.at (px - 1, py)) g.fillRect (fx - t * 0.5f, fy - t * 0.5f, t, s + t);
-                    if (! b.at (px + 1, py)) g.fillRect (fx + s - t * 0.5f, fy - t * 0.5f, t, s + t);
+                    float a = nearest (lamps, x, y) < 1.6f ? 0.20f : 0.0f;
+                    if (de < 1.6f) a = juce::jmax (a, 0.22f);
+                    if (glow > 0.0f && de < reach) a = juce::jmax (a, glow * (de < reach * 0.55f ? 0.50f : (de < reach * 0.8f ? 0.30f : 0.15f)));
+                    if (a <= 0.0f) continue;
+                    g.setColour (neon.withAlpha (a));
+                    g.fillRect (cell);
+                    continue;
                 }
-        }
-
-        inline void draw (juce::Graphics& g, const juce::String& text, int x, int y, int scale, juce::Colour col)
-        {
-            g.setColour (col);
-            fill (g, bitmap (text), x, y, scale);
-        }
+                juce::Colour col (c);
+                if (in && sprite.eye[y][x] && glow > 0.0f)
+                    col = c == nn ? neon.interpolatedWith (juce::Colours::white, 0.75f * glow)                    // what was neon goes white-hot
+                        : dark (c) ? col : col.interpolatedWith (neon.withMultipliedBrightness (0.85f), 0.80f * glow);   // the white of the eye fills with colour
+                else if (glow > 0.0f && ! dark (c) && de < 2.3f)
+                    col = col.interpolatedWith (neon, glow * (de < 1.5f ? 0.34f : 0.16f));                        // light on the skin right beside it
+                g.setColour (col);
+                g.fillRect (cell);
+            }
+        return img;
     }
 
     // ------------------------------------------------------------------------------------------ the logo: a neon sign
@@ -641,529 +564,6 @@ namespace Monsters
         tube (Font::bitmap ("2"), box.getX() + padX + textW + 5, box.getY() + padY - 4, 2, accent, ph2 < 0.25f ? 0.35f : 1.0f);
         g.restoreState();
     }
-
-    // ------------------------------------------------------------------------------------------ the stage
-    // Shows the chosen monster. It wanders along the stage with its own way of walking, plays its own idle gag when it
-    // stands still, and dances to the real sound: the plugin reports its output peak and every note played from the
-    // keyboard, and the stage turns a jump in the peak (a note, a sequencer step) into a hit.
-    class MonsterStage : public juce::Component
-    {
-    public:
-        std::function<void()> onClick;
-
-        MonsterStage() { setTheme (0); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
-
-        void setTheme (int i)
-        {
-            theme = juce::jlimit (0, kCount - 1, i);
-            open = false; pose = false;
-            rot = 0.0f; walkRot = 0.0f;
-            hitCount = 0;
-            hitAge = 9.0f;
-            walking = false; riding = false; drawnRiding = false; idleTimer = 1.0f; gagT = -1.0f; nextGag = 1.5f;
-            particles.clear(); puffs.clear();
-            rebuild();
-            repaint();
-        }
-
-        // called about 30 times a second from the editor
-        void update (float peak, unsigned notes, float hostBpm)
-        {
-            constexpr float dt = 1.0f / 30.0f;
-            time += dt;
-            hitAge += dt;
-            ++frame;
-            bpm = hostBpm;
-            const float w = (float) getWidth();
-            if (x <= 0.0f) x = w * 0.5f;
-
-            // ---- the sound
-            bool hit = false;
-            float strength = 0.75f;
-            if (! started) { lastNotes = notes; started = true; }
-            if (notes != lastNotes) { lastNotes = notes; hit = true; }
-            if (peak > 0.03f && peak > prevPeak * 1.45f + 0.015f && hitAge > 0.09f)
-            {
-                hit = true;
-                strength = juce::jlimit (0.45f, 1.0f, peak * 4.0f);
-            }
-            prevPeak = peak;
-            lvl = juce::jmax (juce::jlimit (0.0f, 1.0f, peak * 3.5f), lvl * 0.82f);
-            shakeE = juce::jmax (std::exp (-hitAge * 14.0f) * hitStr, lvl * 0.35f);
-
-            bool redraw = false;
-            if (hit)
-            {
-                hitAge = 0.0f;
-                hitStr = strength;
-                ++hitCount;
-                spawnParticle();
-                if (theme == 1) { seed = (unsigned) hitCount * 977u + 3u; redraw = true; }
-            }
-
-            // ---- walking about, and standing still
-            const float minX = 64.0f, maxX = juce::jmax (minX + 1.0f, w - 64.0f);
-            if (walking)
-            {
-                static const float speeds[kCount] { 40.0f, 36.0f, 22.0f, 34.0f, 30.0f, 26.0f, 24.0f, 20.0f, 30.0f };   // pixels per second
-                float step = speeds[theme] * dt;
-                if (riding) step = 95.0f * dt;                                                   // LUNA on her bike
-                if (theme == 1) step = (frame % 3 == 0) ? step * 3.0f : 0.0f;                     // STATIC moves in glitchy bursts
-                const float d = targetX - x;
-                if (std::abs (d) <= step)
-                {
-                    x = targetX;
-                    walking = false;
-                    riding = false;
-                    idleTimer = 1.5f + rnd.nextFloat() * 3.0f;
-                }
-                else
-                {
-                    const float mv = d > 0.0f ? step : -step;
-                    x += mv;
-                    walkDist += std::abs (mv);
-                    facing = d > 0.0f ? 1 : -1;
-                }
-                walkPhase += dt * (theme == 0 ? 18.0f : 11.0f);
-                gagT = -1.0f;
-            }
-            else
-            {
-                idleTimer -= dt;
-                if (idleTimer <= 0.0f)
-                {
-                    targetX = minX + rnd.nextFloat() * (maxX - minX);
-                    if (std::abs (targetX - x) < 50.0f)
-                        targetX = juce::jlimit (minX, maxX, x + (rnd.nextBool() ? -90.0f : 90.0f));
-                    walking = true;
-                    riding = theme == 5 && rnd.nextFloat() < 0.45f;                           // sometimes she rides instead of walking
-                }
-                nextGag -= dt;
-                if (gagT < 0.0f && nextGag <= 0.0f) { gagT = 0.0f; nextGag = 2.0f + rnd.nextFloat() * 3.0f; }
-            }
-
-            // ---- the idle gag, and the sprite's second picture for it
-            bool wantPose = false, wantOpen = hitAge < 0.14f && theme == 2;
-            if (gagT >= 0.0f)
-            {
-                gagT += dt;
-                if (gagT > gagLen (theme)) gagT = -1.0f;
-                else
-                {
-                    const bool flicker = theme == 0 || theme == 3 || theme == 5 || theme >= kFirstGiant;
-                    if (flicker) wantPose = ((int) (gagT * 8.0f) % 2) == 0;                                   // blink, blink (or flap, wiggle, sweep)
-                    else wantPose = true;                                                                       // glance, channel flip
-                    if (theme == 2) wantOpen = true;                                                            // yawn
-                }
-            }
-            if (theme == 3 && hitAge < 0.15f) wantPose = true;                                                // the visor flips on a hit
-            if (riding) wantPose = ((int) (walkDist * 0.2f)) % 2 == 0;                                       // the wheels turn over
-            if (wantPose != pose) { pose = wantPose; redraw = true; }
-            if (wantOpen != open) { open = wantOpen; redraw = true; }
-            if (theme == 1 && lvl > 0.06f && (frame % 2) == 0 && ! pose)      // the screen keeps crackling while it plays
-            {
-                seed = seed * 1664525u + 1013904223u;
-                redraw = true;
-            }
-            if (riding != drawnRiding) { drawnRiding = riding; redraw = true; }
-            {                                                                   // the eyes glow with the level and flare on a hit
-                const int gs = (int) std::lround (juce::jlimit (0.0f, 1.0f, juce::jmax (lvl, std::exp (-hitAge * 9.0f) * hitStr)) * 4.0f);
-                if (gs != glowStep) { glowStep = gs; redraw = true; }
-            }
-            if (riding && frame % 4 == 0)                                         // exhaust puffs
-                puffs.push_back ({ x - (float) facing * 40.0f, (float) getHeight() - 22.0f, 1.0f });
-            for (auto& pf : puffs) { pf.x -= (float) facing * 1.0f; pf.y -= 1.0f; pf.life -= 0.06f; }
-            puffs.erase (std::remove_if (puffs.begin(), puffs.end(), [] (const Particle& pf) { return pf.life <= 0.0f; }), puffs.end());
-            if (redraw) rebuild();
-
-            // the level meter: bars quantised in steps, each with its own random height
-            for (size_t i = 0; i < bars.size(); ++i)
-            {
-                const float target = lvl * (0.35f + 0.65f * std::abs (std::sin ((float) i * 0.45f))) * rnd.nextFloat();
-                bars[i] = std::round (target * 100.0f / 6.0f) * 6.0f / 100.0f;
-            }
-
-            for (auto& p : particles) { p.y -= 2.0f; p.life -= 0.05f; }
-            particles.erase (std::remove_if (particles.begin(), particles.end(), [] (const Particle& p) { return p.life <= 0.0f; }), particles.end());
-
-            repaint();
-        }
-
-        // 0..1: how hard the sound is hitting right now (the editor shakes its panels with it)
-        float getShake() const { return shakeE; }
-
-        // ASSISTANT: the character has left the stage (the room stays), and it comes back to where it climbed in
-        void setAway (bool a) { away = a; repaint(); }
-        void placeMonster (float atX, int face) { x = atX; targetX = atX; facing = face >= 0 ? 1 : -1; walking = false; riding = false; idleTimer = 2.0f; }
-        float getMonsterX() const { return x; }
-        int getMonsterFacing() const { return facing; }
-
-        // for the giants swimming behind the window: the output level (0..1) and how hard the latest hit was (0..1, dying away)
-        float getLevel() const { return lvl; }
-        float getHit() const { return std::exp (-hitAge * 6.0f) * hitStr; }
-
-        void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
-
-        void paint (juce::Graphics& g) override
-        {
-            const auto b = getLocalBounds();
-            const int w = b.getWidth(), h = b.getHeight();
-            const int floorH = 10;
-            const auto& th = kThemes[(size_t) theme];
-            const juce::Colour paper (th.ink), accent (th.accent), neon (th.neon);                    // `paper` is the theme's ink
-            const juce::Colour stageBg = th.light ? juce::Colour (th.bg).interpolatedWith (juce::Colours::white, 0.5f) : juce::Colour (0xff050506);
-
-            g.fillAll (stageBg);
-
-            // the name, huge and outlined, behind everything
-            {
-                const auto bm = Font::bitmap (th.name);
-                const int sc = 4;
-                g.setColour (paper.withAlpha (0.20f));
-                Font::outline (g, bm, (w - bm.w * sc) / 2, 14, sc, 1.5f);
-            }
-
-            drawRoom (g, w, h, floorH, paper, accent, neon);
-
-            // level meter
-            {
-                const float x0 = 14.0f, x1 = (float) w - 14.0f, base = (float) (h - floorH - 2), maxH = 58.0f;
-                const float bw = (x1 - x0) / (float) bars.size();
-                g.setColour (accent.withAlpha (0.55f));
-                for (size_t i = 0; i < bars.size(); ++i)
-                {
-                    const float bh = juce::jmax (2.0f, bars[i] * maxH);
-                    g.fillRect (x0 + (float) i * bw, base - bh, juce::jmax (1.0f, bw - 2.0f), bh);
-                }
-            }
-
-            // hazard floor
-            {
-                g.setColour (paper.withAlpha (0.9f));
-                for (int fx = -h; fx < w; fx += 16)
-                {
-                    juce::Path p;
-                    p.addQuadrilateral ((float) fx, (float) h, (float) fx + 8.0f, (float) h, (float) fx + 8.0f + (float) floorH, (float) (h - floorH), (float) fx + (float) floorH, (float) (h - floorH));
-                    g.fillPath (p);
-                }
-                g.setColour (paper);
-                g.fillRect (0, h - floorH - 2, w, 2);
-            }
-
-            // exhaust puffs
-            for (const auto& pf : puffs)
-            {
-                g.setColour (paper.withAlpha (0.5f * pf.life));
-                const int sz = 2 + (int) ((1.0f - pf.life) * 5.0f);
-                g.fillRect ((int) pf.x, (int) pf.y, sz, sz);
-            }
-
-            // the monster
-            if (img.isValid() && ! away)
-            {
-                const float s = hitStr;
-                float p = std::exp (-hitAge * 9.0f);
-                p = std::floor (p * 4.0f) / 4.0f;                                      // stepped, like a sprite animation
-                const float sway = std::floor (juce::jmin (2.0f, lvl * 3.0f) * std::sin (time * 9.0f) + 0.5f);
-                const float lift = 5.0f + 7.0f * s;
-                const float hop = std::floor (std::abs (std::sin (walkPhase)) * 3.0f + 0.5f) / 3.0f;     // 0..1 in three steps
-                const float tilt = std::sin (walkPhase);
-                const bool gag = gagT >= 0.0f;
-
-                float dx = 0, dy = sway, rotation = 0, sx = 1, sy = 1, shear = 0;
-
-                // dancing: what each one does when it is hit
-                switch (theme)
-                {
-                    case 0:  dy -= lift * p; rotation = (hitCount % 2 ? 0.19f : -0.19f) * p; sx = 1.0f + 0.05f * s * p; sy = 1.0f - 0.04f * s * p; break;
-                    case 1:  dx = std::floor ((rnd.nextFloat() * 2.0f - 1.0f) * 7.0f * p); dy -= 3.0f * p + 3.0f * s * p; shear = (rnd.nextFloat() * 2.0f - 1.0f) * 0.15f * p; break;
-                    case 2:  dy -= 2.0f * p; sx = 1.0f - 0.08f * p; sy = 1.0f + 0.14f * p; break;
-                    case 3:  dy -= (3.0f + 5.0f * s) * p; break;                                                          // the tiger hops, the lights flip
-                    case 4:  rotation = (hitCount % 2 ? 0.08f : -0.08f) * p; dy -= 3.0f * s * p; break;                   // the agent nods along, cool
-                    case 5:  if (riding) { dy -= 1.0f * p; sx = 1.0f - 0.04f * p; }                                       // revs the engine
-                             else { dy -= (3.0f + 4.0f * s) * p; rotation = (hitCount % 2 ? 0.07f : -0.07f) * p; }       // headbangs
-                             break;
-                    default: dy -= (4.0f + 5.0f * s) * p; sy = 1.0f - 0.10f * p; sx = 1.0f + 0.06f * p; break;            // the giants squash and bounce
-                }
-
-                // walking: a gait of its own
-                if (walking)
-                    switch (theme)
-                    {
-                        case 0:  dy -= 4.0f * hop; rotation += 0.05f * tilt; break;                               // scurries
-                        case 1:  dx += std::floor ((rnd.nextFloat() - 0.5f) * 4.0f); shear += (rnd.nextFloat() - 0.5f) * 0.12f; break;   // glitches along
-                        case 2:  rotation += 0.10f * tilt; sy *= 1.0f - 0.06f * (1.0f - hop); dy -= 2.0f * hop; break;   // waddles
-                        case 3:  dy -= 3.0f * hop; break;                                                         // little hops
-                        case 4:  rotation += 0.03f * tilt; dy -= hop; break;                                      // struts
-                        case 5:  if (riding) { dy -= (float) (frame % 2); rotation += 0.05f * (float) facing; }   // vroom: leaning into it
-                                 else        { rotation += 0.04f * tilt; dy -= 2.0f * hop; }                      // a swagger
-                                 break;
-                        default: dy -= 5.0f * hop; rotation += 0.04f * tilt; break;                               // swims along, bobbing
-                    }
-                else if (gag)                                                                                      // its idle gag
-                {
-                    const float k = gagT / gagLen (theme);
-                    switch (theme)
-                    {
-                        case 0:  rotation += 0.12f * std::sin (gagT * 50.0f); break;                              // a head shake and a blink
-                        case 1:  dx += std::floor ((rnd.nextFloat() * 2.0f - 1.0f) * 4.0f); break;                // flipping channels
-                        case 2:  sy *= 1.0f + 0.12f * std::sin (juce::jmin (1.0f, k) * juce::MathConstants<float>::pi); break;   // a big yawn
-                        case 3:  dy -= 2.0f * std::abs (std::sin (gagT * 12.0f)); break;                          // flaps
-                        case 4:  rotation += 0.05f * std::sin (gagT * 8.0f); break;                               // pushes its shades up
-                        case 5:  rotation += 0.06f * std::sin (gagT * 14.0f); break;                              // a wink and a headbang
-                        default: dy -= 3.0f * std::abs (std::sin (gagT * 9.0f)); sy *= 1.0f + 0.05f * std::sin (gagT * 18.0f); break;   // ripples and wriggles
-                    }
-                }
-
-                const float iw = (float) img.getWidth();
-                const float pvx = iw * 0.5f;
-                const float pvy = (float) kPad + 28.0f * 3.0f;                                                    // the feet
-                const float imgX = x - iw * 0.5f;
-                const float imgY = (float) (h - floorH) - ((float) kPad + 28.0f * 3.0f) + 2.0f;
-
-                auto tf = juce::AffineTransform::translation (-pvx, -pvy)
-                              .scaled (sx * (float) facing, sy)
-                              .sheared (shear, 0.0f)
-                              .rotated (rotation)
-                              .translated (pvx + imgX + dx, pvy + imgY + dy);
-                g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
-                g.drawImageTransformed (img, tf, false);
-            }
-
-            // little stars thrown off by each hit
-            for (const auto& pt : particles)
-            {
-                g.setColour (accent.withAlpha (juce::jlimit (0.0f, 1.0f, pt.life)));
-                Font::fill (g, Font::bitmap ("*"), (int) pt.x, (int) pt.y, 2);
-            }
-
-            // the neon corners, with a soft halo
-            {
-                const float len = 12.0f, in = 5.0f, top = in, bot = (float) (h - floorH - 2) - in;
-                // an L-shaped corner: one horizontal and one vertical arm, drawn twice (soft halo, then solid)
-                auto lshape = [&] (float cx, float cy, bool right, bool below)
-                {
-                    for (int pass = 0; pass < 2; ++pass)
-                    {
-                        g.setColour (pass == 0 ? neon.withAlpha (0.25f) : neon);
-                        const float t = pass == 0 ? 6.0f : 3.0f, o = (6.0f - t) * 0.5f;
-                        const float hx = right ? cx - len : cx, vy = below ? cy - len : cy;
-                        g.fillRect (hx - o, (below ? cy - t : cy) - o, len + 2 * o, t);               // the horizontal arm
-                        g.fillRect ((right ? cx - t : cx) - o, vy - o, t, len + 2 * o);               // the vertical arm
-                    }
-                };
-                lshape (in, top, false, false);
-                lshape ((float) w - in, top, true, false);
-                lshape (in, bot, false, true);
-                lshape ((float) w - in, bot, true, true);
-            }
-
-            if (bpm > 1.0f)
-            {
-                g.setColour (paper.withAlpha (0.7f));
-                g.setFont (TE::mono (10.0f, true));
-                g.drawText (juce::String (juce::roundToInt (bpm)) + " BPM", juce::Rectangle<int> (w - 90, 12, 76, 14), juce::Justification::centredRight, false);
-            }
-
-            g.setColour (paper);
-            g.drawRect (b, 2);
-        }
-
-    private:
-        struct Particle { float x, y, life; };
-
-        // Each character's room: a few props pushed up against the two ends of the stage, where it never walks. Everything
-        // is drawn on a 3 pixel grid in pixel-art blocks and reacts a little to the sound.
-        void drawRoom (juce::Graphics& g, int w, int h, int floorH, juce::Colour paper, juce::Colour accent, juce::Colour neon) const
-        {
-            const int S = 3, base = h - floorH - 2;
-            const float L = lvl, pulse = std::exp (-hitAge * 8.0f) * hitStr;
-            const juce::Colour dark = juce::Colour (0xff17151b), dim = paper.withAlpha (0.55f);
-            // a block at grid (gx, gy) counted from an anchor, gy upwards from the floor
-            auto blk = [&] (int ox, int gx, int gy, int gw, int gh, juce::Colour c)
-            {
-                g.setColour (c);
-                g.fillRect (ox + gx * S, base - (gy + gh) * S, gw * S, gh * S);
-            };
-            const int lx = 14, rx = w - 14 - 14 * S;                       // the left and right props are 14 blocks wide
-            const bool light = kThemes[(size_t) theme].light;
-            const juce::Colour wood = light ? juce::Colour (0xffb08a5a) : juce::Colour (0xff4a3a2c);
-
-            switch (theme)
-            {
-                case 0:     // SKRIM: an amp with a speaker that thumps, and a poster
-                {
-                    blk (lx, 0, 0, 13, 15, dark);  blk (lx, 1, 1, 11, 1, dim);
-                    const int cone = 3 + (int) std::lround (pulse * 1.4f + L * 1.0f);
-                    const int cx = 6, cy = 6;
-                    for (int y = -cone; y <= cone; ++y) for (int x = -cone; x <= cone; ++x)
-                        if (x * x + y * y <= cone * cone) blk (lx, cx + x, cy + y, 1, 1, (x * x + y * y <= 2) ? accent : dim.withAlpha (0.8f));
-                    blk (lx, 2, 12, 2, 1, accent); blk (lx, 5, 12, 2, 1, neon.withAlpha (0.7f)); blk (lx, 9, 12, 2, 1, dim);
-                    blk (rx, 2, 7, 9, 10, dark);                                                   // a skull poster
-                    blk (rx, 3, 8, 7, 8, paper.withAlpha (0.8f)); blk (rx, 4, 9, 2, 2, dark); blk (rx, 7, 9, 2, 2, dark); blk (rx, 5, 8, 3, 1, dark);
-                    blk (rx, 6, 11, 1, 1, dark); blk (rx, 4, 14, 5, 1, accent);
-                    break;
-                }
-                case 1:     // STATIC: a stack of little TVs that flicker, and a VHS pile
-                {
-                    for (int k = 0; k < 2; ++k)
-                    {
-                        const int y = k * 8;
-                        blk (lx, 0, y, 12, 8, juce::Colour (0xff2a2a30)); blk (lx, 1, y + 1, 8, 6, juce::Colour (0xff071418));
-                        const int snow = (int) (time * 12.0f + k * 5) % 4;
-                        for (int i = 0; i < 6; ++i)
-                            blk (lx, 1 + ((i * 7 + snow * 3) % 8), y + 1 + ((i * 5 + snow) % 6), 1, 1, (i + snow) % 2 ? neon.withAlpha (0.8f) : accent.withAlpha (0.8f));
-                        blk (lx, 10, y + 3, 1, 1, accent);
-                    }
-                    blk (rx, 1, 0, 11, 2, dim); blk (rx, 2, 2, 10, 2, juce::Colour (0xff2a2a30)); blk (rx, 3, 4, 8, 2, dim);
-                    blk (rx, 4, 6, 5, 1, accent);
-                    const bool tick = ((int) (time * 1.5f)) % 2 == 0;                              // a blinking clock: 00:00
-                    Font::draw (g, tick ? "00:00" : "00 00", rx + 6, base - 13 * S - 6, 2, neon.withAlpha (0.85f));
-                    break;
-                }
-                case 2:     // MAW: a fridge that hums with a hungry light, and a sign
-                {
-                    blk (lx, 0, 0, 11, 17, juce::Colour (0xffd8d2c0)); blk (lx, 0, 10, 11, 1, juce::Colour (0xff8a8a92));
-                    blk (lx, 8, 11, 1, 4, juce::Colour (0xff3d2f4a)); blk (lx, 8, 2, 1, 5, juce::Colour (0xff3d2f4a));
-                    const float f = 0.35f + 0.65f * pulse + 0.4f * L;
-                    blk (lx, 11, 0, 1, 17, neon.withAlpha (juce::jlimit (0.0f, 0.9f, f * 0.5f)));          // light spilling from the door gap
-                    Font::draw (g, "EAT", rx + 6, base - 14 * S, 3, accent.withAlpha (0.85f));
-                    blk (rx, 5, 10, 8, 1, dim); blk (rx, 6, 0, 2, 10, dim); blk (rx, 10, 0, 2, 10, dim);   // a rack hung with ... teeth
-                    for (int k = 0; k < 3; ++k) blk (rx, 7 + k * 2 - 1, 9, 1, 2, paper.withAlpha (0.9f));
-                    break;
-                }
-                case 3:     // RAZOR: a server rack whose lights chase the level, and a neon-framed window onto a rainy skyline
-                {
-                    blk (lx, 0, 0, 11, 17, juce::Colour (0xff1b1830));
-                    for (int k = 0; k < 4; ++k)
-                    {
-                        blk (lx, 1, 1 + k * 4, 9, 3, juce::Colour (0xff2e2a48));
-                        for (int j = 0; j < 5; ++j)
-                        {
-                            const bool on = ((int) (time * (3.0f + (float) k) + (float) (j * 7 + k * 3)) % 3 == 0) || L > 0.15f * (float) (j + 1);
-                            blk (lx, 2 + j * 2 - (j > 0 ? 0 : 0), 2 + k * 4, 1, 1, on ? (j % 2 ? neon : accent) : dim.withAlpha (0.35f));
-                        }
-                    }
-                    blk (lx, 0, 17, 11, 1, accent.withAlpha (0.6f + 0.4f * pulse));
-                    blk (rx, 0, 3, 13, 14, juce::Colour (0xff0b0a18));                              // the window
-                    const int sky[6][2] { { 1, 5 }, { 3, 8 }, { 6, 4 }, { 8, 9 }, { 10, 6 }, { 11, 3 } };
-                    for (int k = 0; k < 6; ++k)
-                    {
-                        blk (rx, sky[k][0], 3, 2, sky[k][1], juce::Colour (0xff2e2a48));
-                        if (((int) (time * 1.2f) + k) % 3 != 0) blk (rx, sky[k][0], 3 + sky[k][1] - 2, 1, 1, k % 2 ? neon : accent);
-                    }
-                    for (int k = 0; k < 5; ++k)                                                    // rain
-                    {
-                        const float ph = std::fmod (time * 1.4f + (float) k * 0.21f, 1.0f);
-                        blk (rx, 1 + k * 3, 16 - (int) (ph * 13.0f), 1, 2, paper.withAlpha (0.55f * (1.0f - ph * 0.6f)));
-                    }
-                    blk (rx, 0, 3, 13, 1, neon.withAlpha (0.8f)); blk (rx, 0, 16, 13, 1, neon.withAlpha (0.8f));      // the neon frame
-                    blk (rx, 0, 3, 1, 14, neon.withAlpha (0.8f)); blk (rx, 12, 3, 1, 14, neon.withAlpha (0.8f));
-                    break;
-                }
-                case 4:     // AGENT: a window with blinds and a flickering light, and a filing cabinet marked SECRET
-                {
-                    blk (lx, 0, 4, 12, 13, dim); blk (lx, 1, 5, 10, 11, juce::Colour (0xff0e0d12));
-                    for (int y = 5; y < 16; y += 2) blk (lx, 1, y, 10, 1, neon.withAlpha (0.25f + 0.35f * pulse + 0.25f * L));       // light between the slats
-                    blk (lx, 0, 4, 12, 1, paper.withAlpha (0.7f));
-                    blk (rx, 1, 0, 9, 12, juce::Colour (0xff3a3a46));
-                    for (int k = 0; k < 3; ++k) { blk (rx, 2, 1 + k * 4, 7, 3, juce::Colour (0xff4a4a56)); blk (rx, 5, 2 + k * 4, 2, 1, paper.withAlpha (0.8f)); }
-                    Font::draw (g, "SECRET", rx - 14, base - 17 * S - 8, 2, neon.withAlpha (0.8f));
-                    break;
-                }
-                case 5:     // LUNA: a moon with stars that twinkle, and a stack of tyres with a wrench
-                {
-                    for (int y = -5; y <= 5; ++y) for (int x = -5; x <= 5; ++x)
-                    {
-                        const int d2 = x * x + y * y, e2 = (x - 3) * (x - 3) + (y - 1) * (y - 1);
-                        if (d2 <= 25 && e2 > 18) blk (lx, 6 + x, 12 + y, 1, 1, juce::Colour (0xffe9e2ff));
-                    }
-                    const int stars[4][2] { { 1, 8 }, { 13, 15 }, { 12, 7 }, { 2, 17 } };
-                    for (int k = 0; k < 4; ++k)
-                        if (((int) (time * 3.0f) + k) % 3 != 0 || L > 0.4f) { blk (lx, stars[k][0], stars[k][1], 1, 1, neon); blk (lx, stars[k][0] - 1, stars[k][1], 3, 1, neon.withAlpha (0.3f)); }
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        blk (rx, 1, k * 4, 9, 4, juce::Colour (0xff222230)); blk (rx, 3, k * 4 + 1, 5, 2, juce::Colour (0xff4a4a62));
-                    }
-                    blk (rx, 11, 0, 1, 9, juce::Colour (0xffb8b8c8)); blk (rx, 10, 9, 3, 2, juce::Colour (0xffb8b8c8)); blk (rx, 11, 10, 1, 1, dark);
-                    break;
-                }
-                case 6:     // KRAKEN: a porthole with bubbles, and a ship's wheel
-                {
-                    for (int y = -7; y <= 7; ++y) for (int x = -7; x <= 7; ++x)
-                    {
-                        const int d2 = x * x + y * y;
-                        if (d2 <= 49) blk (lx, 7 + x, 8 + y, 1, 1, d2 >= 36 ? accent : juce::Colour (0xff0c2a78));
-                    }
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        const float ph = std::fmod (time * 0.35f + (float) k * 0.33f, 1.0f);
-                        blk (lx, 4 + k * 3 + (int) std::lround (std::sin (ph * 9.0f + k) * 1.0f), 3 + (int) (ph * 10.0f), 1, 1, paper.withAlpha (0.8f * (1.0f - ph)));
-                    }
-                    const float spin = time * 0.3f + pulse * 0.6f;                                   // the wheel
-                    for (int y = -5; y <= 5; ++y) for (int x = -5; x <= 5; ++x)
-                        { const int d2 = x * x + y * y; if (d2 <= 25 && d2 >= 16) blk (rx, 7 + x, 8 + y, 1, 1, wood); }
-                    for (int k = 0; k < 8; ++k)
-                        for (int r = 0; r <= 5; ++r)
-                            blk (rx, 7 + (int) std::lround (std::cos (spin + (float) k * 0.7854f) * (float) r), 8 + (int) std::lround (std::sin (spin + (float) k * 0.7854f) * (float) r), 1, 1, r == 5 ? accent : wood);
-                    break;
-                }
-                case 7:     // MEGALODON: swaying seaweed, and a rock with a jawbone
-                {
-                    for (int k = 0; k < 3; ++k)
-                        for (int y = 0; y < 14; ++y)
-                            blk (lx, 1 + k * 4 + (int) std::lround (std::sin (time * 1.6f + y * 0.45f + k * 2.0f) * (0.5f + y * 0.1f)), y, 2, 1, juce::Colour (0xff2faa4a).withAlpha (0.55f + 0.1f * (float) (y % 2)));
-                    blk (rx, 0, 0, 13, 5, juce::Colour (0xff5a4a78)); blk (rx, 2, 5, 9, 3, juce::Colour (0xff5a4a78)); blk (rx, 4, 8, 5, 2, juce::Colour (0xff5a4a78));
-                    for (int k = 0; k < 5; ++k) { blk (rx, 2 + k * 2, 10, 1, 3, paper.withAlpha (0.85f)); }       // teeth stuck in the rock
-                    blk (rx, 1, 10, 11, 1, paper.withAlpha (0.4f));
-                    break;
-                }
-                default:    // OUROBOROS: a rune circle that glows with the sound, and a stone pillar
-                {
-                    for (int y = -7; y <= 7; ++y) for (int x = -7; x <= 7; ++x)
-                    {
-                        const int d2 = x * x + y * y;
-                        if (d2 <= 49 && d2 >= 40) blk (lx, 7 + x, 8 + y, 1, 1, dim);
-                    }
-                    for (int k = 0; k < 8; ++k)                                                      // runes that light up one after another
-                    {
-                        const float a = (float) k * 0.7854f;
-                        const bool on = ((int) (time * 2.0f) % 8) == k || L > (float) k * 0.12f;
-                        blk (lx, 7 + (int) std::lround (std::cos (a) * 4.5f), 8 + (int) std::lround (std::sin (a) * 4.5f), 1, 2, on ? neon : dim.withAlpha (0.3f));
-                    }
-                    blk (rx, 3, 0, 8, 2, juce::Colour (0xff4a4a56)); blk (rx, 4, 2, 6, 14, juce::Colour (0xff6a6a78)); blk (rx, 3, 16, 8, 2, juce::Colour (0xff4a4a56));
-                    for (int k = 0; k < 3; ++k) blk (rx, 6, 4 + k * 4, 2, 1, neon.withAlpha (0.35f + 0.5f * pulse));
-                    break;
-                }
-            }
-        }
-
-        static float gagLen (int theme)
-        {
-            static const float len[kCount] { 0.6f, 0.6f, 1.1f, 0.8f, 1.0f, 0.9f, 1.0f, 1.1f, 0.9f };
-            return len[juce::jlimit (0, kCount - 1, theme)];
-        }
-
-        void rebuild() { img = render (theme, open, seed, 3, pose, riding, (float) glowStep * 0.25f); }
-
-        void spawnParticle()
-        {
-            particles.push_back ({ x + (rnd.nextFloat() * 2.0f - 1.0f) * 34.0f, (float) getHeight() * 0.55f, 1.0f });
-            if (particles.size() > 8) particles.erase (particles.begin());
-        }
-
-        int theme = 0, glowStep = 0;
-        bool away = false;
-        bool open = false, pose = false, started = false, walking = false, riding = false, drawnRiding = false;
-        unsigned seed = 1, lastNotes = 0;
-        int hitCount = 0, frame = 0, facing = 1;
-        float x = 0.0f, targetX = 0.0f, idleTimer = 1.0f, nextGag = 1.5f, gagT = -1.0f, walkPhase = 0.0f, walkRot = 0.0f, walkDist = 0.0f;
-        float hitAge = 9.0f, hitStr = 0.7f, lvl = 0.0f, prevPeak = 0.0f, time = 0.0f, rot = 0.0f, bpm = 0.0f, shakeE = 0.0f;
-        std::array<float, 56> bars {};
-        std::vector<Particle> particles, puffs;
-        juce::Image img;
-        juce::Random rnd { 4242 };
-    };
 
     // ------------------------------------------------------------------------------------------ the critters
     // Little animals that live in the window. Each character has its own species (SKRIM a bat, STATIC a firefly, MAW an

@@ -9,6 +9,7 @@
 #include "UI/ThemePanel.h"
 #if ! ACID_HEARTBREAK
  #include "UI/Monsters.h"
+ #include "UI/Stage.h"
  #include "UI/Giants.h"
  #include "UI/Cables.h"
  #include "UI/Assistant.h"
@@ -74,6 +75,7 @@ private:
     std::unique_ptr<ThemeOverlay> themeOverlay;
 #else
     std::unique_ptr<Monsters::MonsterOverlay> themeOverlay;     // ACIDsquared: pick a monster
+    Acid::Groove groove;                                        // what the sequencer (or your hands) are doing right now
     Monsters::MonsterStage stage;                               // the monster that walks, idles and dances in the macro strip
     Giants::GiantStage giants;                                  // KRAKEN, MEGALODON and OUROBOROS swim about behind the whole window
     void updateCableObstacles();

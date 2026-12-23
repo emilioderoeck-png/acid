@@ -943,7 +943,7 @@ namespace Assistant
             const auto sa = juce::StringArray::fromTokens (juce::String (L[th][juce::jlimit (0, (int) kLines - 1, kind)]), "|", "");
             return sa.isEmpty() ? juce::String() : sa[rnd.nextInt (sa.size())];
         }
-        int floorY() const { return stageRect.getBottom() - 8; }
+        int floorY() const { return stageRect.getBottom() - 18; }
         bool shownAnything() const { return ! blocks.empty() || ! blobs.empty() || ! decos.empty() || ! ghost.empty() || ! minions.empty() || ! parts.empty() || ! goos.empty() || ! splats.empty() || ! rings.empty() || logoFx > 0.0f || ! links.empty() || glass > 0.0f || teeth > 0.0f || crack > 0.0f || flash > 0.0f || burst > 0.0f || bubbleT > 0.0f || ! shards.empty() || C.out; }
 
         // ---------------------------------------------------------------------------- what to do next
