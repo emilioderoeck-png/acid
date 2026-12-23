@@ -140,8 +140,9 @@ namespace Look
             if (renderer->take (areas))
                 for (const auto& r : areas) shared.editor.repaint (r);
 
-            if (! visible || covered) return;      // hidden or covered: nothing is posted, the render thread sleeps
+            if (! visible || covered) { setKick (0, 0); return; }     // hidden or covered: nothing is posted, the render thread sleeps
             auto s = snapshot();
+            kick (s.triggers);
             const bool busy = s.active || s.page != lastPosted;
             if (s.active) stillFor = 0; else ++stillFor;
             // when nothing moves or changes: five times a second is plenty
@@ -154,8 +155,41 @@ namespace Look
         {
             if (renderer == nullptr || renderer->front().isNull()) { g.fillAll (colourOf (kBlack)); return; }
             const auto& img = renderer->front();
-            if (img.getWidth() == kLogicalW) g.drawImageAt (img, 0, 0);
-            else g.drawImageTransformed (img, juce::AffineTransform::scale (0.5f));
+            auto blit = [&g, &img] (int x, int y)
+            {
+                if (img.getWidth() == kLogicalW) g.drawImageAt (img, x, y);
+                else g.drawImageTransformed (img, juce::AffineTransform::scale (0.5f).translated ((float) x, (float) y));
+            };
+            blit (0, 0);                                        // (kicked: the shifted picture over the still one, so no edge shows)
+            if (kickX != 0 || kickY != 0) blit (kickX, kickY);
+        }
+
+        // SHAKE: a hard hit knocks the drawn picture a few pixels aside; the controls stay where the pointer expects them
+        void kick (unsigned triggers)
+        {
+            constexpr float dt = 1.0f / 30.0f;
+            hitAge += dt;
+            const bool note = triggers != kickTriggers;
+            kickTriggers = triggers;
+            if (note) { hitAge = 0.0f; hitStrength = 0.75f; }
+            if (rawPeak > 0.03f && rawPeak > previousPeak * 1.45f + 0.015f && hitAge > 0.09f)
+            {
+                hitAge = 0.0f;
+                hitStrength = juce::jlimit (0.45f, 1.0f, rawPeak * 4.0f);
+            }
+            previousPeak = rawPeak;
+            kickLevel = juce::jmax (juce::jlimit (0.0f, 1.0f, rawPeak * 3.5f), kickLevel * 0.82f);
+            const float e = juce::jmax (std::exp (-hitAge * 14.0f) * hitStrength, kickLevel * 0.35f);
+            if (! TE::shake || e <= 0.16f) { setKick (0, 0); return; }
+            auto j = [this, e] { return juce::roundToInt ((kickRnd.nextFloat() * 2.0f - 1.0f) * 4.0f * e); };
+            const int x = j(), y = j();
+            setKick (x, y);
+        }
+        void setKick (int x, int y)
+        {
+            if (x == kickX && y == kickY) return;
+            kickX = x; kickY = y;
+            shared.editor.repaint();
         }
 
         // something opaque lies over the whole window: no frames are asked for until it goes
@@ -287,6 +321,10 @@ namespace Look
         std::shared_ptr<const List> lastList;
         bool covered = false, holeWanted = false;
         float headShake = 0;
+        float rawPeak = 0, previousPeak = 0, hitAge = 9.0f, hitStrength = 0.7f, kickLevel = 0;
+        int kickX = 0, kickY = 0;
+        unsigned kickTriggers = 0;
+        juce::Random kickRnd { 7 };
         bool isActive = false, keyboardFocus = false;
         int pageIndex = -1, stillFor = 0;
         unsigned lastTriggers = 0;
@@ -361,6 +399,8 @@ namespace Look
         // ---- what the engine is doing
         const unsigned triggers = proc.getUiTriggers();
         const float peak = proc.takeUiPeak();
+        rawPeak = peak;
+        s.calm = ! TE::background;
         peakHold = juce::jmax (peak, peakHold * 0.7f);
         const int view = proc.getViewBar(), playingBar = proc.engine.getUiBar(), playing = proc.engine.getUiStep();
         const bool sequencing = playing >= 0;

@@ -29,6 +29,7 @@ namespace Look
         bool active = false;                    // something sounds, or a hand is on a control
         bool hole = false;                      // the head has torn itself out and is loose in the window
         float headShake = 0;                    // it is tearing at the poster, 0..1
+        bool calm = false;                      // BG off: rays and floor stand still, the head moves on notes only
 
         FloorView floor;
         // the filter page's floor follows the sound: cutoff, how far the envelope opens it, resonance and type
@@ -274,8 +275,8 @@ namespace Look
             beat += (s.active ? bpm / 60.0f : 0.5f) / 30.0f;
 
             // the filter as the floor shows it
-            const float v = std::log2 (juce::jmax (20.0f, s.cutoff)) + s.filterEnv * 5.0f * s.envAmt;
-            fx = fx < 0 || v > fx ? v : fx + (v - fx) * 0.34f;
+            const float v = std::log2 (juce::jmax (20.0f, s.cutoff)) + (s.calm ? 0.0f : s.filterEnv * 5.0f * s.envAmt);
+            fx = s.calm || fx < 0 || v > fx ? v : fx + (v - fx) * 0.34f;
             fx = juce::jmin (fx, std::log2 (9000.0f));
 
             FloorShape shape;
@@ -284,11 +285,11 @@ namespace Look
             {
                 shape.centre = (90.0f + 240.0f * (fx - std::log2 (100.0f)) / std::log2 (10.0f) - 330.0f) / 1519.0f + 0.36f;
                 shape.reso = s.reso;
-                shape.amp = 52.0f + 70.0f * s.reso + 16.0f * accentLevel;
+                shape.amp = 52.0f + 70.0f * s.reso + (s.calm ? 0.0f : 16.0f * accentLevel);
                 shape.response = s.response;
             }
             if (s.floorId != floorShown) { history.clear(); floorShown = s.floorId; }
-            history.push_front ({ shape, accentLevel });
+            history.push_front ({ shape, s.calm ? 0.0f : accentLevel });
             if (history.size() > 34) history.pop_back();
 
             // (an accent has just landed)
@@ -324,10 +325,11 @@ namespace Look
         void drawSky (const Snapshot& s)
         {
             const auto& pal = character->pal;
-            const float ac = std::round (accentLevel * 8.0f) / 8.0f, hh = std::round (hit * 2.0f) / 2.0f;
+            const float ac = s.calm ? 0.0f : std::round (accentLevel * 8.0f) / 8.0f, hh = s.calm ? 0.0f : std::round (hit * 2.0f) / 2.0f;
+            const int step = s.calm ? -1 : s.step;
             uint64_t key = 0x10000;
             for (int i = 0; i < 16; ++i) key = key * 5 + (s.gate[(size_t) i] ? (s.accent[(size_t) i] ? 2u : 1u) : 0u);
-            key = key * 31 + (uint64_t) (s.step + 2);
+            key = key * 31 + (uint64_t) (step + 2);
             key = key * 31 + (uint64_t) (ac * 8.0f);
             key = key * 31 + (uint64_t) (hh * 2.0f) + 1;
             if (key == skyKey) return;
@@ -338,7 +340,7 @@ namespace Look
             {
                 const bool gated = s.gate[(size_t) q];
                 float w = gated ? (s.accent[(size_t) q] ? 0.25f : 0.17f) : 0.018f;
-                const bool on = s.step >= 0 && q == s.step % 16 && gated;
+                const bool on = step >= 0 && q == step % 16 && gated;
                 if (on) w += 0.05f * hh;
                 const uint32_t c = opaque (on ? pal.s : mix (pal.d, pal.c, 0.12f * ac));
                 const float m = ((float) q + 0.5f) * juce::MathConstants<float>::pi / 8.0f;
@@ -398,6 +400,11 @@ namespace Look
                 const float t = s.step >= 0 ? (float) barTicks / 20.0f : s.active ? std::fmod (beat, 4.0f) / 1.3f : 2.0f;
                 f.runner = t <= 1.0f ? t : -1.0f;
             }
+            if (s.calm)                         // (nothing of its own accord: only what a note does to it)
+            {
+                f.phase = 0; f.drift = 0.0f; f.blink = 0.0f; f.runner = -1.0f;
+                f.bob = -3.0f * hit;
+            }
             const bool hole = s.hole;
             if (hole) { const int phase = 0; f = FaceState(); f.phase = phase; }
             else if (s.headShake > 0.0f)        // it pulls at the poster from inside
@@ -432,7 +439,7 @@ namespace Look
                 face.put (art, shade, { bx0, 0, bx1 - bx0, kHeader });
             }
             face.put (art, shade, { bx0, kHeader, bx1 - bx0, 660 - kHeader });
-            if (move == Move::drool && s.active && ! hole) drawDrool (f, art, shade);
+            if (move == Move::drool && s.active && ! hole && ! s.calm) drawDrool (f, art, shade);
             drawFloor (s, art, shade);
 
             // which tiles differ from the frame before
@@ -487,7 +494,7 @@ namespace Look
             const auto& view = s.floor;
             const int N = view.rows, M = view.columns;
             const float secondsNow = (float) tick;
-            const float travel = secondsNow * 0.5f, ph = travel - std::floor (travel);
+            const float travel = s.calm ? 0.0f : secondsNow * 0.5f, ph = travel - std::floor (travel);
             const int scroll = (int) travel;
             const Rect clip (0, (int) view.clipTop * 2, kW, kDynamicRows - (int) view.clipTop * 2);
 
@@ -496,7 +503,7 @@ namespace Look
             {
                 float k = row > 0 ? (float) row + ph : 0.0f;
                 k = juce::jmin (k, (float) N);
-                const auto& shape = history[(size_t) juce::jlimit (0, (int) history.size() - 1, (int) (k * 2.0f))].first;
+                const auto& shape = history[(size_t) (s.calm ? 0 : juce::jlimit (0, (int) history.size() - 1, (int) (k * 2.0f)))].first;
                 for (int m = 0; m <= M * 2; ++m)
                 {
                     const float q = view.firstQ() + (view.lastQ() - view.firstQ()) * (float) m / (float) (M * 2);
