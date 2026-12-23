@@ -130,7 +130,11 @@ namespace Look
                               * (float) (juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
                                          ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale : 2.0);
             if (renderer == nullptr || renderer->isHiResolution() != (scale > 1.25f))
-                renderer = std::make_unique<Renderer> (scale > 1.25f);
+                {
+                renderer.reset();                       // (the old thread is gone before the new one takes up its work)
+                pickerArt->chosen.store (TE::monster);
+                renderer = std::make_unique<Renderer> (scale > 1.25f, pickerArt);
+            }
 
             juce::RectangleList<int> areas;
             if (renderer->take (areas))
@@ -156,6 +160,9 @@ namespace Look
 
         // something opaque lies over the whole window: no frames are asked for until it goes
         void setCovered (bool c) { covered = c; }
+
+        // the picker's heads, if the screen thread has finished making them
+        std::shared_ptr<PickerArt> readyPickerArt() const { return pickerArt->ready.load() ? pickerArt : nullptr; }
 
         // for tests
         bool caughtUp() const { return renderer != nullptr && renderer->caughtUp(); }
@@ -266,6 +273,7 @@ namespace Look
         std::unique_ptr<CharacterData> header;
         const void* characterData = nullptr;
         int characterSize = 0;
+        std::shared_ptr<PickerArt> pickerArt = std::make_shared<PickerArt>();
         std::unique_ptr<Renderer> renderer;
         std::shared_ptr<const List> lastPosted;
         std::shared_ptr<const List> lastList;

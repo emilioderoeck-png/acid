@@ -202,7 +202,8 @@ void AcidSynthAudioProcessorEditor::setupAssistant()
 
 void AcidSynthAudioProcessorEditor::syncAssistant (bool instant)
 {
-    assistant.setWanted (TE::assistant && TE::monster < Monsters::kFirstGiant, instant);
+    const bool drawn = look == nullptr || ! look->active();          // never out while the new look hides him
+    assistant.setWanted (drawn && TE::assistant && TE::monster < Monsters::kFirstGiant, instant);
 }
 
 // every knob, slider and button on the page that is showing (and the macros): where they are and where a hand goes
@@ -290,6 +291,7 @@ void AcidSynthAudioProcessorEditor::applyLook()
         pages[(size_t) currentPage]->setVisible (false);
         look->arrange (TE::monster, currentPage);
         look->setVisible (true);
+        syncAssistant (true);
         setLookAndFeel (&look->lookAndFeel());
         if (themeOverlay != nullptr) themeOverlay->toFront (false);
         sendLookAndFeelChange();
@@ -399,7 +401,7 @@ void AcidSynthAudioProcessorEditor::openTheme()
 #else
     if (look != nullptr && look->active())
     {
-        auto picker = std::make_unique<Look::Picker>();                 // the same overlay, drawn as the nine slices
+        auto picker = std::make_unique<Look::Picker> (look->readyPickerArt());                 // the same overlay, drawn as the nine slices
         picker->onLeaving = [this] { if (look != nullptr) look->setCovered (false); };
         themeOverlay = std::move (picker);
         look->setCovered (true);                                        // nothing of the page can be seen: it rests

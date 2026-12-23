@@ -1,8 +1,7 @@
 #pragma once
 #include "../Widgets.h"
 #include "../Monsters.h"
-#include "Scene.h"
-#include <BinaryData.h>
+#include "PickerArt.h"
 
 // The character picker of the new look: nine slanted slices of the window, one per character, each a still head in its own
 // five colours. It is the old overlay with other layout, painting and hit testing; its callbacks are the same. Everything
@@ -18,29 +17,16 @@ namespace Look
 
         std::function<void()> onLeaving;      // the page behind is about to be seen again
 
-        Picker()
+        // `prepared`: the heads made ahead by the screen thread, or nothing if it has not got that far yet
+        explicit Picker (std::shared_ptr<PickerArt> prepared = {})
+            : Monsters::MonsterOverlay (false), art (prepared != nullptr ? std::move (prepared) : std::make_shared<PickerArt>())
         {
-            static const struct { const char* data; int size; int cx; } kHeads[kSlices] {
-                { BinaryData::tall_skrim_chr,     BinaryData::tall_skrim_chrSize,     372 },
-                { BinaryData::tall_static_chr,    BinaryData::tall_static_chrSize,    361 },
-                { BinaryData::tall_maw_chr,       BinaryData::tall_maw_chrSize,       366 },
-                { BinaryData::tall_razor_chr,     BinaryData::tall_razor_chrSize,     352 },
-                { BinaryData::tall_agent_chr,     BinaryData::tall_agent_chrSize,     366 },
-                { BinaryData::tall_luna_chr,      BinaryData::tall_luna_chrSize,      362 },
-                { BinaryData::tall_kraken_chr,    BinaryData::tall_kraken_chrSize,    361 },
-                { BinaryData::tall_megalodon_chr, BinaryData::tall_megalodon_chrSize, 372 },
-                { BinaryData::tall_ouroboros_chr, BinaryData::tall_ouroboros_chrSize, 342 } };
-            for (int k = 0; k < kSlices; ++k)
-            {
-                head[(size_t) k] = CharacterData::parse (kHeads[k].data, (size_t) kHeads[k].size);
-                centre[(size_t) k] = (float) kHeads[k].cx;
-            }
+            art->load();
             openedWith = shown = TE::monster;
             for (int k = 0; k < kSlices; ++k) amount[(size_t) k] = k == shown ? 1.0f : 0.0f;
             target (shown, amount, edge);
             fromAmount = amount;
             fromEdge = edge;
-            Scene::makeLine (line);
             picture = juce::Image (juce::Image::ARGB, kW, kH, true, juce::SoftwareImageType());
             setWantsKeyboardFocus (true);
             setOpaque (true);
@@ -146,18 +132,9 @@ namespace Look
         using Nine = std::array<float, kSlices>;
         using Ten = std::array<float, kSlices + 1>;
 
-        struct Sprite
-        {
-            Plane<uint32_t> colour;
-            Plane<uint8_t> cover;
-            float lookX = 0, lookY = 0;
-            int eyeTop = 0, eyeBottom = 0;
-        };
-
         static double now() { return juce::Time::getMillisecondCounterHiRes(); }
         static float ease (float t) { const float u = 1.0f - juce::jlimit (0.0f, 1.0f, t); return 1.0f - u * u * u; }
         static float lerp (float a, float b, float t) { return a + (b - a) * t; }
-        static float scaleOf (bool open) { return open ? 1.25f : 0.98f; }
 
         // widths and openness when slice `op` is the open one
         static void target (int op, Nine& amounts, Ten& edges)
@@ -250,7 +227,7 @@ namespace Look
             if (k == 8) closed = (p.a - SL * p.ey / BH + 980.0f) * 0.5f - 4.0f;
             p.m = lerp (closed, middle, p.o);
             p.z = lerp (0.98f, 1.25f, p.o);
-            p.ix = p.m - (209.75f + centre[(size_t) k] - 367.0f) * p.z;
+            p.ix = p.m - (209.75f + lerp (PickerArt::narrowCentre (k), PickerArt::openCentre (k), p.o) - 367.0f) * p.z;
             p.iy = p.ey - 265.75f * p.z;
             return p;
         }
@@ -271,7 +248,7 @@ namespace Look
             {
                 const auto p = place (k);
                 const auto want = wantedLook (k, p);
-                auto& spr = sprite[p.o > 0.5f ? 1 : 0][(size_t) k];
+                auto& spr = art->sprite[p.o > 0.5f ? 1 : 0][(size_t) k];
                 if (spr == nullptr || (spr->lookX == want.x && spr->lookY == want.y) || spr->eyeBottom <= spr->eyeTop) continue;
                 const int top = juce::jmax (0, (int) (p.iy * 2.0f) + spr->eyeTop - 2), bottom = juce::jmin ((int) BH * 2, (int) (p.iy * 2.0f) + spr->eyeBottom + 4);
                 const int x0 = juce::jmax (0, (int) ((p.a - SL * (p.ey + 60.0f) / BH) * 2.0f) - 4), x1 = juce::jmin (kW, (int) ((p.b - SL * (p.ey - 60.0f) / BH) * 2.0f) + 4);
@@ -279,54 +256,6 @@ namespace Look
                 const Rect area (x0, top, x1 - x0, bottom - top);
                 compose (area);
                 repaint (Rect (area.getX() / 2, area.getY() / 2, area.getWidth() / 2 + 2, area.getHeight() / 2 + 2));
-            }
-        }
-
-        // ------------------------------------------------------------ the heads
-        Sprite& headSprite (int k, bool open, juce::Point<float> look)
-        {
-            auto& slot = sprite[open ? 1 : 0][(size_t) k];
-            auto& data = *head[(size_t) k];
-            const bool fresh = slot == nullptr;
-            if (! fresh && slot->lookX == look.x && slot->lookY == look.y) return *slot;
-            const float z = scaleOf (open);
-            data.fx = 40.0f;  data.fy = 0.0f;
-            data.fw = std::round (839.0f * z);  data.fh = std::round (1101.0f * z);
-            face.setCharacter (&data);
-            if (fresh)
-            {
-                if (open) forgetOpenHeads (k);
-                slot = std::make_unique<Sprite>();
-                slot->colour.resize ((int) data.fw + 80, juce::jmin (kH, (int) data.fh), 0u);
-                slot->cover.resize (slot->colour.w, slot->colour.h, (uint8_t) 0);
-                data.pose (0, 0);
-                if (! data.spots[0].empty())
-                {
-                    float top = 1.0e6f, bottom = 0.0f;
-                    for (const auto& s : data.spots[0]) { top = juce::jmin (top, s.y); bottom = juce::jmax (bottom, s.y + s.h); }
-                    const float sy = data.fh / (float) data.h;
-                    slot->eyeTop = juce::jmax (0, (int) (top * sy) - 8);
-                    slot->eyeBottom = juce::jmin (slot->colour.h, (int) (bottom * sy) + 10);
-                }
-            }
-            FaceState f;
-            f.lookX = look.x;  f.lookY = look.y;
-            const int top = fresh ? 0 : slot->eyeTop, bottom = fresh ? slot->colour.h : slot->eyeBottom;
-            face.prepare (f, line, top, bottom, 0, 0, kW);
-            face.keep (slot->colour, slot->cover, 0, top, bottom);
-            slot->lookX = look.x;  slot->lookY = look.y;
-            return *slot;
-        }
-
-        // the big pictures are only kept for the slices used last
-        void forgetOpenHeads (int keep)
-        {
-            openOrder.erase (std::remove (openOrder.begin(), openOrder.end(), keep), openOrder.end());
-            openOrder.push_back (keep);
-            while (openOrder.size() > 3)
-            {
-                sprite[1][(size_t) openOrder.front()].reset();
-                openOrder.erase (openOrder.begin());
             }
         }
 
@@ -352,7 +281,7 @@ namespace Look
             {
                 const auto p = place (k);
                 if (p.b - p.a < 0.5f || p.b * 2.0f <= (float) region.getX() || (p.a - SL) * 2.0f >= (float) region.getRight()) continue;
-                const auto& pal = head[(size_t) k]->pal;
+                const auto& pal = art->head[(size_t) k]->pal;
                 const int head0 = (int) (p.hd * 2.0f);
 
                 for (int Y = region.getY(); Y < sliceBottom; ++Y)             // the block of colour, black under it
@@ -383,8 +312,8 @@ namespace Look
 
                 const auto look = wantedLook (k, p);
                 const bool big = p.o > 0.02f;
-                const Sprite& spr = headSprite (k, big, look);
-                const float zs = scaleOf (big), ratio = zs / p.z;             // (1 except while a slice opens or shuts)
+                const auto& spr = art->headSprite (k, big, look.x, look.y);
+                const float zs = PickerArt::scaleOf (big), ratio = zs / p.z;             // (1 except while a slice opens or shuts)
                 const int du = juce::roundToInt (65536.0f * ratio);
                 const int left = juce::roundToInt (p.ix * 2.0f), top = juce::roundToInt (p.iy * 2.0f);
                 const float shade0 = (p.hd) * 2.0f, shadeRange = (float) bh - shade0;
@@ -408,17 +337,18 @@ namespace Look
                     if (v >= 0 && v < spr.colour.h)
                     {
                         const uint32_t* c = spr.colour.row (v);
-                        const uint8_t* a = spr.cover.row (v);
-                        int u = (40 << 16) + (x0 - left) * du;
+                        int u = ((40 - spr.left) << 16) + (x0 - left) * du;
                         for (int X = x0; X < x1; ++X, u += du)
                         {
                             const int iu = u >> 16;
-                            if (iu < 0 || iu >= spr.colour.w || a[iu] == 0) continue;
-                            d[X] = over (d[X], c[iu]);
-                            light[(size_t) X] = (uint8_t) div255 (bg * (255u - a[iu]) + fg * a[iu]);
+                            if (iu < 0 || iu >= spr.colour.w) continue;
+                            const uint32_t q = c[iu], a = q >> 24;                    // (the alpha is the outline)
+                            if (a == 0) continue;
+                            d[X] = over (d[X], q);
+                            light[(size_t) X] = (uint8_t) div255 (bg * (255u - a) + fg * a);
                         }
                     }
-                    inkRow (d + x0, light.data() + x0, line.row (Y) + x0, x1 - x0);
+                    inkRow (d + x0, light.data() + x0, art->line.row (Y) + x0, x1 - x0);
                 }
             }
 
@@ -458,7 +388,7 @@ namespace Look
             for (const int k : order)
             {
                 const auto p = place (k);
-                const auto& pal = head[(size_t) k]->pal;
+                const auto& pal = art->head[(size_t) k]->pal;
                 auto edgeLine = [&] (float x, float width, uint32_t colour)
                 {
                     juce::Path l, stroked;
@@ -489,14 +419,23 @@ namespace Look
             for (int Y = bar.getY(); Y < bar.getBottom(); ++Y)
                 std::fill_n (row (Y) + bar.getX(), bar.getWidth(), opaque (kBlack));
             {
-                const auto& pal = head[(size_t) juce::jlimit (0, kSlices - 1, TE::monster)]->pal;
+                const auto& pal = art->head[(size_t) juce::jlimit (0, kSlices - 1, TE::monster)]->pal;
                 word ("PICK YOUR CHARACTER", 13.0f, 8.0f, juce::AffineTransform::translation (18.0f, 697.0f), opaque (pal.c));
                 const bool titan = TE::monster >= Monsters::kFirstGiant;
                 const juce::String labels[4] { TE::flyer ? "FLY: ON" : "FLY: OFF", TE::shake ? "SHAKE: ON" : "SHAKE: OFF", TE::background ? "BG: ON" : "BG: OFF",
                                                titan ? "TOO BIG TO EXIT" : (TE::assistant ? "YOU LIL' FUCKER" : "PLEASE LET ME OUT") };
-                const bool on[4] { TE::flyer, TE::shake, TE::background, true };
+                const bool on[4] { TE::flyer, TE::shake, TE::background, TE::assistant };
                 float bx = 392.0f;
-                for (int i = 0; i < 4; ++i)
+                if (! kSwitches)
+                {
+                    const float k = 7.6f / 100.0f;
+                    juce::Path pen;
+                    juce::PathStrokeType (16.5f * k * 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt)
+                        .createStrokedPath (pen, letters.textSkeleton ("GETTING OUT AND THE CRITTERS COME IN THE NEXT VERSION"),
+                                            juce::AffineTransform::scale (k * 2.0f).translated (392.0f * 2.0f, 699.5f * 2.0f), 1.0f);
+                    fill (pen, {}, premult (pal.c, 0.7f));
+                }
+                for (int i = 0; kSwitches && i < 4; ++i)
                 {
                     const float tw = letters.textWidth (labels[i], 8.8f), w = tw + 18.0f;
                     buttons[(size_t) i] = juce::Rectangle<float> (bx, 692.0f, w, 19.0f).getSmallestIntegerContainer();
@@ -524,14 +463,11 @@ namespace Look
                 grainRow (row (Y) + region.getX(), grain.data() + (size_t) Y * kW + region.getX(), region.getWidth());
         }
 
-        std::array<std::unique_ptr<CharacterData>, kSlices> head;
-        std::array<std::unique_ptr<Sprite>, kSlices> sprite[2];
-        std::vector<int> openOrder;
-        Nine centre {}, amount {}, fromAmount {};
+        std::shared_ptr<PickerArt> art;
+        Nine amount {}, fromAmount {};
         Ten edge {}, fromEdge {};
-        std::array<juce::Rectangle<int>, 4> buttons;
-        Face face;
-        Plane<uint8_t> line;
+        static constexpr bool kSwitches = false;      // FLY, SHAKE, BG and getting out return with the escapes and the critters
+        std::array<juce::Rectangle<int>, 4> buttons {};
         juce::Image picture;
         juce::Point<float> pointer { -1.0f, -1.0f };
         int openedWith = 0, shown = 0, drawnState = -1;

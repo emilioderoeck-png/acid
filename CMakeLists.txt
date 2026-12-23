@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AcidLabPlugins VERSION 0.25.1)
+project(AcidLabPlugins VERSION 0.26.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,6 +56,7 @@ set(ACID_SOURCES
     Source/UI/Look/PageOsc.h
     Source/UI/Look/PageMod.h
     Source/UI/Look/PageFx.h
+    Source/UI/Look/PickerArt.h
     Source/UI/Look/Picker.h
     Source/UI/Look/Pages.h
     Source/UI/Look/Front.h

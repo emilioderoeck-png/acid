@@ -438,20 +438,15 @@ namespace Look
             }
         }
 
-        // copies the prepared rows [top, bottom) into a picture of their own (premultiplied colour and coverage), whose
-        // corner is at (left, 0) of the buffer
-        void keep (Plane<uint32_t>& c, Plane<uint8_t>& a, int left, int top, int bottom) const
+        // the prepared face as one picture whose corner is at (left, originY) of the window (it may stick out of it)
+        void keepAt (uint32_t* to, int stride, int width, int height, int left, int originY) const
         {
-            for (int Y = juce::jmax (0, top); Y < juce::jmin (c.h, bottom); ++Y)
+            for (int y = 0; y < height; ++y)
             {
-                std::fill_n (c.row (Y), (size_t) c.w, 0u);
-                std::fill_n (a.row (Y), (size_t) a.w, (uint8_t) 0);
-                const int i = Y - bounds.getY();
+                const int i = originY + y - bounds.getY();
                 if (i < 0 || i >= (int) rows.size()) continue;
-                const int x0 = juce::jmax (rows[(size_t) i].first, left), x1 = juce::jmin (rows[(size_t) i].second, left + c.w);
-                if (x1 <= x0) continue;
-                std::copy_n (colour.row (i) + (x0 - bounds.getX()), x1 - x0, c.row (Y) + (x0 - left));
-                std::copy_n (cover.row (i) + (x0 - bounds.getX()), x1 - x0, a.row (Y) + (x0 - left));
+                const int x0 = juce::jmax (rows[(size_t) i].first, left), x1 = juce::jmin (rows[(size_t) i].second, left + width);
+                if (x1 > x0) std::copy_n (colour.row (i) + (x0 - bounds.getX()), x1 - x0, to + (size_t) y * (size_t) stride + (x0 - left));
             }
         }
 
