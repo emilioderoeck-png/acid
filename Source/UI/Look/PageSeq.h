@@ -50,33 +50,6 @@ namespace Look
         std::function<void (int windowX, bool on)> painted;
     };
 
-    // a button bound to a switch parameter, or just a button: drawn by the page
-    struct Press : juce::TextButton
-    {
-        Press (PageContext& c, const juce::String& name, const juce::String& tip) : juce::TextButton (name), ctx (c)
-        {
-            setAlpha (0.0f);
-            setTooltip (tip);
-            c.host.addControl (*this);
-        }
-        ~Press() override { ctx.host.removeControl (this); }
-        PageContext& ctx;
-    };
-
-    struct Switch : juce::ToggleButton
-    {
-        Switch (PageContext& c, int index, const juce::String& name) : juce::ToggleButton (name), ctx (c)
-        {
-            setAlpha (0.0f);
-            setTooltip (Tips::forParam (index));
-            attachment = std::make_unique<juce::ButtonParameterAttachment> (c.param (index), *this);
-            c.host.addControl (*this);
-        }
-        ~Switch() override { ctx.host.removeControl (this); }
-        PageContext& ctx;
-        std::unique_ptr<juce::ButtonParameterAttachment> attachment;
-    };
-
     struct SeqUi : PageUi
     {
         static constexpr float X0 = 62.0f, DX = 56.6f, CW = DX - 9.0f;

@@ -59,6 +59,33 @@ namespace Look
         std::unique_ptr<juce::ComboBoxParameterAttachment> attachment;
     };
 
+    // a button bound to a switch parameter, or just a button: drawn by the page
+    struct Press : juce::TextButton
+    {
+        Press (PageContext& c, const juce::String& name, const juce::String& tip) : juce::TextButton (name), ctx (c)
+        {
+            setAlpha (0.0f);
+            setTooltip (tip);
+            c.host.addControl (*this);
+        }
+        ~Press() override { ctx.host.removeControl (this); }
+        PageContext& ctx;
+    };
+
+    struct Switch : juce::ToggleButton
+    {
+        Switch (PageContext& c, int index, const juce::String& name) : juce::ToggleButton (name), ctx (c)
+        {
+            setAlpha (0.0f);
+            setTooltip (Tips::forParam (index));
+            attachment = std::make_unique<juce::ButtonParameterAttachment> (c.param (index), *this);
+            c.host.addControl (*this);
+        }
+        ~Switch() override { ctx.host.removeControl (this); }
+        PageContext& ctx;
+        std::unique_ptr<juce::ButtonParameterAttachment> attachment;
+    };
+
     // ---------------------------------------------------------------- drawing
     struct Draw
     {
@@ -90,6 +117,12 @@ namespace Look
         juce::String text (int i) const
         {
             auto p = parts (i);
+            const juce::String f (kSpecs[i].fmt);
+            if (f == "cents" || f == "st")      // under a small knob: just the signed number
+            {
+                const int v = juce::roundToInt (ctx.proc.getParam (i));
+                return (v > 0 ? "+" : "") + juce::String (v);
+            }
             if (p.second == "KHZ") return p.first + "K";
             if (p.second == "HZ") return p.first;
             return p.second.isEmpty() ? p.first : p.first + " " + p.second;
@@ -177,8 +210,10 @@ namespace Look
         void pick (float x, float y, const juce::String& label, const juce::String& value, uint32_t ink, uint32_t arrow, int state, bool focus, float maxWidth = 200.0f)
         {
             list.cut (x, y - 14.0f, label, 7.4f, ink, -1, 0.75f);
-            const auto shown = fitText (value, maxWidth, [] (const juce::String& s) { return Letters::get().textWidth (s, 9.6f); });
-            const float w = list.cut (x, y, shown, 9.6f, ink);
+            // a long name first gets smaller, then loses its end
+            const float full = Letters::get().textWidth (value, 9.6f), h = full <= maxWidth ? 9.6f : juce::jmax (7.4f, 9.6f * maxWidth / full);
+            const auto shown = fitText (value, maxWidth, [h] (const juce::String& s) { return Letters::get().textWidth (s, h); });
+            const float w = list.cut (x, y, shown, h, ink);
             juce::Path t;
             t.addTriangle (x + w + 7.0f, y - 8.0f, x + w + 16.0f, y - 8.0f, x + w + 11.5f, y - 0.5f);
             list.fill (t, arrow);
@@ -194,6 +229,19 @@ namespace Look
             list.cut (x + 9.0f, y + 5.3f + h, s, h, on ? bg : ink, -1, alpha);
             if (state > 0 || focus) list.rect (x, y + 20.5f, w, 1.5f, ink);
             return w;
+        }
+
+        // a mass whose top edge is a curve: e (0..1 across) = pixels above y
+        void panel (float x0, float x1, float y, uint32_t colour, float shadow, const std::function<float (float)>& e, int n = 420, float bottom = 740.0f)
+        {
+            juce::Path p;
+            for (int i = 0; i <= n; ++i)
+            {
+                const float q = (float) i / (float) n, x = x0 + (x1 - x0) * q, at = y - e (juce::jmin (q, 0.99999f));
+                if (i == 0) p.startNewSubPath (x, at); else p.lineTo (x, at);
+            }
+            p.lineTo (x1, bottom); p.lineTo (x0, bottom); p.closeSubPath();
+            list.mass (p, colour, shadow);
         }
 
         void title (float x, float y, const juce::String& s, uint32_t colour) { list.word (x, y, 11.0f, s, colour); }

@@ -39,6 +39,7 @@ namespace Look
         int response = 0;
         std::shared_ptr<const std::vector<float>> floorSamples;    // the other pages' cross-section
         int floorId = 1;                        // which page's floor: its past is forgotten when the page changes
+        float floorLo = 0.0f, floorHi = 1.0f;   // the stretch of q the samples cover
 
         // where the envelopes are now (the filter page)
         bool envLines = false;
@@ -229,7 +230,7 @@ namespace Look
             fx = juce::jmin (fx, std::log2 (9000.0f));
 
             FloorShape shape;
-            if (s.floorSamples != nullptr) { shape.kind = FloorShape::sampled; shape.samples = s.floorSamples; }
+            if (s.floorSamples != nullptr) { shape.kind = FloorShape::sampled; shape.samples = s.floorSamples; shape.lo = s.floorLo; shape.hi = s.floorHi; }
             else
             {
                 shape.centre = (90.0f + 240.0f * (fx - std::log2 (100.0f)) / std::log2 (10.0f) - 330.0f) / 1519.0f + 0.36f;

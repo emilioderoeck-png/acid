@@ -13,14 +13,15 @@ namespace Look
         // filter: the peak at the cutoff (0..1 across the window), its height, the resonance and the kind of filter
         float centre = 0.36f, amp = 60.0f, reso = 0.6f;
         int response = 0;          // 0 low pass, 1 high pass, 2 band pass, 3 notch
-        std::shared_ptr<const std::vector<float>> samples;       // sampled: heights in px, evenly over q = 0..1
+        std::shared_ptr<const std::vector<float>> samples;       // sampled: heights in px, evenly over q = lo..hi
+        float lo = 0.0f, hi = 1.0f;
 
         float height (float q) const            // pixels above the floor's base line
         {
             if (kind == sampled)
             {
                 if (samples == nullptr || samples->empty()) return 0.0f;
-                const float at = juce::jlimit (0.0f, 1.0f, q) * (float) (samples->size() - 1);
+                const float at = juce::jlimit (0.0f, 1.0f, (q - lo) / (hi - lo)) * (float) (samples->size() - 1);
                 const auto i = (size_t) at;
                 const float a = (*samples)[i], b = (*samples)[juce::jmin (samples->size() - 1, i + 1)];
                 return a + (b - a) * (at - (float) i);
