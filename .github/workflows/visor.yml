@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    # GitHub sometimes has no free Mac of one kind for a long time, so ask for several; each builds the same universal plugin.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-14, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
 
     steps:
@@ -89,6 +94,6 @@ jobs:
       - name: Upload the download
         uses: actions/upload-artifact@v7
         with:
-          name: VISOR-macOS
+          name: VISOR-${{ matrix.os }}
           path: VISOR-macOS.zip
           if-no-files-found: error
