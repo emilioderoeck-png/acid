@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+      - name: Test the sound engine
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          git clone -q --depth 1 -b 8.0.4 https://github.com/juce-framework/JUCE.git "$RUNNER_TEMP/JUCE"
+          sed -i "s#/home/claude/JUCE#$RUNNER_TEMP/JUCE#g" tests/*.h tests/*.cpp
+          g++ -std=c++17 -O2 -I Source tests/test_engine.cpp -o "$RUNNER_TEMP/test_engine"
+          "$RUNNER_TEMP/test_engine"
+
   build:
     # GitHub sometimes has no free Mac of one kind for a long time, so ask for several; each builds the same universal plugin.
     strategy:
@@ -27,20 +42,6 @@ jobs:
           cmake -B build -G Xcode \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-
-      - name: Engine tests
-        if: hashFiles('tests/test_engine.cpp') != ''
-        run: |
-          set -euo pipefail
-          command -v ffmpeg >/dev/null || brew install ffmpeg
-          # the tests name the test vocal by its path on the development machine; point that at the copy inside JUCE
-          voice="$PWD/build/_deps/juce-src/examples/Assets/singing.ogg"
-          test -f "$voice"
-          for f in tests/*.h tests/*.cpp; do
-            sed -i '' "s#/home/claude/JUCE/examples/Assets/singing.ogg#$voice#g" "$f"
-          done
-          clang++ -std=c++17 -O3 -Wall -I Source tests/test_engine.cpp -o "$RUNNER_TEMP/test_engine"
-          "$RUNNER_TEMP/test_engine"
 
       - name: Build AU + VST3 of both plugins (Release)
         run: cmake --build build --config Release --parallel 4 -- -quiet
