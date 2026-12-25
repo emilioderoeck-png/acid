@@ -24,7 +24,7 @@ public:
     for (int i = 0; i < kMax; ++i) fc[i] = lo * std::pow(ratio, (float)(i < n ? i : n - 1));
     for (int i = 0; i < kMax; ++i) setCoef(ana[i / 4], i % 4, fc[i]);
     // static brightness: lift the upper bands so vowel formants cut through like a hardware vocoder
-    for (int i = 0; i < kMax; ++i) emph[i] = clampf(std::pow(fc[i] / 600.f, 0.62f), 0.7f, 5.f);
+    for (int i = 0; i < kMax; ++i) emph[i] = clampf(std::pow(fc[i] / 600.f, n <= 10 ? 0.4f : 0.62f), 0.7f, 5.f);
     lastShift = 1e9f; lastSmear = -1; lastClarity = -1;
     reset();
   }

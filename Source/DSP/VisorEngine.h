@@ -154,6 +154,7 @@ private:
     const float det = onepole(0.005, fs);
     const int holdN = (int)(0.08 * fs);
 
+    bool open[kTick] = {};
     for (int s = 0; s < len; ++s) {
       float l = inL[s], r = inR[s];
       if (!(std::fabs(l) < 64.f)) l = 0;
@@ -182,6 +183,7 @@ private:
       compGain += compInc;
             y *= compGain;
       v[s] = y;
+      open[s] = gateOpen;
     }
 
     // voiced / unvoiced
@@ -191,7 +193,7 @@ private:
       const float h = detHi[1].tick(detHi[0].tick(v[s] + 1e-18f)), lo = detLo[1].tick(detLo[0].tick(v[s] + 1e-18f));
       eHi += eK * (h * h - eHi); eLo += eK * (lo * lo - eLo);
       const float ratio = eHi / (eHi + eLo + 1e-10f);
-      const float u = gateOpen ? std::fmax(smoothstep(0.2f, 0.62f, ratio), lowClar) : 0.f;
+      const float u = open[s] ? std::fmax(smoothstep(0.2f, 0.62f, ratio), lowClar) : 0.f;
       unv += (u > unv ? uAtt : det) * (u - unv); uv[s] = unv;     // fast rise: t and k bursts are only ~10 ms
     }
 
@@ -232,14 +234,13 @@ private:
     // auto loudness: wet follows the levelled voice
         const float ac = onepole(0.5, fs);
     const int warm = (int)(0.025 * fs), agcLong = (int)(0.5 * fs);
-    const bool measure = gateOpen && carrierOn;
     const float conAmt = cur.clarity * 2.6f;
     const float esA = onepole(0.001, fs), esR = onepole(0.04, fs);
     const float pre = 1.8f * dbToLin(cur.heat * 18.f), invPre = 1.f / pre;
     const float hc = onepole(0.1, fs);
     const float dcR = 1.f - (float)(2.0 * 3.14159265 * 15.0 / fs);
     for (int s = 0; s < len; ++s) {
-      if (measure) {
+      if (open[s] && carrierOn) {
         // skip the first 25 ms while the bank fills, then average from scratch until the 0.5 s follower takes over
         if (agcSeen < warm) ++agcSeen;
         else {

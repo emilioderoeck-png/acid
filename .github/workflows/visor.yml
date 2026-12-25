@@ -24,7 +24,6 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Engine tests
-        continue-on-error: true   # early build only
         if: hashFiles('tests/test_engine.cpp') != ''
         run: |
           set -euo pipefail
