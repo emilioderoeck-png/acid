@@ -38,6 +38,7 @@ public:
         target[i] = notes[i]; ++active; if (notes[i] < lowest) lowest = notes[i];
       } else target[i] = -1;
       if (target[i] >= 0) pitch[i] += gk * (target[i] - pitch[i]);
+      else if (env[i] < 1e-5f) env[i] = 0;          // done releasing (only here, so block size cannot matter)
     }
     if (active > 0) {
       float t = 1.f / std::sqrt((float)active);
@@ -80,7 +81,6 @@ public:
     for (int i = 0; i < 8; ++i) {
       float e = env[i]; const float tg = target[i] >= 0 ? 1.f : 0.f; const float c = tg > 0 ? att : rel;
       for (int s = 0; s < n; ++s) { e += c * (tg - e); ev[i / 4][s][i % 4] = e; }
-      if (e < 1e-5f && tg == 0) e = 0;
       if (e > 0 || tg > 0) live[i / 4] = true;
       env[i] = e;
     }

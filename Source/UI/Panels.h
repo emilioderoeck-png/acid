@@ -228,13 +228,13 @@ public:
         {
             auto* b = modes.add (new Hit());
             b->name (modeText[i], modeHelp[i], h);
-            const float mh = nModes == 3 ? 24.f : 34.f;
+            const float mh = nModes == 3 ? 25.f : 34.f;
             b->setBounds (8, (int) (43.f - mh * (float) nModes / 2.f + (float) i * mh), 178, (int) mh);
             b->draw = [this, i, nModes] (juce::Graphics& g, juce::Rectangle<float> r, bool hot, bool)
             {
                 const bool on = mode == i;
                 if (on) { g.setColour (col::bright); g.fillPath (juce::Path (pill (r.reduced (0, 1.f), i == 0, i == nModes - 1))); }
-                text (g, modeText[i], r.withTrimmedLeft (22.f), fit (modeText[i], 19.0f, 150.0f),
+                text (g, modeText[i], r.withTrimmedLeft (22.f), fit (modeText[i], nModes == 3 ? 18.0f : 19.0f, 150.0f),
                       on ? col::ground : hot ? col::bright : col::dim);
             };
             b->onClick = [this, i] { setChoice (state, "noteMode", i); refresh (lastLive, true); };
@@ -310,8 +310,8 @@ public:
             auto* c = carets.add (new Hit());
             b->name ("Chord pad " + juce::String (i + 1), "Click to select this chord. Use the arrow to change it.", h);
             c->name ("Edit chord " + juce::String (i + 1), "Change this chord.", h);
-            b->setBounds (444 + i * 120, 10, 114, 66);
-            c->setBounds (444 + i * 120 + 86, 50, 28, 26);
+            b->setBounds (444 + i * 118, 9, 112, 68);
+            c->setBounds (444 + i * 118 + 82, 56, 28, 20);
             b->draw = [this, i] (juce::Graphics& g, juce::Rectangle<float> r, bool hot, bool)
             {
                 const bool playing = i == activePad;
@@ -323,13 +323,13 @@ public:
                     g.setColour (hot ? col::bright : col::line); strokePath (g, shape);
                 }
                 const auto name = chordName (i);
-                text (g, name, r.withTrimmedLeft (10).withTrimmedBottom (4), fit (name, 34.0f, 92.0f),
-                      playing ? col::ground : col::bright);
+                text (g, name, r.withTrimmedBottom (13), fit (name, 58.0f, 100.0f),
+                      playing ? col::ground : col::bright, juce::Justification::horizontallyCentred);
             };
             c->draw = [this, i] (juce::Graphics& g, juce::Rectangle<float> r, bool hot, bool)
             {
                 juce::Path tri;
-                const float x = r.getCentreX(), y = r.getCentreY() + 3;
+                const float x = r.getCentreX(), y = r.getCentreY();
                 tri.addTriangle (x - 6, y - 3, x + 6, y - 3, x, y + 4);
                 g.setColour (i == activePad ? col::ground.withAlpha (hot ? 1.f : 0.65f) : hot ? col::bright : col::dim);
                 g.fillPath (tri);
@@ -351,19 +351,19 @@ public:
             g.fillRect (r.getX() + 2, r.getY() + 55, r.getWidth() - 8, stroke);
         };
         lenB.onClick = [this] { choiceMenu (lenB, "padLen", { "Hold", "Half bar", "One bar", "Two bars" }); };
-        lenB.setBounds (928, 10, 96, 66);
+        lenB.setBounds (916, 10, 96, 66);
         addAndMakeVisible (lenB);
 
         detailsB.name ("Details", "More controls: synth, robot and voice level.", h);
         detailsB.draw = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool hot, bool)
         {
-            const auto shape = cut (r.reduced (1.f), 0, 32, 0, 0);
-            if (detailsOpen) { g.setColour (col::bright); g.fillPath (cut (r, 0, 33, 0, 0)); }
+            const auto shape = cut (r.reduced (1.f), 0, 36, 0, 0);
+            if (detailsOpen) { g.setColour (col::bright); g.fillPath (cut (r, 0, 37, 0, 0)); }
             else { g.setColour (hot ? col::bright : col::silver); strokePath (g, shape); }
-            text (g, detailsOpen ? "Done" : "Details", r.withTrimmedTop (16), fit ("Details", 19.0f, r.getWidth() - 12.0f), detailsOpen ? col::ground : col::bright,
+            text (g, detailsOpen ? "Done" : "Details", r.withTrimmedTop (16), fit ("Details", 19.0f, r.getWidth() - 28.0f), detailsOpen ? col::ground : col::bright,
                   juce::Justification::horizontallyCentred);
         };
-        detailsB.setBounds (1036, 12, 92, 62);
+        detailsB.setBounds (1022, 12, 108, 62);
         addAndMakeVisible (detailsB);
     }
 
@@ -423,7 +423,7 @@ public:
         strokePath (g, p);
 
         // connector dividers
-        for (float x : { 196.f, 431.f, 1027.f })
+        for (float x : { 196.f, 431.f, 1014.f })
         {
             g.fillRect (x, 14.f, stroke, H - 28.f);
             g.fillEllipse (x - 2.f, 11.f, 6.f, 6.f);
@@ -443,12 +443,12 @@ public:
                 g.fillRect (450.f, 56.f, 30.f, 5.f);
             }
             text (g, "Robot sings", { 560, 8, 110, 18 }, label (13.0f), col::dim);
-            keyboard (g, { 562.f, 30.f, 454.f, 48.f });
+            keyboard (g, { 562.f, 30.f, 440.f, 48.f });
         }
         else if (mode == 2)
         {
             text (g, "Choose your vocal in Logic's Side Chain menu", { 448, 8, 570, 18 }, label (14.0f), col::bright);
-            keyboard (g, { 448.f, 30.f, 568.f, 48.f });
+            keyboard (g, { 448.f, 30.f, 554.f, 48.f });
         }
     }
 

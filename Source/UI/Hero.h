@@ -69,10 +69,13 @@ public:
 
     void advance (const Live& live)
     {
+        // once the voice has gone and the heat has settled the picture holds still: no drawing at idle
+        bool quiet = live.level < 0.01f;
+        for (float b : live.band) quiet = quiet && b < 0.01f;
+        quietFor = quiet ? quietFor + juce::jmax (0.0, live.time - lastTime) : 0.0;
+        lastTime = live.time;
+        if (quietFor > 3.0) return;
         level = live.level;
-        // silent: the field only drifts, so a third of the frames is enough
-        if (level < 0.01f && ++skip % 3 != 0 && juce::exactlyEqual (message, juce::jlimit (0.f, 1.f, (float) (live.silentFor - 1.5) * 2.f)))
-            return;
         message = juce::jlimit (0.f, 1.f, (float) (live.silentFor - 1.5) * 2.f);
         {
             juce::Image::BitmapData data (fluid, juce::Image::BitmapData::readWrite);
@@ -177,7 +180,7 @@ private:
     Layer rim, glow;
     juce::Image bloom { juce::Image::ARGB, bw, bh, true, juce::SoftwareImageType() };
     std::vector<float> body = std::vector<float> ((size_t) (bw * bh), 0.f);
-    int skip = 0;
+    double quietFor = 0.0, lastTime = 0.0;
     HeatField field;
     juce::Image fluid;
     std::vector<uint8_t> mask;

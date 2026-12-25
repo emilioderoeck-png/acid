@@ -1,7 +1,7 @@
 // VISOR engine verification. Build: g++ -std=c++17 -O2 -Wall tests/test_engine.cpp -o test_engine
 // Exit code 0 only if every check passes.
 #include "common.h"
-#include <chrono>
+#include <ctime>
 #include <cstring>
 #include <limits>
 #include <random>
@@ -253,10 +253,12 @@ static void singingReference(const Buf& sing) {
   std::printf("  lowest preset score with detune 0 and space 0:        %.3f\n", lo0);
 }
 
+static double threadSeconds() { timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec + 1e-9 * t.tv_nsec; }
+
 static double cpu(int preset, int mode, double fs, const Buf& in) {
   VisorParams p = visorPresets[preset].p; p.noteMode = mode;
   double best = 1e9;
-  for (int i = 0; i < 3; ++i) { const auto t0 = std::chrono::steady_clock::now(); Out o = run(p, in, fs, 128); const auto t1 = std::chrono::steady_clock::now(); best = std::min(best, std::chrono::duration<double>(t1 - t0).count()); }
+  for (int i = 0; i < 5; ++i) { const double t0 = threadSeconds(); Out o = run(p, in, fs, 128); best = std::min(best, threadSeconds() - t0); }
   return 100.0 * best / (in.size() / fs);
 }
 
@@ -299,7 +301,7 @@ int main(int argc, char** argv) {
   keysAndKey();
   singingReference(sing);
 
-  std::printf("\nCPU (one core, percent of real time, block 128, best of 3)\n");
+  std::printf("\nCPU (one core, percent of real time, thread CPU time, block 128, best of 5)\n");
   Buf in; for (int i = 0; i < 2; ++i) in.insert(in.end(), speech.begin(), speech.end());
   double worst = 0; int wk = 0;
   for (int k = 0; k < numVisorPresets; ++k) { const double c = cpu(k, 1, 48000, in); if (c > worst) { worst = c; wk = k; } }

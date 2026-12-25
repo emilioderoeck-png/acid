@@ -31,7 +31,7 @@ The plugins are signed ad hoc (no Apple developer account), which is why the qua
 
 ## Build
 
-GitHub Actions (`.github/workflows/build.yml`) builds universal AU and VST3 bundles, validates both Audio Units
+GitHub Actions (`.github/workflows/visor.yml`) builds universal AU and VST3 bundles, validates both Audio Units
 with `auval` and uploads `VISOR-macOS`. It runs on pushes to `visor-vocoder` and by hand.
 
 On a Mac:

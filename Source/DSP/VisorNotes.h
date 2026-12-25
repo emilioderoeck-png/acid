@@ -2,6 +2,7 @@
 // Note brain: turns tracked pitch / chord pads / held keys into up to 8 target notes.
 #include "VisorParams.h"
 #include "VisorUtil.h"
+#include <cstdlib>
 
 namespace vsr {
 

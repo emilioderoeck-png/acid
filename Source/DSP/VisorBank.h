@@ -23,6 +23,8 @@ public:
     q = (n <= 10 ? 1.0f : n <= 16 ? 0.9f : n <= 24 ? 0.72f : 0.644f) * qTotal;   // sparse banks get wider bands so no gaps open up if (q < 0.7f) q = 0.7f;
     for (int i = 0; i < kMax; ++i) fc[i] = lo * std::pow(ratio, (float)(i < n ? i : n - 1));
     for (int i = 0; i < kMax; ++i) setCoef(ana[i / 4], i % 4, fc[i]);
+    // static brightness: lift the upper bands so vowel formants cut through like a hardware vocoder
+    for (int i = 0; i < kMax; ++i) emph[i] = clampf(std::pow(fc[i] / 600.f, 0.62f), 0.7f, 5.f);
     lastShift = 1e9f; lastSmear = -1; lastClarity = -1;
     reset();
   }
@@ -60,7 +62,7 @@ public:
         const float e2 = cEnv[g][l] * cEnv[g][l], gate = kRef * 0.03f;
         w = std::fmin(w, 7.9f) * e2 / (e2 + gate * gate) * kOut;   // boost capped at +18 dB, closed with no carrier
         w = std::fmin(w, gainNow[g][l] * 1.08f + 0.04f * kOut);      // may fall at once, rises gently: no bursts
-        target[l] = (g * 4 + l < n) ? w : 0.f;
+        target[l] = (g * 4 + l < n) ? w * emph[g * 4 + l] : 0.f;
       }
             gainInc[g] = (target - gainNow[g]) * (1.f / (float)kTick);
     }
@@ -108,7 +110,7 @@ private:
   double fs = 48000;
   int n = 24, groups = 6;
   float ratio = 1.2f, q = 4, lastShift = 1e9f, lastSmear = -1, lastClarity = -1;
-  float fc[kMax] = {};
+  float fc[kMax] = {}, emph[kMax] = {};
   SvfCoef ana[kGroups] = {}, syn[kGroups] = {};
   SvfState as[kGroups][2] = {}, ss[kGroups][2][2] = {};
   v4f env[kGroups] = {}, env2[kGroups] = {}, cEnv[kGroups] = {}, gainNow[kGroups] = {}, gainInc[kGroups] = {};

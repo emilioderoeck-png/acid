@@ -14,7 +14,7 @@ public:
     win = clampi((int)(fs * 0.028), 128, kMaxWin);
     hop = (int)(fs * 0.005);
     for (int i = 0; i < win; ++i) hann[i] = 0.5f - 0.5f * std::cos(2 * kPi * (float)(i + 0.5f) / (float)win);
-    for (int i = 0; i <= order; ++i) { float w = 2 * kPi * 40.f * (float)i / (float)fs; lag[i] = std::exp(-0.5f * w * w); }
+    for (int i = 0; i <= order; ++i) { float w = 2 * kPi * 60.f * (float)i / (float)fs; lag[i] = std::exp(-0.5f * w * w); }
     lag[0] = 1.0001f;
     for (int i = 0; i < 2; ++i) {
       for (int c = 0; c < 3; ++c) dlp[c][i].lowpass(sr, 0.42 * fs, i == 0 ? 0.5412 : 1.3066);
@@ -50,15 +50,11 @@ private:
     if (ramp > 0) { for (int i = 0; i < order; ++i) k[i] += ki[i]; gain += gainI; --ramp; }
     exPow += 0.002f * (0.5f * (xl * xl + xr * xr) - exPow);
     const float g = gain / std::sqrt(exPow + 1e-4f);
-    float in[2] = {xl * g, xr * g};
-    for (int c = 0; c < 2; ++c) {
-      float f = in[c];
-      float* bb = b[c];
-      for (int m = order - 1; m >= 0; --m) { f -= k[m] * bb[m]; bb[m + 1] = bb[m] + k[m] * f; }
-      bb[0] = f;
-      if (!(std::fabs(f) < 1e4f)) { std::memset(bb, 0, sizeof(b[0])); f = 0; }
-      held[c] = f;
-    }
+    v4f f = {xl * g, xr * g, 0.f, 0.f};   // left and right share one pass through the lattice
+    for (int m = order - 1; m >= 0; --m) { const v4f km = splat(k[m]); f -= km * b[m]; b[m + 1] = b[m] + km * f; }
+    b[0] = f;
+    if (!(std::fabs(f[0]) < 1e4f && std::fabs(f[1]) < 1e4f)) { std::memset(b, 0, sizeof(b)); f = splat(0.f); }
+    held[0] = f[0]; held[1] = f[1];
   }
   void analyse(float ratio) {
     float x[kMaxWin];
@@ -100,7 +96,8 @@ private:
   }
   Biquad dlp[3][2], ulp[2][2];
   float ring[kRing] = {}, hann[kMaxWin] = {}, lag[kMaxOrder + 1] = {};
-  float k[kMaxOrder] = {}, ki[kMaxOrder] = {}, b[2][kMaxOrder + 1] = {};
+  float k[kMaxOrder] = {}, ki[kMaxOrder] = {};
+  v4f b[kMaxOrder + 1] = {};
   float held[2] = {}, gain = 0, gainI = 0, exPow = 0.05f;
   double fs = 48000;
   int order = 36, win = 1344, hop = 240, dec = 1, wr = 0, count = 0, phase = 0, ramp = 0;

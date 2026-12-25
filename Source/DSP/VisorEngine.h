@@ -72,6 +72,7 @@ public:
 
 private:
   static constexpr float kTargetRms = 0.126f;     // -18 dBFS
+  static constexpr float kStartLevel = 0.002f;   // assume a -27 dBFS voice until heard, so a leading "s" is not blown up
   static constexpr float kMakeup = 1.4f;          // +3 dB: brings the finished wet signal to a mix-ready level
 
   void clearState() {
@@ -81,9 +82,9 @@ private:
     bankIdx = 0; bankN = -1; xfade = 1;
     tickPos = 0;
     gatePow = 0; gateOpen = false; gateHold = 0; gateGain = 0;
-    level = 0; levelCount = 0; autoGain = 1; compEnv = 0; compGain = 1; compInc = 0;
+    level = kStartLevel; autoGain = 1; compEnv = 0; compGain = 1; compInc = 0;
     eHi = eLo = 0; unv = 0; tbPow = bkPow = 0; tbMatch = tbMatchTarget = 1; lowClar = 0; carrierOn = false;
-    pv = 0; pw = 0; agc = 1.f; agcNow = 1.f; agcInc = 0;
+    pv = 0; pw = 0; agcSeen = agcCount = 0; agc = 1.f; agcNow = 1.f; agcInc = 0;
     pin = 0; pout = 0; heatCompNow = 1; heatInc = 0;
     deEss = 0; chopGain = 1; inPk = outPk = 0; presDb = -100; tiltDb = -100;
   }
@@ -128,7 +129,8 @@ private:
     // gains that follow slow detectors, ramped across the tick
     const float ct = compEnv > 0.03f ? std::pow(compEnv / 0.03f, -1.f / 3.f) : 1.f;
     compInc = (ct - compGain) / (float)kTick;
-    const float at = pw > 1e-12f ? clampf(std::sqrt(pv / pw), 0.02f, 60.f) : agc;
+    float at = pw > 1e-12f ? clampf(std::sqrt(pv / pw), 0.02f, 60.f) : agc;
+    at = std::fmin(at, agc * 1.01f + 0.002f);      // may fall at once, rises gently: no bursts
     agc = at; agcInc = (agc - agcNow) / (float)kTick;
     const float ht = pout > 1e-12f ? clampf(std::sqrt(pin / pout), 0.5f, 8.f) : 1.f;
     heatInc = (ht - heatCompNow) / (float)kTick;
@@ -171,8 +173,7 @@ private:
       tracker.push(x, gateOpen) ? onPitchFrame() : void();
       // auto level
       if (gateOpen) {
-        if (levelCount < (int)(0.03 * fs)) { ++levelCount; level += (px - level) / (float)levelCount; }
-        else level += (px > level ? lvA : lvR) * (px - level);
+        level += (px > level ? lvA : lvR) * (px - level);
         autoGain = clampf(kTargetRms / std::sqrt(level + 1e-12f), 0.02f, 15.85f);
       }
       float y = x * autoGain * gateGain;
@@ -185,12 +186,13 @@ private:
 
     // voiced / unvoiced
     float uv[kTick];
+    const float uAtt = onepole(0.0008, fs), eK = onepole(0.002, fs);
     for (int s = 0; s < len; ++s) {
       const float h = detHi[1].tick(detHi[0].tick(v[s] + 1e-18f)), lo = detLo[1].tick(detLo[0].tick(v[s] + 1e-18f));
-      eHi += det * (h * h - eHi); eLo += det * (lo * lo - eLo);
+      eHi += eK * (h * h - eHi); eLo += eK * (lo * lo - eLo);
       const float ratio = eHi / (eHi + eLo + 1e-10f);
       const float u = gateOpen ? std::fmax(smoothstep(0.2f, 0.62f, ratio), lowClar) : 0.f;
-      unv += det * (u - unv); uv[s] = unv;
+      unv += (u > unv ? uAtt : det) * (u - unv); uv[s] = unv;     // fast rise: t and k bursts are only ~10 ms
     }
 
     carrier.render(cl, cr, len);
@@ -229,6 +231,7 @@ private:
 
     // auto loudness: wet follows the levelled voice
         const float ac = onepole(0.5, fs);
+    const int warm = (int)(0.025 * fs), agcLong = (int)(0.5 * fs);
     const bool measure = gateOpen && carrierOn;
     const float conAmt = cur.clarity * 2.6f;
     const float esA = onepole(0.001, fs), esR = onepole(0.04, fs);
@@ -237,8 +240,14 @@ private:
     const float dcR = 1.f - (float)(2.0 * 3.14159265 * 15.0 / fs);
     for (int s = 0; s < len; ++s) {
       if (measure) {
-        pv += ac * (v[s] * v[s] - pv);
-        pw += ac * (0.5f * (wl[s] * wl[s] + wr[s] * wr[s]) - pw);
+        // skip the first 25 ms while the bank fills, then average from scratch until the 0.5 s follower takes over
+        if (agcSeen < warm) ++agcSeen;
+        else {
+          if (agcCount < agcLong) ++agcCount;
+          const float c = std::fmax(ac, 1.f / (float)agcCount);
+          pv += c * (v[s] * v[s] - pv);
+          pw += c * (0.5f * (wl[s] * wl[s] + wr[s] * wr[s]) - pw);
+        }
       }
       agcNow += agcInc;
       float l = wl[s] * agcNow, r = wr[s] * agcNow;
@@ -254,15 +263,12 @@ private:
       float hl = shaper[0].tick(l * pre) * invPre, hr = shaper[1].tick(r * pre) * invPre;
       float dl = hl - dcX[0] + dcR * dcY[0]; dcX[0] = hl; dcY[0] = dl;
       float dr = hr - dcX[1] + dcR * dcY[1]; dcX[1] = hr; dcY[1] = dr;
+      // presence and tilt sit inside the loudness compensation, so brightness never changes the level
+      dl = tilt.tickL(presence.tickL(dl)); dr = tilt.tickR(presence.tickR(dr));
       pin += hc * (inP - pin); pout += hc * (0.5f * (dl * dl + dr * dr) - pout);
       heatCompNow += heatInc;
       wl[s] = dl * heatCompNow; wr[s] = dr * heatCompNow;
     }
-    // presence and tilt (same coefficients, separate state per channel)
-    for (int s = 0; s < len; ++s) {
-      wl[s] = tilt.tickL(presence.tickL(wl[s])); wr[s] = tilt.tickR(presence.tickR(wr[s]));
-    }
-
     // chop
     static const double div[5] = {1, 1, 0.5, 1.0 / 3.0, 0.25};
     const float slew = 1.f / (float)(0.003 * fs);
@@ -343,7 +349,7 @@ private:
   vsr::Biquad hp, detHi[2], detLo[2], conHp[2], nzHp[2];
   Stereo presence, tilt;
   vsr::Noise noiseL{0x2545F491u}, noiseR{0x8F1BBCDCu};
-  int bankIdx = 0, bankN = -1, tickPos = 0, gateHold = 0, levelCount = 0, meterDiv = 0;
+  int bankIdx = 0, bankN = -1, tickPos = 0, gateHold = 0, meterDiv = 0, agcSeen = 0, agcCount = 0;
   float xfade = 1, gatePow = 0, gateGain = 0, level = 0, autoGain = 1, compEnv = 0, compGain = 1, compInc = 0;
   float eHi = 0, eLo = 0, unv = 0, tbPow = 0, bkPow = 0, tbMatch = 1;
   float pv = 0, pw = 0, agc = 1, agcNow = 1, agcInc = 0, pin = 0, pout = 0, heatCompNow = 1, heatInc = 0;

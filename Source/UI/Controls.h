@@ -152,8 +152,9 @@ inline void valueAndName (juce::Graphics& g, float cx, float y, const juce::Stri
     const int space = value.lastIndexOfChar (' ');
     auto number = space > 0 ? value.substring (0, space) : value;
     auto unit   = space > 0 ? value.substring (space + 1) : juce::String();
-    const auto big = display (34.0f);
     const auto small = label (15.0f);
+    const float room = 96.0f - (unit.isEmpty() ? 0.0f : textWidth (small, unit) + 4.0f);
+    const auto big = fit (number, 34.0f, room);
     const float nw = textWidth (big, number), uw = unit.isEmpty() ? 0.0f : textWidth (small, unit) + 4.0f;
     const float x = cx - (nw + uw) * 0.5f;
     text (g, number, { x, y, nw + 2, 28 }, big, col::bright);
@@ -326,25 +327,26 @@ private:
     // Formant: a globe. Down squashes it wide, up pulls it tall and narrow.
     void globe (juce::Graphics& g, float f)
     {
-        const float rx = f < 0 ? 62.f - f * 17.f : 62.f - f * 24.f;
-        const float ry = f < 0 ? 62.f + f * 12.f : 62.f + f * 4.f;
+        const float gy = cy - 4.f;
+        const float rx = f < 0 ? 56.f - f * 23.f : 56.f - f * 23.f;
+        const float ry = f < 0 ? 56.f + f * 10.f : 56.f + f * 2.f;
         juce::Path inner;
-        inner.addEllipse (cx - rx * 0.48f, cy - ry, rx * 0.96f, ry * 2);
-        inner.startNewSubPath (cx, cy - ry); inner.lineTo (cx, cy + ry);
+        inner.addEllipse (cx - rx * 0.48f, gy - ry, rx * 0.96f, ry * 2);
+        inner.startNewSubPath (cx, gy - ry); inner.lineTo (cx, gy + ry);
         for (float k : { -0.52f, 0.f, 0.52f })
         {
             const float w = rx * std::sqrt (1.f - k * k);
-            inner.startNewSubPath (cx - w, cy + ry * k); inner.lineTo (cx + w, cy + ry * k);
+            inner.startNewSubPath (cx - w, gy + ry * k); inner.lineTo (cx + w, gy + ry * k);
         }
         g.setColour (ink());
         strokePath (g, inner, 3.0f);
         juce::Path outline;
-        outline.addEllipse (cx - rx, cy - ry, rx * 2, ry * 2);
+        outline.addEllipse (cx - rx, gy - ry, rx * 2, ry * 2);
         strokePath (g, outline, weight);
         // the outline heats up from the top, clockwise for up, the other way for down
-        heatArc (g, cx, cy, rx, ry, 0.f, f * juce::MathConstants<float>::pi, weight + 2.f, 0.3f, 0.3f + 0.7f * std::abs (f));
+        heatArc (g, cx, gy, rx, ry, 0.f, f * juce::MathConstants<float>::pi, weight + 2.f, 0.3f, 0.3f + 0.7f * std::abs (f));
         g.setColour (col::bright);
-        g.fillRect (cx - 2.f, cy - ry - 8.f, 4.f, 13.f);
+        g.fillRect (cx - 2.f, gy - ry - 8.f, 4.f, 13.f);
     }
 
     // Clarity: a star that grows from a gem into long spikes, which pierce its own track.
@@ -357,12 +359,13 @@ private:
         strokePath (g, t, weight);
         heatArc (g, cx, cy, track, track, -2.356f, -2.356f + 4.712f * v, weight, 0.25f, 0.25f + 0.75f * v);
 
-        const float longR = 24.f + 40.f * v, shortR = 19.f + 17.f * v, inner = 14.f;
+        const float longR = 24.f + 38.f * v, shortR = 19.f + 17.f * v, inner = 14.f;
         juce::Path p;
         for (int i = 0; i < 16; ++i)
         {
             const float a = juce::MathConstants<float>::twoPi * (float) i / 16.f;
-            const float r = (i % 2) ? inner : ((i % 4 == 0) ? longR : shortR);
+            // the foot spike stays clear of the figure underneath
+            const float r = (i % 2) ? inner : i == 8 ? juce::jmin (longR, 50.f) : ((i % 4 == 0) ? longR : shortR);
             const juce::Point<float> q (cx + std::sin (a) * r, cy - std::cos (a) * r);
             if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
         }
@@ -386,7 +389,8 @@ private:
             if (a > juce::MathConstants<float>::pi + 0.01f) a -= juce::MathConstants<float>::twoPi;
             const float at = (a + 2.356f) / 4.712f;              // 0 at seven o'clock, 1 at five
             const bool lit = at >= -0.01f && at <= v + 0.005f && v > 0.005f;
-            const float l = lit ? len : len * 0.66f;
+            // unlit rays at the foot stay short, so the figure underneath has air
+            const float l = lit ? len : juce::jmin (len * 0.66f, std::abs (a) > 2.5f ? 16.f : 24.f);
             juce::Path ray;
             ray.addQuadrilateral (-3.0f, -r0, -6.6f, -(r0 + l), 6.6f, -(r0 + l), 3.0f, -r0);
             g.setColour (lit ? heat (0.25f + 0.75f * at) : ink());

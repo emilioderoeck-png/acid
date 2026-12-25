@@ -52,7 +52,7 @@ struct VisorEditor::Impl
         emblems.add (new E (E::heatDial, param ("heat"),    "Heat",    "Drive and brightness.", helpFn));
         emblems.add (new E (E::space,    param ("space"),   "Space",   "Makes it wider, then adds room.", helpFn));
         emblems[0]->format = [] (float v) { const int s = juce::roundToInt (v); return (s > 0 ? "+" : "") + juce::String (s) + " st"; };
-        static const int centre[] = { 362, 527, 702, 874 };
+        static const int centre[] = { 359, 515, 692, 871 };   // clarity sits clear of the long drip
         for (int i = 0; i < emblems.size(); ++i)
             add (*emblems[i], centre[i] - 85, 444, 170, 204);
 
@@ -60,6 +60,12 @@ struct VisorEditor::Impl
         out = std::make_unique<visor::Fader> (true, param ("outDb"), "Output", "Final volume.", helpFn);
         add (*mix, 958, 424, 100, 224);
         add (*out, 1066, 424, 100, 224);
+        out->format = [] (float v)
+        {
+            const bool whole = std::abs (v) >= 9.95f;
+            const auto n = whole ? juce::String (juce::roundToInt (v)) : juce::String (std::abs (v) < 0.05f ? 0.0f : v, 1);
+            return (v > 0.049f ? "+" : "") + n + " dB";
+        };
 
         add (details, 306, 492, 662, 154);
         details.setVisible (false);
