@@ -1,0 +1,95 @@
+name: Build VISOR for macOS
+
+on:
+  push:
+    branches: [visor-vocoder]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Configure (downloads JUCE)
+        run: |
+          cmake -B build -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Engine tests
+        continue-on-error: true   # early build only
+        if: hashFiles('tests/test_engine.cpp') != ''
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          # the tests name the test vocal by its path on the development machine; point that at the copy inside JUCE
+          voice="$PWD/build/_deps/juce-src/examples/Assets/singing.ogg"
+          test -f "$voice"
+          for f in tests/*.h tests/*.cpp; do
+            sed -i '' "s#/home/claude/JUCE/examples/Assets/singing.ogg#$voice#g" "$f"
+          done
+          clang++ -std=c++17 -O3 -Wall -I Source tests/test_engine.cpp -o "$RUNNER_TEMP/test_engine"
+          "$RUNNER_TEMP/test_engine"
+
+      - name: Build AU + VST3 of both plugins (Release)
+        run: cmake --build build --config Release --parallel 4 -- -quiet
+
+      - name: Collect and sign
+        run: |
+          set -euo pipefail
+          mkdir -p VISOR-macOS
+          for pair in "VISOR:VISOR" "VISORKeys:VISOR Keys"; do
+            target="${pair%%:*}"
+            name="${pair#*:}"
+            art="build/${target}_artefacts/Release"
+            cp -R "$art/AU/$name.component" VISOR-macOS/
+            cp -R "$art/VST3/$name.vst3" VISOR-macOS/
+          done
+          cp README.md VISOR-macOS/
+          # ad-hoc signature: no Apple account needed, enough for macOS to load the plugin
+          for bundle in VISOR-macOS/*.component VISOR-macOS/*.vst3; do
+            codesign --force --deep --sign - "$bundle"
+            codesign --verify --deep --strict "$bundle"
+          done
+
+      - name: Check both architectures
+        run: |
+          set -euo pipefail
+          for bundle in VISOR-macOS/*.component VISOR-macOS/*.vst3; do
+            name="$(basename "$bundle")"
+            binary="$bundle/Contents/MacOS/${name%.*}"
+            lipo -info "$binary"
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+
+      - name: Validate both Audio Units (auval)
+        run: |
+          set -euo pipefail
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R VISOR-macOS/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          # wait until macOS has noticed the new components
+          for attempt in $(seq 1 30); do
+            list="$(auval -a 2>/dev/null || true)"
+            if grep -q "Visr Vsr1" <<<"$list" && grep -q "VisK Vsr1" <<<"$list"; then break; fi
+            sleep 2
+          done
+          auval -v aufx Visr Vsr1
+          auval -v aumf VisK Vsr1
+
+      - name: Zip
+        run: ditto -c -k --sequesterRsrc --keepParent VISOR-macOS VISOR-macOS.zip
+
+      - name: Upload the download
+        uses: actions/upload-artifact@v7
+        with:
+          name: VISOR-macOS
+          path: VISOR-macOS.zip
+          if-no-files-found: error

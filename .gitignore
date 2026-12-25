@@ -1,0 +1,8 @@
+build/
+build-*/
+VISOR-macOS/
+*.zip
+__pycache__/
+art/build/
+art/*.wav
+.DS_Store
