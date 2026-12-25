@@ -3,6 +3,7 @@
 #include "UI/Theme.h"
 #include "UI/Controls.h"
 #include "UI/Hero.h"
+#include "UI/Logo.h"
 #include "UI/Panels.h"
 
 namespace
@@ -14,18 +15,16 @@ struct VisorEditor::Impl
 {
     struct Canvas : juce::Component
     {
-        Canvas() : background ("background.png") { setOpaque (true); }
+        Canvas() { setOpaque (true); }
         void paint (juce::Graphics& g) override
         {
             g.fillAll (visor::col::ground);
-            background.draw (g, { 0, 0, (float) baseW, (float) baseH });
             // the one fixed place for plain explanations
             visor::text (g, help.isNotEmpty() ? help : juce::String ("Drag up or down to change. Double-click to reset."),
                          { 40, 739, 1060, 20 }, visor::label (13.5f), help.isNotEmpty() ? visor::col::bright : visor::col::dim);
         }
         void mouseDown (const juce::MouseEvent&) override { if (clicked) clicked(); }
         void setHelp (const juce::String& s) { if (s != help) { help = s; repaint (0, 736, baseW, 24); } }
-        visor::Layer background;
         juce::String help;
         std::function<void()> clicked;
     };
@@ -39,7 +38,8 @@ struct VisorEditor::Impl
         canvas.setBounds (0, 0, baseW, baseH);
         editor.addAndMakeVisible (canvas);
 
-        add (hero, 0, visor::Hero::originY, baseW, 360);
+        canvas.addAndMakeVisible (hero);
+        canvas.addAndMakeVisible (logo);
 
         auto param = [this] (const char* id) -> juce::RangedAudioParameter& { return *proc.apvts.getParameter (id); };
         talk = std::make_unique<visor::TalkLens> (param ("talk"), "Talk",
@@ -52,7 +52,7 @@ struct VisorEditor::Impl
         emblems.add (new E (E::heatDial, param ("heat"),    "Heat",    "Drive and brightness.", helpFn));
         emblems.add (new E (E::space,    param ("space"),   "Space",   "Makes it wider, then adds room.", helpFn));
         emblems[0]->format = [] (float v) { const int s = juce::roundToInt (v); return (s > 0 ? "+" : "") + juce::String (s) + " st"; };
-        static const int centre[] = { 359, 515, 692, 871 };   // clarity sits clear of the long drip
+        static const int centre[] = { 359, 515, 692, 871 };
         for (int i = 0; i < emblems.size(); ++i)
             add (*emblems[i], centre[i] - 85, 444, 170, 204);
 
@@ -85,6 +85,8 @@ struct VisorEditor::Impl
         canvas.clicked = [this] { open (false); };
         plate.detailsB.onClick = [this] { showDetails (! details.isVisible()); };
 
+        placeHero();
+
         for (auto& n : live.notes) n = -1;
         step (0.0);
     }
@@ -97,11 +99,29 @@ struct VisorEditor::Impl
         canvas.addAndMakeVisible (c);
     }
 
+    /** The planet keeps clear of whatever is really there. */
+    void placeHero()
+    {
+        visor::Planet::Scene s;
+        s.width = (float) baseW;
+        s.ceiling = juce::jmax ((float) preset.getBottom() + 5.f, visor::Logo::feet + 16.f);   // 14 clear under the letters
+        s.top = s.ceiling - 3.f;
+        s.lensX = (float) talk->getX() + visor::TalkLens::cx;
+        s.lensY = (float) talk->getY() + visor::TalkLens::cy;
+        s.lensR = visor::TalkLens::radius + 13.f;
+        s.dialInk = (float) emblems[0]->getY() + visor::Emblem::inkTop + 6.f;
+        s.faderInk = (float) mix->getY() + visor::Fader::inkTop;
+        s.faderX = (float) mix->getX();
+        s.bottom = std::ceil (s.dialInk);
+        hero.setScene (s);
+    }
+
     void open (bool o)
     {
         if (o == browser.isVisible()) return;
         browser.setVisible (o);
-        // the list lies in front of a frozen visor; the controls it covers step aside
+        // the controls the list covers step aside
+        hero.setVisible (! o);
         talk->setVisible (! o);
         mix->setVisible (! o);
         out->setVisible (! o);
@@ -131,7 +151,7 @@ struct VisorEditor::Impl
         live.time += seconds;
         auto& m = proc.meters();
         const float dt = (float) seconds;
-        const float up = seconds > 0 ? 1.f - std::exp (-dt / 0.03f) : 0.f, down = seconds > 0 ? 1.f - std::exp (-dt / 0.18f) : 0.f;
+        const float up = seconds > 0 ? 1.f - std::exp (-dt / 0.03f) : 0.f, down = seconds > 0 ? 1.f - std::exp (-dt / 0.25f) : 0.f;
         auto follow = [up, down] (float& v, float t)
         {
             t = t >= 0.f ? juce::jmin (t, 1.f) : 0.f;
@@ -153,6 +173,7 @@ struct VisorEditor::Impl
         preset.update (proc.currentPreset(), proc.presetModified(), browser.isVisible());
         browser.setCurrent (proc.currentPreset());
         if (! browser.isVisible() && seconds > 0) hero.advance (live);
+        logo.advance (live);
         talk->poll (live);
         for (auto* e : emblems) e->poll (live);
         mix->poll (live);
@@ -167,6 +188,7 @@ struct VisorEditor::Impl
     Canvas canvas;
     visor::HelpFn helpFn;
     visor::Hero hero;
+    visor::Logo logo;
     std::unique_ptr<visor::TalkLens> talk;
     juce::OwnedArray<visor::Emblem> emblems;
     std::unique_ptr<visor::Fader> mix, out;

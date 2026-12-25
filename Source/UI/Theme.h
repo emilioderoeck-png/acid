@@ -36,14 +36,6 @@ inline const char* resource (const char* fileName, int& size)
     return nullptr;
 }
 
-inline juce::Image image (const char* fileName)
-{
-    int size = 0;
-    if (auto* data = resource (fileName, size))
-        return juce::ImageFileFormat::loadFrom (data, (size_t) size);
-    return {};
-}
-
 struct Faces
 {
     Faces()

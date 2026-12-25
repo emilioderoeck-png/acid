@@ -188,7 +188,7 @@ public:
         const juce::Rectangle<float> disc (cx - radius, cy - radius, radius * 2, radius * 2);
         const float t = norm(), lv = lastLive.level;
 
-        // dark glass, a little of the chrome still shows through at the edge
+        // dark glass
         juce::ColourGradient glass (juce::Colour (0xf80b0d0f), cx + 14, cy + 20, juce::Colour (0xc4171b1e), cx - radius, cy - radius, true);
         glass.addColour (0.7, juce::Colour (0xf4101316));
         g.setGradientFill (glass);
@@ -287,6 +287,7 @@ public:
     enum Kind { formant, clarity, heatDial, space };
     // component is 170 x 204, emblem centred at (85, 80), about 150 across
     static constexpr float cx = 85.f, cy = 86.f, weight = 5.f;
+    static constexpr float inkTop = 12.f;    // nothing is drawn above this
 
     Emblem (Kind k, juce::RangedAudioParameter& p, const juce::String& title, const juce::String& helpText, HelpFn h)
         : ParamControl (p, title, helpText, std::move (h)), kind (k) {}
@@ -432,6 +433,7 @@ class Fader : public ParamControl
 public:
     // component is 90 x 222: track from y 10 to 154
     static constexpr float top = 12.f, bottom = 154.f;
+    static constexpr float inkTop = top - 7.f;
 
     Fader (bool withMeter, juce::RangedAudioParameter& p, const juce::String& title, const juce::String& helpText, HelpFn h)
         : ParamControl (p, title, helpText, std::move (h)), meter (withMeter) {}
