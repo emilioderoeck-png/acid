@@ -1,0 +1,24 @@
+name: Put the finished VISOR build on this branch
+on:
+  push:
+    branches: [visor-download]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: VISOR-macos-15-intel
+          run-id: 51850015134
+          github-token: ${{ github.token }}
+      - run: |
+          sha256sum VISOR-macOS.zip | tee VISOR-macOS.zip.sha256
+          git config user.name "github-actions"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VISOR-macOS.zip VISOR-macOS.zip.sha256
+          git commit -m "VISOR for macOS"
+          git push
